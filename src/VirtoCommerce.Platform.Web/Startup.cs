@@ -479,6 +479,8 @@ namespace VirtoCommerce.Platform.Web
             services.Configure<PasswordOptionsExtended>(Configuration.GetSection("IdentityOptions:Password"));
             services.Configure<LockoutOptionsExtended>(Configuration.GetSection("IdentityOptions:Lockout"));
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
+            // Named for the API key handler.
+            services.Configure<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.DefaultScheme, Configuration.GetSection("ApiKeyAuthentication"));
             services.Configure<UserOptionsExtended>(Configuration.GetSection("IdentityOptions:User"));
             services.Configure<DataProtectionTokenProviderOptions>(Configuration.GetSection("IdentityOptions:DataProtection"));
             services.Configure<FixedSettings>(Configuration.GetSection("PlatformSettings"));

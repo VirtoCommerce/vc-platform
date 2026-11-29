@@ -8,5 +8,11 @@ namespace VirtoCommerce.Platform.Web.Security.Authentication
 
         public string Scheme { get; set; } = DefaultScheme;
         public string ApiKeyParamName { get; set; } = "api_key";
+
+        /// <summary>
+        /// Whether the key is also accepted in the query string. A key in a URL ends up in access logs, proxy logs
+        /// and browser history, so set it to false once all clients send the key in the header.
+        /// </summary>
+        public bool AllowQueryString { get; set; } = true;
     }
 }
