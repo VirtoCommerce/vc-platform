@@ -1491,10 +1491,10 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var existing = await _controller.SaveUserApiKey(new UserApiKey { Id = "key-1", ApiKey = sentValue });
             var created = await _controller.SaveUserApiKey(new UserApiKey { UserId = _apiKeyOwner.Id, ApiKey = sentValue });
 
-            var problem = existing.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+            var problem = existing.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value.Should().BeOfType<ApiKeyProblemDetails>().Subject;
             problem.Status.Should().Be(StatusCodes.Status400BadRequest);
             problem.Detail.Should().Match(expectedMessage);
-            problem.Extensions["message"].Should().Be(problem.Detail);
+            problem.Message.Should().Be(problem.Detail);
             created.Result.Should().BeOfType<BadRequestObjectResult>();
             _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never);
         }
@@ -1563,7 +1563,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = _apiKeyOwner.Id, ApiKey = "vc_someone-elses-key-0123456789abcdef" });
 
             var badRequest = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-            badRequest.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(ApiKeyConflictException.DefaultMessage);
+            badRequest.Value.Should().BeOfType<ApiKeyProblemDetails>().Which.Detail.Should().Be(ApiKeyConflictException.DefaultMessage);
         }
 
         [Fact]
@@ -1627,7 +1627,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var result = await _controller.SaveUserApiKey(null);
 
-            result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>();
+            result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<ApiKeyProblemDetails>();
             _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never);
         }
 
@@ -1658,12 +1658,124 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             ((UserApiKey)((OkObjectResult)result.Result).Value).ApiKey.Should().Be("vc_regenerated-value");
         }
 
+        [Theory]
+        [InlineData(129)]
+        [InlineData(500)]
+        public async Task SaveUserApiKey_IdLongerThan128_IsBadRequestWithoutALookup(int length)
+        {
+            SetupApiKeyUsers(SecurityManager());
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { Id = new string('k', length), UserId = _apiKeyOwner.Id });
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<ApiKeyProblemDetails>()
+                .Which.Detail.Should().Contain("1 to 128 characters");
+            _userApiKeyServiceMock.Verify(x => x.GetApiKeyByIdAsync(It.IsAny<string>()), Times.Never);
+            _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task SaveUserApiKey_BlankId_IsBadRequest()
+        {
+            SetupApiKeyUsers(SecurityManager());
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { Id = "   ", UserId = _apiKeyOwner.Id });
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task SaveUserApiKey_EmptyId_CreatesANewKey()
+        {
+            SetupApiKeyUsers(SecurityManager());
+            UserApiKey saved = null;
+            _userApiKeyServiceMock
+                .Setup(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()))
+                .Callback((UserApiKey[] keys) => saved = keys[0])
+                .ReturnsAsync((UserApiKey[] keys) => keys);
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { Id = "", UserId = _apiKeyOwner.Id });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            saved.Id.Should().BeNull("the platform assigns the id of a new key");
+        }
+
+        [Fact]
+        public async Task SaveUserApiKey_KeyDeletedMeanwhile_IsNotFoundAndNotCreatedAgain()
+        {
+            // A key still open in an admin UI after another session deleted it: the UI sends its id and its hint back.
+            SetupApiKeyUsers(SecurityManager());
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { Id = "deleted-key", UserId = _apiKeyOwner.Id, ApiKey = "vc_A…WXYZ", IsActive = false });
+
+            result.Result.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().BeOfType<ApiKeyProblemDetails>()
+                .Which.Detail.Should().Contain("not found");
+            _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task RegenerateUserApiKey_IdLongerThan128_IsNotFoundWithoutALookup()
+        {
+            SetupApiKeyUsers(SecurityManager());
+
+            var result = await _controller.RegenerateUserApiKey(new string('k', 129), Mock.Of<IApiKeyGenerator>());
+
+            result.Result.Should().BeOfType<NotFoundObjectResult>();
+            _userApiKeyServiceMock.Verify(x => x.GetApiKeyByIdAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteUserApiKeys_KeyWhoseOwnerNoLongerExists_IsDeleted()
+        {
+            SetupApiKeyUsers(SecurityManager());
+            _userApiKeyServiceMock.Setup(x => x.GetApiKeysByIdsAsync(It.IsAny<string[]>()))
+                .ReturnsAsync([new UserApiKey { Id = "orphan-key", UserId = "deleted-user" }]);
+
+            var result = await _controller.DeleteUserApiKeys(["orphan-key"]);
+
+            result.Should().BeOfType<OkResult>();
+            _userApiKeyServiceMock.Verify(x => x.DeleteApiKeysAsync(It.Is<string[]>(ids => ids.SequenceEqual(new[] { "orphan-key" }))), Times.Once);
+        }
+
+        [Fact]
+        public async Task DeleteUserApiKeys_IdsNoKeyCanHave_AreSkippedWithoutALookup()
+        {
+            SetupApiKeyUsers(SecurityManager());
+            string[] lookedUp = null;
+            _userApiKeyServiceMock.Setup(x => x.GetApiKeysByIdsAsync(It.IsAny<string[]>()))
+                .Callback((string[] ids) => lookedUp = ids)
+                .ReturnsAsync([]);
+
+            await _controller.DeleteUserApiKeys(["own-key", new string('k', 129), " "]);
+
+            lookedUp.Should().Equal("own-key");
+        }
+
+        [Fact]
+        public void ApiKeyProblemDetails_Json_HasTheSchemaFieldsAndNoExtensionsProperty()
+        {
+            var json = Newtonsoft.Json.Linq.JObject.FromObject(new ApiKeyProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                Title = "The API key request is not valid.",
+                Status = 400,
+                Detail = "detail text",
+                Instance = "/api/platform/security/users/apikeys",
+                Message = "detail text",
+            }, Newtonsoft.Json.JsonSerializer.Create(new Newtonsoft.Json.JsonSerializerSettings
+            {
+                ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver(),
+            }));
+
+            json.Properties().Select(p => p.Name).Should().BeEquivalentTo("type", "title", "status", "detail", "instance", "message");
+        }
+
         [Fact]
         public async Task RegenerateUserApiKey_UnknownKey_IsNotFound()
         {
             var result = await _controller.RegenerateUserApiKey("missing", Mock.Of<IApiKeyGenerator>());
 
-            result.Result.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>();
+            result.Result.Should().BeOfType<NotFoundObjectResult>().Which.Value.Should().BeOfType<ApiKeyProblemDetails>();
         }
 
         #endregion

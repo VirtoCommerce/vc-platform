@@ -23,6 +23,7 @@ using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
+using VirtoCommerce.Platform.Data.Infrastructure;
 using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
@@ -1107,7 +1108,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityUpdate)]
         [ProducesResponseType(typeof(UserApiKey[]), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
         public async Task<ActionResult<UserApiKey[]>> SaveUserApiKey([FromBody] UserApiKey userApiKey)
         {
             if (userApiKey == null)
@@ -1115,10 +1117,28 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return ApiKeyBadRequest("The request has no API key.");
             }
 
-            // An existing key stays with its owner: the body cannot move it to another user.
-            var storedApiKey = userApiKey.IsTransient() ? null : await _userApiKeyService.GetApiKeyByIdAsync(userApiKey.Id);
-            if (storedApiKey != null)
+            // No id, or an empty one, is a new key: the platform assigns its id. Any other id must be a stored key's.
+            if (userApiKey.Id == string.Empty)
             {
+                userApiKey.Id = null;
+            }
+
+            UserApiKey storedApiKey = null;
+            if (!userApiKey.IsTransient())
+            {
+                if (!IsValidApiKeyId(userApiKey.Id))
+                {
+                    return ApiKeyBadRequest($"The API key id must be 1 to {DbContextBase.Length128} characters long and not blank.");
+                }
+
+                // A key deleted meanwhile (in another session, say) is not created again under its old id.
+                storedApiKey = await _userApiKeyService.GetApiKeyByIdAsync(userApiKey.Id);
+                if (storedApiKey == null)
+                {
+                    return ApiKeyNotFound();
+                }
+
+                // An existing key stays with its owner: the body cannot move it to another user.
                 if (!string.IsNullOrEmpty(userApiKey.UserId) && userApiKey.UserId != storedApiKey.UserId)
                 {
                     return ApiKeyBadRequest("An API key cannot be moved to another user.");
@@ -1200,14 +1220,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("users/apikeys/{keyId}/regenerate")]
         [Authorize(PlatformPermissions.SecurityUpdate)]
         [ProducesResponseType(typeof(UserApiKey), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
         public async Task<ActionResult<UserApiKey>> RegenerateUserApiKey([FromRoute] string keyId, [FromServices] IApiKeyGenerator apiKeyGenerator)
         {
-            var storedApiKey = await _userApiKeyService.GetApiKeyByIdAsync(keyId);
+            // An id no key can have is not looked up.
+            var storedApiKey = IsValidApiKeyId(keyId) ? await _userApiKeyService.GetApiKeyByIdAsync(keyId) : null;
             if (storedApiKey == null)
             {
-                return NotFound(ApiKeyProblem(StatusCodes.Status404NotFound, "The API key was not found.", $"There is no API key with id '{keyId}'."));
+                return ApiKeyNotFound();
             }
 
             var (_, denied) = await AuthorizeApiKeyOwnerAsync(storedApiKey.UserId);
@@ -1231,7 +1252,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityUpdate)]
         [ProducesResponseType(typeof(UserApiKey[]), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
         public Task<ActionResult<UserApiKey[]>> UpdateUserApiKey([FromBody] UserApiKey userApiKey)
         {
             return SaveUserApiKey(userApiKey);
@@ -1244,15 +1266,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityDelete)]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult> DeleteUserApiKeys([FromQuery] string[] ids)
         {
-            var storedApiKeys = await _userApiKeyService.GetApiKeysByIdsAsync(ids ?? []);
+            // An id no key can have is skipped like any unknown id, without a lookup.
+            var storedApiKeys = await _userApiKeyService.GetApiKeysByIdsAsync((ids ?? []).Where(IsValidApiKeyId).ToArray());
 
             foreach (var ownerId in storedApiKeys.Select(x => x.UserId).Distinct())
             {
-                var (_, denied) = await AuthorizeApiKeyOwnerAsync(ownerId);
-                if (denied != null)
+                var (owner, denied) = await AuthorizeApiKeyOwnerAsync(ownerId);
+
+                // A key whose owner no longer exists cannot sign anyone in; it is deleted without an owner check.
+                if (owner != null && denied != null)
                 {
                     return denied;
                 }
@@ -1294,20 +1318,42 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
+        /// Whether a key could have this id: the column holds 1 to 128 characters.
+        /// </summary>
+        private static bool IsValidApiKeyId(string id)
+        {
+            return !string.IsNullOrWhiteSpace(id) && id.Length <= DbContextBase.Length128;
+        }
+
+        /// <summary>
         /// A 400 of the API key endpoints, as RFC 9457 problem details.
         /// </summary>
         private BadRequestObjectResult ApiKeyBadRequest(string detail)
         {
-            return BadRequest(ApiKeyProblem(StatusCodes.Status400BadRequest, "The API key request is not valid.", detail));
+            var result = BadRequest(ApiKeyProblem(StatusCodes.Status400BadRequest, "The API key request is not valid.", detail));
+            result.ContentTypes.Add(ProblemJsonContentType);
+            return result;
         }
 
         /// <summary>
-        /// RFC 9457 problem details. <c>message</c> repeats <c>detail</c> for clients of the platform's other error
-        /// responses, which carry the text in <c>message</c>.
+        /// A 404 of the API key endpoints, as RFC 9457 problem details. The id sent is not repeated.
         /// </summary>
-        private static ProblemDetails ApiKeyProblem(int status, string title, string detail)
+        private NotFoundObjectResult ApiKeyNotFound()
         {
-            var problem = new ProblemDetails
+            var result = NotFound(ApiKeyProblem(StatusCodes.Status404NotFound, "The API key was not found.",
+                "The API key was not found. It may have been deleted."));
+            result.ContentTypes.Add(ProblemJsonContentType);
+            return result;
+        }
+
+        private const string ProblemJsonContentType = "application/problem+json";
+
+        /// <summary>
+        /// RFC 9457 problem details, with the request path as <c>instance</c> and <c>message</c> repeating <c>detail</c>.
+        /// </summary>
+        private ApiKeyProblemDetails ApiKeyProblem(int status, string title, string detail)
+        {
+            return new ApiKeyProblemDetails
             {
                 Type = status == StatusCodes.Status404NotFound
                     ? "https://tools.ietf.org/html/rfc9110#section-15.5.5"
@@ -1315,9 +1361,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 Title = title,
                 Status = status,
                 Detail = detail,
+                Instance = HttpContext?.Request.Path.Value,
+                Message = detail,
             };
-            problem.Extensions["message"] = detail;
-            return problem;
         }
 
         /// <summary>
