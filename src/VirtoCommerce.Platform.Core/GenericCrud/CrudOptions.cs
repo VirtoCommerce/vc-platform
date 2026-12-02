@@ -3,8 +3,7 @@ namespace VirtoCommerce.Platform.Core.GenericCrud;
 public class CrudOptions
 {
     /// <summary>
-    /// The maximum skip + take that API clients can request in a search (REST and xAPI).
-    /// Search calls made by server code are not limited. <see cref="int.MaxValue"/> means no limit.
+    /// The maximum value of skip + take for search requests
     /// </summary>
     public int MaxResultWindow { get; set; } = int.MaxValue;
 
