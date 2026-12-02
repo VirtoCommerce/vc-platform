@@ -525,7 +525,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                         operatorUserName: auditOperatorUserName,
                         succeeded: false,
                         failureReason: SignInFailureReason.Forbidden,
-                        signInType: SignInType.Impersonation,
+                        signInType: auditSignInType,
                         clientId: openIdConnectRequest.ClientId);
 
                     return Forbid();
