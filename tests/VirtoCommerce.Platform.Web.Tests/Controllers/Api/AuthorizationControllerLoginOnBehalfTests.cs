@@ -133,6 +133,30 @@ public class AuthorizationControllerLoginOnBehalfTests
         Assert.Equal(_operatorUser.Id, attempt.OperatorUserId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Exchange_ImpersonateGrantFromImpersonatedSession_OperatorDeletedOrLockedOut_ReturnsForbid(bool isOperatorDeleted)
+    {
+        // Arrange
+        var sessionOperator = isOperatorDeleted
+            ? new ApplicationUser { Id = "deleted-operator", UserName = "deleted@test.com" }
+            : _operatorUser;
+
+        _userManager
+            .Setup(x => x.IsLockedOutAsync(_operatorUser))
+            .ReturnsAsync(true);
+
+        var controller = CreateController(_impersonatedUser, _requestedUser.Id, permitted: true, sessionOperator: sessionOperator);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        Assert.IsType<ForbidResult>(result);
+        Assert.Empty(_authorizationCalls);
+    }
+
     [Fact]
     public async Task Exchange_ImpersonateRevert_WithoutLoginOnBehalf_SignsInAsOperator()
     {

@@ -12,7 +12,7 @@ namespace VirtoCommerce.Platform.Tests.Security;
 public class DefaultPermissionAuthorizationHandlerTests
 {
     private const string _authenticationType = "test";
-    private const string _testPermission = "test:permission";
+    private const string _testPermission = "test:read";
 
     [Theory]
     [InlineData(_testPermission, true, true)]

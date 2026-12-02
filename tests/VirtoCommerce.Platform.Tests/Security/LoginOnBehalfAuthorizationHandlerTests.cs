@@ -14,14 +14,16 @@ namespace VirtoCommerce.Platform.Tests.Security;
 public class LoginOnBehalfAuthorizationHandlerTests
 {
     private const string _authenticationType = "test";
+    private const string _testPermission = "test:read";
     private readonly ApplicationUser _impersonatedUser = new() { Id = "user-1" };
 
     [Theory]
-    [InlineData(null, null, true)]
-    [InlineData(null, "test-scope", false)]
-    [InlineData("test-scope", null, false)]
-    [InlineData("test-scope", "test-scope", false)]
-    public async Task HandleAsync_OperatorHasLoginOnBehalf_FailsWithoutScopes(string firstScope, string secondScope, bool expectedHasFailed)
+    [InlineData(SecurityLoginOnBehalf, null, null, true)]
+    [InlineData(SecurityLoginOnBehalf, null, "test-scope", false)]
+    [InlineData(SecurityLoginOnBehalf, "test-scope", null, false)]
+    [InlineData(SecurityLoginOnBehalf, "test-scope", "test-scope", false)]
+    [InlineData(_testPermission, null, null, false)]
+    public async Task HandleAsync_OperatorHasLoginOnBehalf_FailsWithoutScopes(string requiredPermission, string firstScope, string secondScope, bool expectedHasFailed)
     {
         // Arrange
         Claim[] operatorClaims =
@@ -30,7 +32,7 @@ public class LoginOnBehalfAuthorizationHandlerTests
             PermissionClaim(SecurityLoginOnBehalf, secondScope),
         ];
 
-        var requirement = new PermissionAuthorizationRequirement(SecurityLoginOnBehalf);
+        var requirement = new PermissionAuthorizationRequirement(requiredPermission);
         var context = CreateContext(operatorClaims, requirement);
         var handler = CreateHandler();
 
@@ -42,9 +44,11 @@ public class LoginOnBehalfAuthorizationHandlerTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HandleAsync_ImpersonatedUserIsAdministrator_Fails(bool isOperatorAdministrator)
+    [InlineData(SecurityLoginOnBehalf, false, true)]
+    [InlineData(SecurityLoginOnBehalf, true, true)]
+    [InlineData(_testPermission, false, false)]
+    [InlineData(_testPermission, true, false)]
+    public async Task HandleAsync_ImpersonatedUserIsAdministrator_Fails(string requiredPermission, bool isOperatorAdministrator, bool expectedHasFailed)
     {
         // Arrange
         _impersonatedUser.IsAdministrator = true;
@@ -56,7 +60,7 @@ public class LoginOnBehalfAuthorizationHandlerTests
             operatorClaims.Add(new Claim(ClaimTypes.Role, Administrator));
         }
 
-        var requirement = new LoginOnBehalfRequirement();
+        var requirement = new PermissionAuthorizationRequirement(requiredPermission);
         var context = CreateContext(operatorClaims, requirement);
         var handler = CreateHandler();
 
@@ -64,7 +68,7 @@ public class LoginOnBehalfAuthorizationHandlerTests
         await handler.HandleAsync(context);
 
         // Assert
-        Assert.True(context.HasFailed);
+        Assert.Equal(expectedHasFailed, context.HasFailed);
     }
 
 
