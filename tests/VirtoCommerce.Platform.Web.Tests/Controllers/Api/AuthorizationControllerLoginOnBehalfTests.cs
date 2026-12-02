@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -91,10 +90,12 @@ public class AuthorizationControllerLoginOnBehalfTests
         await controller.Exchange();
 
         // Assert
-        var authorizationCall = _authorizationCalls.Should().ContainSingle().Subject;
-        authorizationCall.Resource.Should().BeOfType<ApplicationUser>().Which.Id.Should().Be(_requestedUser.Id);
+        var authorizationCall = Assert.Single(_authorizationCalls);
+        var resource = Assert.IsType<ApplicationUser>(authorizationCall.Resource);
+        Assert.Equal(_requestedUser.Id, resource.Id);
 
-        authorizationCall.Requirements.Should().ContainSingle().Which.Should().BeOfType<LoginOnBehalfRequirement>();
+        var requirement = Assert.Single(authorizationCall.Requirements);
+        Assert.IsType<LoginOnBehalfRequirement>(requirement);
     }
 
     [Fact]
@@ -107,9 +108,10 @@ public class AuthorizationControllerLoginOnBehalfTests
         await controller.Exchange();
 
         // Assert
-        var authorizationCall = _authorizationCalls.Should().ContainSingle().Subject;
-        authorizationCall.Resource.Should().BeOfType<ApplicationUser>().Which.Id.Should().Be(_requestedUser.Id);
-        authorizationCall.Principal.FindFirstValue(ClaimTypes.NameIdentifier).Should().Be(_operatorUser.Id);
+        var authorizationCall = Assert.Single(_authorizationCalls);
+        var resource = Assert.IsType<ApplicationUser>(authorizationCall.Resource);
+        Assert.Equal(_requestedUser.Id, resource.Id);
+        Assert.Equal(_operatorUser.Id, authorizationCall.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
     }
 
     [Fact]
@@ -122,13 +124,13 @@ public class AuthorizationControllerLoginOnBehalfTests
         var result = await controller.Exchange();
 
         // Assert
-        result.Should().BeOfType<ForbidResult>();
+        Assert.IsType<ForbidResult>(result);
 
-        var attempt = _publishedEvents.Should().ContainSingle().Subject;
-        attempt.Succeeded.Should().BeFalse();
-        attempt.FailureReason.Should().Be(SignInFailureReason.Forbidden);
-        attempt.UserId.Should().Be(_requestedUser.Id);
-        attempt.OperatorUserId.Should().Be(_operatorUser.Id);
+        var attempt = Assert.Single(_publishedEvents);
+        Assert.False(attempt.Succeeded);
+        Assert.Equal(SignInFailureReason.Forbidden, attempt.FailureReason);
+        Assert.Equal(_requestedUser.Id, attempt.UserId);
+        Assert.Equal(_operatorUser.Id, attempt.OperatorUserId);
     }
 
     [Fact]
@@ -141,8 +143,8 @@ public class AuthorizationControllerLoginOnBehalfTests
         var result = await controller.Exchange();
 
         // Assert
-        result.Should().BeOfType<Microsoft.AspNetCore.Mvc.SignInResult>()
-            .Which.Principal.FindFirstValue(ClaimTypes.NameIdentifier).Should().Be(_operatorUser.Id);
+        var signInResult = Assert.IsType<Microsoft.AspNetCore.Mvc.SignInResult>(result);
+        Assert.Equal(_operatorUser.Id, signInResult.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
     }
 
     private AuthorizationController CreateController(ApplicationUser currentUser, string requestedUserId, bool permitted, ApplicationUser sessionOperator = null)
