@@ -81,7 +81,7 @@ public class SearchResultWindowFilterTests
     [Fact]
     public void NegativeTake_RunsTheAction()
     {
-        // A negative take asks for the total count only
+        // The filter does not change how search services treat a negative take
         var context = CreateContext(new Dictionary<string, object>
         {
             ["criteria"] = new TestCriteria { Take = -1 },
