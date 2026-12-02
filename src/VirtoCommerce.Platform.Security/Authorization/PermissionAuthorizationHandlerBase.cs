@@ -13,7 +13,7 @@ namespace VirtoCommerce.Platform.Security.Authorization
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, TRequirement requirement)
         {
-            // A global login on behalf permission is ignored.
+            // Login on behalf requires a scope, and this class does not check scopes.
             if (requirement.Permission == SecurityLoginOnBehalf)
             {
                 return Task.CompletedTask;

@@ -12,7 +12,7 @@ public class LoginOnBehalfAuthorizationHandler : AuthorizationHandler<Permission
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionAuthorizationRequirement requirement)
     {
-        // Fail overrides any handler that succeeds, so no module can allow this.
+        // Fail overrides any handler that succeeds, so these rules are always enforced.
         if (requirement.Permission == SecurityLoginOnBehalf &&
             (
                 context.Resource is ApplicationUser { IsAdministrator: true } ||
