@@ -77,6 +77,7 @@ using VirtoCommerce.Platform.Security.OpenIddict;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Web.Extensions;
+using VirtoCommerce.Platform.Web.Filters;
 using VirtoCommerce.Platform.Web.Infrastructure.ExportImport;
 using VirtoCommerce.Platform.Web.Infrastructure.HealthCheck;
 using VirtoCommerce.Platform.Web.Json;
@@ -184,6 +185,8 @@ namespace VirtoCommerce.Platform.Web
 
             var platformOptions = Configuration.GetSection("VirtoCommerce").Get<PlatformOptions>();
 
+            services.AddSingleton<SearchResultWindowFilter>();
+
             var mvcBuilder = services.AddMvc(mvcOptions =>
             {
                 //Disable 204 response for null result. https://github.com/aspnet/AspNetCore/issues/8847
@@ -192,6 +195,8 @@ namespace VirtoCommerce.Platform.Web
                 {
                     noContentFormatter.TreatNullValueAsNoContent = false;
                 }
+
+                mvcOptions.Filters.AddService<SearchResultWindowFilter>();
             })
             .AddNewtonsoftJson(options =>
             {

@@ -40,7 +40,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         /// <param name="repositoryFactory">Repository factory to get access to the data source</param>
         /// <param name="platformMemoryCache">The cache used to temporary store returned values</param>
         /// <param name="crudService">Crud service to get service-layer model instances (a descendant of <see cref="ICrudService{TModel}"/>)</param>
-        /// <param name="crudOptions"></param>
+        /// <param name="crudOptions">Result window settings</param>
         protected SearchService(
             Func<IRepository> repositoryFactory,
             IPlatformMemoryCache platformMemoryCache,
@@ -84,12 +84,15 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         }
 
 
+        /// <summary>
+        /// Throws when <see cref="CrudOptions.EnforceResultWindowInServices"/> is on and skip + take exceeds <see cref="CrudOptions.MaxResultWindow"/>.
+        /// </summary>
         protected virtual void ValidateSearchCriteria(TCriteria criteria)
         {
-            var resultWindow = criteria.Skip + criteria.Take;
-
-            if (resultWindow > _crudOptions.MaxResultWindow)
+            if (_crudOptions.EnforceResultWindowInServices &&
+                !_crudOptions.IsWithinResultWindow(criteria.Skip, criteria.Take))
             {
+                var resultWindow = (long)criteria.Skip + criteria.Take;
                 throw new PlatformException($"Results window {resultWindow} exceeds maximum allowed value {_crudOptions.MaxResultWindow}");
             }
         }
