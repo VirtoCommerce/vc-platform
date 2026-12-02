@@ -568,6 +568,27 @@ public class AuthorizationControllerSignInLogTests
     }
 
     [Fact]
+    public async Task Exchange_RefreshToken_LoginOnBehalfNoLongerAllowed_ReturnsTokenInvalid()
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
+        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isLoginOnBehalfAllowed: false);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var response = Assert.IsType<TokenResponse>(badRequest.Value);
+        Assert.Equal("token_invalid", response.Code);
+
+        var attempt = Assert.Single(_published);
+        Assert.False(attempt.Succeeded);
+        Assert.Equal(SignInFailureReason.Forbidden, attempt.FailureReason);
+        Assert.Equal("op-1", attempt.OperatorUserId);
+    }
+
+    [Fact]
     public async Task Exchange_RefreshToken_WithoutOperatorClaims_PublishesNothing()
     {
         var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
@@ -708,10 +729,18 @@ public class AuthorizationControllerSignInLogTests
     }
 
     private AuthorizationController BuildRefreshController(ApplicationUser user, string operatorUserId, string operatorUserName,
-        string[] tokenResources = null, string[] requestResources = null)
+        string[] tokenResources = null, string[] requestResources = null, bool isLoginOnBehalfAllowed = true)
     {
         _userManager.Setup(x => x.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(user);
         _signInManager.Setup(x => x.CanSignInAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(true);
+
+        _userManager
+            .Setup(x => x.FindByIdAsync(It.IsAny<string>()))
+            .ReturnsAsync((string id) => id == operatorUserId ? new ApplicationUser { Id = operatorUserId, UserName = operatorUserName } : null);
+
+        _authorizationService
+            .Setup(x => x.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object>(), It.IsAny<IEnumerable<IAuthorizationRequirement>>()))
+            .ReturnsAsync(isLoginOnBehalfAllowed ? AuthorizationResult.Success() : AuthorizationResult.Failed());
 
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.Id) };
         if (operatorUserId != null)

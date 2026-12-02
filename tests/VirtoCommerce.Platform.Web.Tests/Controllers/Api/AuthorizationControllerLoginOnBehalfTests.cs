@@ -158,6 +158,56 @@ public class AuthorizationControllerLoginOnBehalfTests
     }
 
     [Fact]
+    public async Task Exchange_ImpersonateGrant_OperatorLockedOut_ReturnsForbid()
+    {
+        // Arrange
+        _userManager
+            .Setup(x => x.IsLockedOutAsync(_operatorUser))
+            .ReturnsAsync(true);
+
+        var controller = CreateController(_operatorUser, _requestedUser.Id, permitted: true);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        Assert.IsType<ForbidResult>(result);
+        Assert.Empty(_authorizationCalls);
+    }
+
+    [Fact]
+    public async Task Exchange_ImpersonateGrant_UnknownUserNotAllowed_ReturnsForbid()
+    {
+        // Arrange
+        var controller = CreateController(_operatorUser, "unknown-user", permitted: false);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        Assert.IsType<ForbidResult>(result);
+
+        var attempt = Assert.Single(_publishedEvents);
+        Assert.Equal(SignInFailureReason.Forbidden, attempt.FailureReason);
+    }
+
+    [Fact]
+    public async Task Exchange_ImpersonateRevertWithoutSession_NotAllowed_PublishesRevert()
+    {
+        // Arrange
+        var controller = CreateController(_operatorUser, requestedUserId: null, permitted: false);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        Assert.IsType<ForbidResult>(result);
+
+        var attempt = Assert.Single(_publishedEvents);
+        Assert.Equal(SignInType.ImpersonationRevert, attempt.SignInType);
+    }
+
+    [Fact]
     public async Task Exchange_ImpersonateRevert_WithoutLoginOnBehalf_SignsInAsOperator()
     {
         // Arrange
