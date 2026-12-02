@@ -308,7 +308,7 @@ jobs:
     needs: ci
     if: ${{ ((github.ref == 'refs/heads/dev') && (github.event_name == 'push') && (needs.ci.outputs.run-e2e == 'true')) ||
         (github.event_name == 'workflow_dispatch') || (github.base_ref == 'dev') && (github.event_name == 'pull_request') }}
-    uses: VirtoCommerce/.github/.github/workflows/playwright-tests.yml@v3.1000.12
+    uses: VirtoCommerce/.github/.github/workflows/playwright-tests.yml@feat/VCST-7103
     with:
       installModules: 'true'
       installCustomModule: 'false'
@@ -339,7 +339,7 @@ jobs:
         uses: VirtoCommerce/.github/actions/setup-vcbuild@stable
 
       - name: Swagger validation
-        uses: VirtoCommerce/.github/actions/docker-env@v3.1000.12
+        uses: VirtoCommerce/.github/actions/docker-env@feat/VCST-7103
         with:
           appInsightsInstrumentationKey: ${{ secrets.E2E_APPINSIGHTSINSTRUMENTATIONKEY }}
           githubUser: ${{ github.actor }}
