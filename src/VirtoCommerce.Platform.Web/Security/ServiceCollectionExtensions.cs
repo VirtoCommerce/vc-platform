@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -29,7 +30,19 @@ namespace VirtoCommerce.Platform.Web.Security
     {
         private const string _scpFormActionUriKey = "Content-Security-Policy-Form-Action-Uri";
         private const string _denyFramingKey = "Security-Headers-Deny-Framing";
-        private static readonly ConcurrentDictionary<string, HeaderPolicyCollection> _policyCache = new();
+        private const string _staticFilesResourcePolicyKey = "Security-Headers-Static-Files-Resource-Policy";
+        private static readonly ConcurrentDictionary<(string FormActionUri, bool DenyFraming, string ResourcePolicy), HeaderPolicyCollection> _policyCache = new();
+
+        // The values of SecurityHeaders:StaticFilesResourcePolicy, in the section's own spelling and in the header's
+        private static readonly Dictionary<string, Action<CrossOriginResourcePolicyBuilder>> _resourcePolicies = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SameSite"] = builder => builder.SameSite(),
+            ["same-site"] = builder => builder.SameSite(),
+            ["SameOrigin"] = builder => builder.SameOrigin(),
+            ["same-origin"] = builder => builder.SameOrigin(),
+            ["CrossOrigin"] = builder => builder.CrossOrigin(),
+            ["cross-origin"] = builder => builder.CrossOrigin(),
+        };
 
         public static IServiceCollection AddSecurityServices(this IServiceCollection services, Action<AuthorizationOptions> setupAction = null)
         {
@@ -166,14 +179,15 @@ namespace VirtoCommerce.Platform.Web.Security
                     var options = context.HttpContext.RequestServices.GetService<IOptions<SecurityHeadersOptions>>().Value;
                     var formActionUri = context.HttpContext.GetScpFormActionUri() ?? string.Empty;
                     var denyFraming = context.HttpContext.Items.ContainsKey(_denyFramingKey);
-                    var cacheKey = denyFraming ? $"{formActionUri} deny-framing" : formActionUri;
+                    var resourcePolicy = context.HttpContext.IsStaticFile() ? options.StaticFilesResourcePolicy : null;
+                    var cacheKey = (formActionUri, denyFraming, resourcePolicy);
 
-                    return _policyCache.GetOrAdd(cacheKey, _ => CreateSecurityHeaderPolicies(options, formActionUri, denyFraming));
+                    return _policyCache.GetOrAdd(cacheKey, _ => CreateSecurityHeaderPolicies(options, formActionUri, denyFraming, resourcePolicy));
                 });
             });
         }
 
-        private static HeaderPolicyCollection CreateSecurityHeaderPolicies(SecurityHeadersOptions options, string formActionUri, bool denyFraming)
+        private static HeaderPolicyCollection CreateSecurityHeaderPolicies(SecurityHeadersOptions options, string formActionUri, bool denyFraming, string resourcePolicy)
         {
             var policies = new HeaderPolicyCollection().AddDefaultSecurityHeaders();
 
@@ -188,6 +202,12 @@ namespace VirtoCommerce.Platform.Web.Security
             else if (!string.IsNullOrEmpty(options.FrameOptions))
             {
                 policies.AddFrameOptionsSameOrigin(options.FrameOptions);
+            }
+
+            // An unknown value is not checked, like the other settings of the section: the default same-site stays
+            if (resourcePolicy != null && _resourcePolicies.TryGetValue(resourcePolicy, out var configureResourcePolicy))
+            {
+                policies.AddCrossOriginResourcePolicy(configureResourcePolicy);
             }
 
             policies.AddContentSecurityPolicy(builder =>
@@ -228,6 +248,22 @@ namespace VirtoCommerce.Platform.Web.Security
         public static void DenyFraming(this HttpContext httpContext)
         {
             httpContext.Items[_denyFramingKey] = true;
+        }
+
+        /// <summary>
+        /// The response is a public static file, so its Cross-Origin-Resource-Policy comes from the
+        /// SecurityHeaders:StaticFilesResourcePolicy setting. Only for OnPrepareResponse of a static file middleware,
+        /// which runs for a file it has found: the setting must never reach an API or a page response.
+        /// </summary>
+        public static void ApplyStaticFilesResourcePolicy(this HttpContext httpContext)
+        {
+            httpContext.Items[_staticFilesResourcePolicyKey] = true;
+        }
+
+        // An error answer is not a file: one found and then not read (deleted or locked meanwhile) ends as a 404 or an error page
+        private static bool IsStaticFile(this HttpContext httpContext)
+        {
+            return httpContext.Items.ContainsKey(_staticFilesResourcePolicyKey) && httpContext.Response.StatusCode < StatusCodes.Status400BadRequest;
         }
 
         public static string GetScpFormActionUri(this HttpContext httpContext)

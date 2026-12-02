@@ -909,7 +909,8 @@ namespace VirtoCommerce.Platform.Web
 
             app.UseStaticFiles(new StaticFileOptions
             {
-                ContentTypeProvider = fileExtensionContentTypeProvider
+                ContentTypeProvider = fileExtensionContentTypeProvider,
+                OnPrepareResponse = context => context.Context.ApplyStaticFilesResourcePolicy(),
             });
 
             app.UseRouting();
