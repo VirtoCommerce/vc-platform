@@ -567,6 +567,23 @@ public class AuthorizationControllerSignInLogTests
         attempt.Succeeded.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Exchange_RefreshToken_WithOperatorClaims_SucceedsOnlyWhileOperatorExists(bool isOperatorDeleted, bool expectedSucceeded)
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
+        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isOperatorDeleted: isOperatorDeleted);
+
+        // Act
+        await controller.Exchange();
+
+        // Assert
+        var attempt = Assert.Single(_published);
+        Assert.Equal(expectedSucceeded, attempt.Succeeded);
+    }
+
     [Fact]
     public async Task Exchange_RefreshToken_LoginOnBehalfNoLongerAllowed_ReturnsTokenInvalid()
     {
@@ -729,14 +746,14 @@ public class AuthorizationControllerSignInLogTests
     }
 
     private AuthorizationController BuildRefreshController(ApplicationUser user, string operatorUserId, string operatorUserName,
-        string[] tokenResources = null, string[] requestResources = null, bool isLoginOnBehalfAllowed = true)
+        string[] tokenResources = null, string[] requestResources = null, bool isLoginOnBehalfAllowed = true, bool isOperatorDeleted = false)
     {
         _userManager.Setup(x => x.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(user);
         _signInManager.Setup(x => x.CanSignInAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(true);
 
         _userManager
             .Setup(x => x.FindByIdAsync(It.IsAny<string>()))
-            .ReturnsAsync((string id) => id == operatorUserId ? new ApplicationUser { Id = operatorUserId, UserName = operatorUserName } : null);
+            .ReturnsAsync((string id) => id == operatorUserId && !isOperatorDeleted ? new ApplicationUser { Id = operatorUserId, UserName = operatorUserName } : null);
 
         _authorizationService
             .Setup(x => x.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object>(), It.IsAny<IEnumerable<IAuthorizationRequirement>>()))
