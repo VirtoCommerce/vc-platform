@@ -140,6 +140,21 @@
         });
         return service;
     }]);
+
+    // angular-translate interpolates an id it does not find in the table, and screens pass text that is not a key as an id:
+    // a name as a blade title, server error text in a dialog. No translation key contains the start symbol, so an id that
+    // does is shown as written. The promise form never interpolates a missing id, so instant is the only path.
+    $provide.decorator('$translate', ['$delegate', '$interpolate', '$translateSanitization', function ($delegate, $interpolate, $translateSanitization) {
+        var instant = $delegate.instant;
+        var startSymbol = $interpolate.startSymbol();
+        $delegate.instant = function (translationId, interpolateParams, interpolationId, forceLanguage, sanitizeStrategy) {
+            if (angular.isString(translationId) && translationId.indexOf(startSymbol) !== -1) {
+                return $translateSanitization.sanitize(translationId, 'text', sanitizeStrategy, 'filter');
+            }
+            return instant.apply(this, arguments);
+        };
+        return $delegate;
+    }]);
 }])
 // Configure defaults for language, regional format, time zone and time ago settings. Values from browser will be used if it's possible.
 .run(['platformWebApp.i18n', function(i18n) {
