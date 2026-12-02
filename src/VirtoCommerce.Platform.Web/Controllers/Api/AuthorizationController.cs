@@ -477,30 +477,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return Unauthorized();
                 }
 
-                // Check if user has permission for login on behalf
-                if (string.IsNullOrEmpty(User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)))
-                {
-                    var loginOnBehalfAuthResult = await _authorizationService.AuthorizeAsync(User, null,
-                        new PermissionAuthorizationRequirement(PlatformConstants.Security.Permissions.SecurityLoginOnBehalf));
-                    if (!loginOnBehalfAuthResult.Succeeded)
-                    {
-                        await PublishImpersonationAttempt(
-                            userName: null,
-                            attemptedUserId: requestedUserId,
-                            impersonatedUser: null,
-                            operatorUserId: user.Id,
-                            operatorUserName: user.UserName,
-                            succeeded: false,
-                            failureReason: SignInFailureReason.Forbidden,
-                            signInType: SignInType.Impersonation,
-                            clientId: openIdConnectRequest.ClientId);
-
-                        return Forbid();
-                    }
-                }
+                var sessionOperatorUserId = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
 
                 // Resolve Impersonator from claims or from current user
-                var operatorUserId = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull() ?? user.Id;
+                var operatorUserId = sessionOperatorUserId ?? user.Id;
                 var operatorUserName = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserName)?.EmptyToNull() ?? user.UserName;
 
                 // The audit row names the real operator whichever direction the call goes. Captured
@@ -531,6 +511,25 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 // Both row types are about the customer account: the one being entered on a grant, the
                 // one being left on a revert - which is the account this request authenticated as.
                 var auditUser = isRevert ? user : impersonatedUser;
+
+                // Returning from an impersonated session to its operator needs no permission.
+                var isSessionRevert = isRevert && sessionOperatorUserId != null;
+
+                if (!isSessionRevert && !await IsLoginOnBehalfAllowedAsync(sessionOperatorUserId, impersonatedUser))
+                {
+                    await PublishImpersonationAttempt(
+                        userName: null,
+                        attemptedUserId: requestedUserId,
+                        impersonatedUser: null,
+                        operatorUserId: auditOperatorUserId,
+                        operatorUserName: auditOperatorUserName,
+                        succeeded: false,
+                        failureReason: SignInFailureReason.Forbidden,
+                        signInType: SignInType.Impersonation,
+                        clientId: openIdConnectRequest.ClientId);
+
+                    return Forbid();
+                }
 
                 if (impersonatedUser == null)
                 {
@@ -622,6 +621,28 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             return BadRequest(SecurityErrorDescriber.UnsupportedGrantType());
+        }
+
+        private async Task<bool> IsLoginOnBehalfAllowedAsync(string sessionOperatorUserId, ApplicationUser impersonatedUser)
+        {
+            var operatorPrincipal = User;
+
+            // An impersonated session carries the impersonated user's permissions, so the check runs for its operator.
+            if (sessionOperatorUserId != null)
+            {
+                var operatorUser = await _userManager.FindByIdAsync(sessionOperatorUserId);
+
+                if (operatorUser == null || await _userManager.IsLockedOutAsync(operatorUser))
+                {
+                    return false;
+                }
+
+                operatorPrincipal = await _signInManager.CreateUserPrincipalAsync(operatorUser);
+            }
+
+            var authorizationResult = await _authorizationService.AuthorizeAsync(operatorPrincipal, impersonatedUser, new LoginOnBehalfRequirement());
+
+            return authorizationResult.Succeeded;
         }
 
         #endregion

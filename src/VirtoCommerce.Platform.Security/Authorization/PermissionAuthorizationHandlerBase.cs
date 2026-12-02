@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Security;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.Permissions;
 
 namespace VirtoCommerce.Platform.Security.Authorization
 {
@@ -12,6 +13,12 @@ namespace VirtoCommerce.Platform.Security.Authorization
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, TRequirement requirement)
         {
+            // A global login on behalf permission is ignored.
+            if (requirement.Permission == SecurityLoginOnBehalf)
+            {
+                return Task.CompletedTask;
+            }
+
             var limitedPermissionsClaim = context.User.FindFirstValue(PlatformConstants.Security.Claims.LimitedPermissionsClaimType);
 
             // LimitedPermissions claims that will be granted to the user by cookies when bearer token authentication is enabled.
