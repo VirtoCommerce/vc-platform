@@ -346,6 +346,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return BadRequest(SecurityErrorDescriber.GetLockoutError(user));
                 }
 
+                var refreshedOperatorUserId = info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
+
+                // A refresh extends an impersonated session, so the session's operator is checked again.
+                if (refreshedOperatorUserId != null &&
+                    !await IsLoginOnBehalfAllowedAsync(await _userManager.FindByIdAsync(refreshedOperatorUserId), user))
+                {
+                    await PublishImpersonationAttempt(
+                        userName: user.UserName,
+                        attemptedUserId: user.Id,
+                        impersonatedUser: user,
+                        operatorUserId: refreshedOperatorUserId,
+                        operatorUserName: info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserName)?.EmptyToNull(),
+                        succeeded: false,
+                        failureReason: SignInFailureReason.Forbidden,
+                        signInType: SignInType.Impersonation,
+                        clientId: openIdConnectRequest.ClientId);
+
+                    return BadRequest(SecurityErrorDescriber.TokenInvalid());
+                }
+
                 context.User = user;
                 context.Principal = info.Principal;
                 context.Properties = info.Properties;
@@ -382,7 +402,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
                 // Ordinary token rotation is deliberately not audited: high volume, low value. A refresh that
                 // carries operator claims is different - it is how an impersonation session extends itself.
-                var refreshedOperatorUserId = info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
                 if (refreshedOperatorUserId != null)
                 {
                     await PublishImpersonationAttempt(
