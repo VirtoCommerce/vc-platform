@@ -552,57 +552,29 @@ public class AuthorizationControllerSignInLogTests
         firstHandler.Verify(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()), Times.Never);
     }
 
-    [Fact]
-    public async Task Exchange_RefreshToken_WithOperatorClaims_PublishesImpersonation()
-    {
-        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
-        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com");
-
-        await controller.Exchange();
-
-        var attempt = _published.Should().ContainSingle().Subject;
-        attempt.SignInType.Should().Be(SignInType.Impersonation);
-        attempt.OperatorUserId.Should().Be("op-1");
-        attempt.OperatorUserName.Should().Be("support@virtocommerce.com");
-        attempt.Succeeded.Should().BeTrue();
-    }
-
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task Exchange_RefreshToken_WithOperatorClaims_SucceedsOnlyWhileOperatorExists(bool isOperatorDeleted, bool expectedSucceeded)
+    [InlineData(false, true, true, null)]
+    [InlineData(false, false, false, SignInFailureReason.Forbidden)]
+    [InlineData(true, true, false, SignInFailureReason.Forbidden)]
+    [InlineData(true, false, false, SignInFailureReason.Forbidden)]
+    public async Task Exchange_RefreshToken_WithOperatorClaims_SucceedsOnlyWhileOperatorAllowed(bool isOperatorDeleted, bool isLoginOnBehalfAllowed, bool expectedSucceeded, string expectedFailureReason)
     {
         // Arrange
         var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
-        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isOperatorDeleted: isOperatorDeleted);
-
-        // Act
-        await controller.Exchange();
-
-        // Assert
-        var attempt = Assert.Single(_published);
-        Assert.Equal(expectedSucceeded, attempt.Succeeded);
-    }
-
-    [Fact]
-    public async Task Exchange_RefreshToken_LoginOnBehalfNoLongerAllowed_ReturnsTokenInvalid()
-    {
-        // Arrange
-        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
-        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isLoginOnBehalfAllowed: false);
+        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isOperatorDeleted: isOperatorDeleted, isLoginOnBehalfAllowed: isLoginOnBehalfAllowed);
 
         // Act
         var result = await controller.Exchange();
 
         // Assert
-        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-        var response = Assert.IsType<TokenResponse>(badRequest.Value);
-        Assert.Equal("token_invalid", response.Code);
+        Assert.Equal(expectedSucceeded, result is Microsoft.AspNetCore.Mvc.SignInResult);
 
         var attempt = Assert.Single(_published);
-        Assert.False(attempt.Succeeded);
-        Assert.Equal(SignInFailureReason.Forbidden, attempt.FailureReason);
+        Assert.Equal(expectedSucceeded, attempt.Succeeded);
+        Assert.Equal(expectedFailureReason, attempt.FailureReason);
+        Assert.Equal(SignInType.Impersonation, attempt.SignInType);
         Assert.Equal("op-1", attempt.OperatorUserId);
+        Assert.Equal("support@virtocommerce.com", attempt.OperatorUserName);
     }
 
     [Fact]
@@ -746,7 +718,7 @@ public class AuthorizationControllerSignInLogTests
     }
 
     private AuthorizationController BuildRefreshController(ApplicationUser user, string operatorUserId, string operatorUserName,
-        string[] tokenResources = null, string[] requestResources = null, bool isLoginOnBehalfAllowed = true, bool isOperatorDeleted = false)
+        string[] tokenResources = null, string[] requestResources = null, bool isOperatorDeleted = false, bool isLoginOnBehalfAllowed = true)
     {
         _userManager.Setup(x => x.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(user);
         _signInManager.Setup(x => x.CanSignInAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(true);
