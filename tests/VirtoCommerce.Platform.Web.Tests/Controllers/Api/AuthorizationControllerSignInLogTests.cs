@@ -552,6 +552,89 @@ public class AuthorizationControllerSignInLogTests
         _published.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SignIn_EmptyBody_ReturnsBadRequest()
+    {
+        // Arrange
+        var controller = BuildController(new OpenIddictRequest());
+
+        // Act
+        var result = await controller.SignIn(parameters: null);
+
+        // Assert
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SignIn_GrantTypeHandlerSignsIn_SetsApplicationCookieAndReturnsNoContent()
+    {
+        // Arrange
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-1")], "test"));
+        TokenRequestContext handledContext = null;
+        var handler = CreateGrantTypeHandler("mfa", context =>
+        {
+            handledContext = context;
+            return new Microsoft.AspNetCore.Mvc.SignInResult(context.AuthenticationScheme, principal, new AuthenticationProperties());
+        });
+
+        var controller = BuildController(new OpenIddictRequest(), grantTypeHandlers: [handler]);
+        var authService = UseAuthenticationService(controller);
+
+        // Act
+        var result = await controller.SignIn(new Dictionary<string, string>
+        {
+            ["grant_type"] = "mfa",
+            ["two_factor_token"] = "token",
+            ["code"] = "123456",
+        });
+
+        // Assert
+        result.Should().BeOfType<NoContentResult>();
+        handledContext.AuthenticationScheme.Should().Be(IdentityConstants.ApplicationScheme);
+        handledContext.Request.GetParameter("code")?.ToString().Should().Be("123456");
+        authService.Verify(x => x.SignInAsync(It.IsAny<HttpContext>(), IdentityConstants.ApplicationScheme, principal, It.IsAny<AuthenticationProperties>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SignIn_GrantTypeHandlerRejects_ReturnsHandlerResultWithoutCookie()
+    {
+        // Arrange
+        var rejection = new BadRequestObjectResult(new TokenResponse { Error = "invalid_grant", Code = "invalid_code" });
+        var handler = CreateGrantTypeHandler("mfa", _ => rejection);
+
+        var controller = BuildController(new OpenIddictRequest(), grantTypeHandlers: [handler]);
+        var authService = UseAuthenticationService(controller);
+
+        // Act
+        var result = await controller.SignIn(new Dictionary<string, string> { ["grant_type"] = "mfa" });
+
+        // Assert
+        result.Should().BeSameAs(rejection);
+        authService.Verify(x => x.SignInAsync(It.IsAny<HttpContext>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(), It.IsAny<AuthenticationProperties>()), Times.Never);
+    }
+
+    private static IGrantTypeHandler CreateGrantTypeHandler(string grantType, Func<TokenRequestContext, ActionResult> handle)
+    {
+        var handler = new Mock<IGrantTypeHandler>();
+        handler.SetupGet(x => x.GrantType).Returns(grantType);
+        handler
+            .Setup(x => x.HandleAsync(It.IsAny<TokenRequestContext>()))
+            .ReturnsAsync((TokenRequestContext context) => handle(context));
+
+        return handler.Object;
+    }
+
+    private static Mock<IAuthenticationService> UseAuthenticationService(AuthorizationController controller)
+    {
+        var authService = new Mock<IAuthenticationService>();
+        var services = new ServiceCollection();
+        services.AddSingleton(authService.Object);
+        controller.ControllerContext.HttpContext.RequestServices = services.BuildServiceProvider();
+
+        return authService;
+    }
+
     private static OpenIddictRequest PasswordRequest(ApplicationUser user, string password = Password)
     {
         return new OpenIddictRequest
@@ -667,7 +750,8 @@ public class AuthorizationControllerSignInLogTests
         OpenIddictRequest request,
         IEnumerable<Claim> principalClaims = null,
         IEnumerable<ITokenRequestValidator> validators = null,
-        IEnumerable<ITwoFactorSignInHandler> twoFactorSignInHandlers = null)
+        IEnumerable<ITwoFactorSignInHandler> twoFactorSignInHandlers = null,
+        IEnumerable<IGrantTypeHandler> grantTypeHandlers = null)
     {
         var controller = new AuthorizationController(
             applicationManager: _applicationManager.Object,
@@ -678,7 +762,7 @@ public class AuthorizationControllerSignInLogTests
             requestValidators: validators ?? [],
             claimProviders: [],
             requestHandlers: [],
-            grantTypeHandlers: [],
+            grantTypeHandlers: grantTypeHandlers ?? [],
             twoFactorSignInService: new TwoFactorSignInService(_userManager.Object, [], twoFactorSignInHandlers ?? []),
             // The audited branches never touch the token manager, and the constructor only assigns
             // fields. Passing null keeps this harness off OpenIddict's internal store plumbing.

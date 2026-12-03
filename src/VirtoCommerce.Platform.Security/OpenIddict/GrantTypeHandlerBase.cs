@@ -16,6 +16,7 @@ using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.SystemRoles;
 using MvcSignInResult = Microsoft.AspNetCore.Mvc.SignInResult;
 
 namespace VirtoCommerce.Platform.Security.OpenIddict;
@@ -126,6 +127,13 @@ public abstract class GrantTypeHandlerBase : IGrantTypeHandler
     protected virtual async Task<bool> CanSignInAsync(TokenRequestContext context)
     {
         var canSignIn = await _signInManager.CanSignInAsync(context.User);
+
+        // Customers are not allowed into the back office
+        if (canSignIn && context.AuthenticationScheme == IdentityConstants.ApplicationScheme)
+        {
+            canSignIn = !await _signInManager.UserManager.IsInRoleAsync(context.User, Customer);
+        }
+
         if (!canSignIn)
         {
             context.FailureReason = SignInFailureReason.NotAllowed;
