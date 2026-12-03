@@ -626,6 +626,7 @@ namespace VirtoCommerce.Platform.Web
             services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
             //Platform authorization handler for policies based on permissions
             services.AddSingleton<IAuthorizationHandler, DefaultPermissionAuthorizationHandler>();
+            services.AddSingleton<IAuthorizationHandler, LoginOnBehalfAuthorizationHandler>();
 
             services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
 
