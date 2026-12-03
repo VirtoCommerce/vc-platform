@@ -74,6 +74,7 @@ using VirtoCommerce.Platform.Security.OpenIddict.ClientRegistration;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Web.Extensions;
+using VirtoCommerce.Platform.Web.Filters;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 using VirtoCommerce.Platform.Web.Infrastructure.ExportImport;
@@ -184,6 +185,8 @@ namespace VirtoCommerce.Platform.Web
 
             var platformOptions = Configuration.GetSection("VirtoCommerce").Get<PlatformOptions>();
 
+            services.AddSingleton<SearchResultWindowFilter>();
+
             var mvcBuilder = services.AddMvc(mvcOptions =>
             {
                 //Disable 204 response for null result. https://github.com/aspnet/AspNetCore/issues/8847
@@ -192,6 +195,8 @@ namespace VirtoCommerce.Platform.Web
                 {
                     noContentFormatter.TreatNullValueAsNoContent = false;
                 }
+
+                mvcOptions.Filters.AddService<SearchResultWindowFilter>();
             })
             .AddNewtonsoftJson(options =>
             {
@@ -620,6 +625,7 @@ namespace VirtoCommerce.Platform.Web
             services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
             //Platform authorization handler for policies based on permissions
             services.AddSingleton<IAuthorizationHandler, DefaultPermissionAuthorizationHandler>();
+            services.AddSingleton<IAuthorizationHandler, LoginOnBehalfAuthorizationHandler>();
 
             services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
 
