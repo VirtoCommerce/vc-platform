@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using OpenIddict.Abstractions;
+using OpenIddict.Server.AspNetCore;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
@@ -18,6 +20,7 @@ using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.OpenIddict;
 using Xunit;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.SystemRoles;
 using SignInResult = Microsoft.AspNetCore.Mvc.SignInResult;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -26,6 +29,42 @@ public class GrantTypeHandlerBaseTests
 {
     private const string _grantType = "test_grant";
     private const string _signInType = "TestSignIn";
+    private const string _backOfficeScheme = "Identity.Application";
+    private const string _tokenScheme = OpenIddictServerAspNetCoreDefaults.AuthenticationScheme;
+    private const string _noRole = null;
+
+    [Theory]
+    [InlineData(_tokenScheme, Customer, typeof(SignInResult), null)]
+    [InlineData(_backOfficeScheme, Customer, typeof(BadRequestObjectResult), SignInFailureReason.NotAllowed)]
+    [InlineData(_backOfficeScheme, Manager, typeof(SignInResult), null)]
+    [InlineData(_backOfficeScheme, _noRole, typeof(SignInResult), null)]
+    public async Task HandleAsync_Should_DenyCustomer_When_SigningInToBackOffice(string authenticationScheme, string role, Type expectedResultType, string expectedFailureReason)
+    {
+        // Arrange
+        var user = new ApplicationUser { Email = "buyer@acme.com" };
+        var context = CreateContext(validationResult: GrantValidationResult.Succeed(user));
+        context.RequestContext.AuthenticationScheme = authenticationScheme;
+        context.SignInManager.Object.UserManager = context.UserManager.Object;
+
+        context.SignInManager
+            .Setup(x => x.CanSignInAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)))
+            .ReturnsAsync(true);
+
+        context.SignInManager
+            .Setup(x => x.CreateUserPrincipalAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)))
+            .ReturnsAsync(new ClaimsPrincipal(new ClaimsIdentity()));
+
+        context.UserManager
+            .Setup(x => x.IsInRoleAsync(It.Is<ApplicationUser>(u => u.Id == user.Id), It.IsAny<string>()))
+            .ReturnsAsync((ApplicationUser _, string checkedRole) => checkedRole == role);
+
+        // Act
+        var actionResult = await context.Handler.HandleAsync(context.RequestContext);
+
+        // Assert
+        actionResult.Should().BeOfType(expectedResultType);
+        VerifySignInAttempt(context, succeeded: expectedFailureReason is null, expectedFailureReason);
+    }
 
     [Fact]
     public async Task HandleAsync_Should_ReturnBadRequest_When_AuthenticationFails()
