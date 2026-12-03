@@ -13,4 +13,12 @@ public class SecurityHeadersOptions
     /// Allowed values: None - default, Self, or custom uri.
     /// </summary>
     public string FrameAncestors { get; set; } = "None";
+
+    /// <summary>
+    /// Allows to configure Cross-Origin-Resource-Policy header of static files: the web root and the files of modules.
+    /// Other responses always get same-site.
+    /// Allowed values: SameSite - default, SameOrigin, CrossOrigin, or the header's own same-site, same-origin, cross-origin.
+    /// Any other value works as the default.
+    /// </summary>
+    public string StaticFilesResourcePolicy { get; set; } = "SameSite";
 }
