@@ -7,6 +7,6 @@ on:
 
 jobs:
   release:
-    uses: VirtoCommerce/.github/.github/workflows/release.yml@v3.1000.13    
+    uses: VirtoCommerce/.github/.github/workflows/release.yml@v3.1000.14    
     secrets:
       envPAT: ${{ secrets.REPO_TOKEN }}
