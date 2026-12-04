@@ -30,34 +30,64 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(change);
 
-        var refusals = new List<string>();
-
         if (IsAdministrator(principal))
         {
-            return refusals;
+            return [];
         }
 
-        var canManageAdministrators = principal.HasGlobalPermission(SecurityUpdateAdministrator);
-
-        if (!change.IsNew && change.StoredIsAdministrator && !canManageAdministrators)
-        {
-            refusals.Add($"Changing an administrator account requires the {SecurityUpdateAdministrator} permission.");
-            return refusals;
-        }
-
+        // Any change to an administrator account needs the permission: nothing else is checked then
         var storedIsAdministrator = !change.IsNew && change.StoredIsAdministrator;
-        if (change.NewIsAdministrator != storedIsAdministrator && !canManageAdministrators)
+        if (storedIsAdministrator && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
         {
-            refusals.Add($"Changing the administrator flag requires the {SecurityUpdateAdministrator} permission.");
+            return [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
         }
 
+        var accountTypes = GetAccountTypes(change);
+
+        return GetAdministratorFlagRefusals(principal, change.NewIsAdministrator != storedIsAdministrator)
+            .Concat(GetAccountTypeRefusals(principal, accountTypes))
+            .Concat(GetRoleRefusals(principal, change, accountTypes))
+            .ToList();
+    }
+
+    protected virtual IEnumerable<string> GetAdministratorFlagRefusals(ClaimsPrincipal principal, bool flagChanged)
+    {
+        if (flagChanged && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
+        {
+            yield return $"Changing the administrator flag requires the {SecurityUpdateAdministrator} permission.";
+        }
+    }
+
+    /// <summary>
+    /// Refuses an account type change without platform:security:update:accounttype. <paramref name="accountTypes"/> holds
+    /// the stored account type and, when the change sets another one, the new one.
+    /// </summary>
+    protected virtual IEnumerable<string> GetAccountTypeRefusals(ClaimsPrincipal principal, IList<string> accountTypes)
+    {
+        if (accountTypes.Count > 1 && !principal.HasGlobalPermission(SecurityUpdateAccountType))
+        {
+            yield return $"Changing the account type requires the {SecurityUpdateAccountType} permission.";
+        }
+    }
+
+    /// <summary>
+    /// The stored account type of the user and, when the change sets another one, the new one.
+    /// A new user has only the new one.
+    /// </summary>
+    protected static IList<string> GetAccountTypes(UserAccessChange change)
+    {
         var newUserType = GetAccountType(change.NewUserType);
         var storedUserType = change.IsNew ? newUserType : GetAccountType(change.StoredUserType);
-        if (!storedUserType.EqualsIgnoreCase(newUserType) && !principal.HasGlobalPermission(SecurityUpdateAccountType))
-        {
-            refusals.Add($"Changing the account type requires the {SecurityUpdateAccountType} permission.");
-        }
 
+        return storedUserType.EqualsIgnoreCase(newUserType) ? [storedUserType] : [storedUserType, newUserType];
+    }
+
+    /// <summary>
+    /// Reasons the role changes are refused. A role is allowed when one grant of platform:security:update:role
+    /// allows it for every account type involved: the scopes of different grants (roles of the principal) are not combined.
+    /// </summary>
+    protected virtual IEnumerable<string> GetRoleRefusals(ClaimsPrincipal principal, UserAccessChange change, IList<string> accountTypes)
+    {
         var changedRoles = (change.AddedRoles ?? [])
             .Concat(change.RemovedRoles ?? [])
             .Where(x => !string.IsNullOrEmpty(x))
@@ -66,29 +96,19 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
 
         if (changedRoles.Count == 0)
         {
-            return refusals;
+            return [];
         }
 
         var permissions = principal.FindPermissions(SecurityUpdateRole, _jsonOptions.SerializerSettings);
         if (permissions.Count == 0)
         {
-            refusals.Add($"Changing the roles of a user requires the {SecurityUpdateRole} permission.");
-            return refusals;
+            return [$"Changing the roles of a user requires the {SecurityUpdateRole} permission."];
         }
 
-        // A role is allowed when one grant of the permission allows it for every account type involved:
-        // the scopes of different grants (roles of the principal) are not combined.
-        var accountTypes = new List<string> { storedUserType };
-        if (!newUserType.EqualsIgnoreCase(storedUserType))
-        {
-            accountTypes.Add(newUserType);
-        }
-
-        refusals.AddRange(changedRoles
+        return changedRoles
             .Where(role => !permissions.Any(permission => Allows(permission, role, accountTypes)))
-            .Select(role => $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role}' for a user of account type {string.Join(" / ", accountTypes)}."));
-
-        return refusals;
+            .Select(role => $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role}' for a user of account type {string.Join(" / ", accountTypes)}.")
+            .ToList();
     }
 
     public virtual bool CanManageAdministrators(ClaimsPrincipal principal)

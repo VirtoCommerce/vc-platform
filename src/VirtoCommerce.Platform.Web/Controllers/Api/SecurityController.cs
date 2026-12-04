@@ -658,16 +658,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ChangePassword([FromRoute] string userName, [FromBody] ChangePasswordRequest changePassword)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetPasswordSetterAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -743,16 +734,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ResetPassword([FromRoute] string userName, [FromBody] ResetPasswordRequest request)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetPasswordSetterAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -1762,6 +1744,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return result;
         }
 
+        /// <summary>
+        /// The signed-in user who sets a password for another user; administrators may do it only when
+        /// PasswordChangeByAdminEnabled is set.
+        /// </summary>
+        private async Task<ApplicationUser> GetPasswordSetterAsync()
+        {
+            var currentUser = await GetCurrentUserAsync() ?? throw new PlatformException("Can't find current user.");
+
+            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
+            {
+                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
+            }
+
+            return currentUser;
+        }
+
         private bool CanManageUser(ApplicationUser user)
         {
             return user?.IsAdministrator != true || _userAccessChangeAuthorizer.CanManageAdministrators(User);
@@ -1797,7 +1795,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private ObjectResult Forbidden(IList<string> errors)
         {
-            _logger.LogWarning("Access change refused for {user}: {errors}", UserManager.SanitizeUserName(User.Identity?.Name), string.Join(" ", errors));
+            _logger.LogWarning("Access change refused for {user}: {count} reason(s)", UserManager.SanitizeUserName(User.Identity?.Name), errors.Count);
             return StatusCode(StatusCodes.Status403Forbidden, new SecurityResult { Succeeded = false, Errors = errors });
         }
 
@@ -1832,7 +1830,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return result;
         }
 
-        private IList<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
+        private static IList<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
         {
             return users?.Select(ReduceUserDetails).ToList();
         }
