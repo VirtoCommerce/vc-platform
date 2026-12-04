@@ -1888,7 +1888,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return result;
         }
 
-        private static IList<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
+        private static List<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
         {
             return users?.Select(ReduceUserDetails).ToList();
         }

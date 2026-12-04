@@ -41,7 +41,7 @@ namespace VirtoCommerce.Platform.Security
 
         public override async Task<Role> FindByNameAsync(string roleName)
         {
-            var cacheKey = CacheKey.With(GetType(), "FindByNameAsync", roleName);
+            var cacheKey = CacheKey.With(GetType(), "FindByNameAsync", NormalizeKey(roleName));
             var result = await _memoryCache.GetOrCreateExclusiveAsync(cacheKey, async (cacheEntry) =>
             {
                 cacheEntry.AddExpirationToken(SecurityCacheRegion.CreateChangeToken());
