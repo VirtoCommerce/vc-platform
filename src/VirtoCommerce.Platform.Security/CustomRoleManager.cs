@@ -76,8 +76,9 @@ namespace VirtoCommerce.Platform.Security
             var result = await base.CreateAsync(role);
             if (result.Succeeded && !role.Permissions.IsNullOrEmpty())
             {
-                var existRole = string.IsNullOrEmpty(role.Id) ?  await base.FindByNameAsync(role.Name) : await base.FindByIdAsync(role.Id);
-                var permissionRoleClaims = role.Permissions.Select(x => new Claim(PlatformConstants.Security.Claims.PermissionClaimType, x.Name));
+                var existRole = string.IsNullOrEmpty(role.Id) ? await base.FindByNameAsync(role.Name) : await base.FindByIdAsync(role.Id);
+                // Keep the permission scopes, as UpdateAsync does
+                var permissionRoleClaims = role.Permissions.Select(x => x.ToClaim(_jsonOptions.SerializerSettings));
                 foreach (var claim in permissionRoleClaims)
                 {
                     //Need to use an existing tracked by EF entity in order to add permissions for role
@@ -94,7 +95,7 @@ namespace VirtoCommerce.Platform.Security
             {
                 throw new ArgumentNullException(nameof(updateRole));
             }
-           
+
             return UpdateInternalAsync(updateRole);
         }
 
