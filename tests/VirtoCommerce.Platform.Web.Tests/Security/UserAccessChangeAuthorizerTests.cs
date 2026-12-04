@@ -243,17 +243,6 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             CreateAuthorizer().GetRefusals(Administrator(), change).Should().BeEmpty();
         }
 
-        [Theory]
-        [InlineData(Permissions.SecurityRolesCreate, Permissions.SecurityRolesCreate, true)]
-        [InlineData(Permissions.SecurityRolesUpdate, Permissions.SecurityRolesUpdate, true)]
-        [InlineData(Permissions.SecurityRolesUpdate, Permissions.SecurityUpdate, false)]
-        [InlineData(Permissions.SecurityRolesCreate, Permissions.SecurityCreate, false)]
-        [InlineData(Permissions.SecurityRolesDelete, Permissions.SecurityDelete, false)]
-        public void CanManageRoles(string required, string held, bool expected)
-        {
-            CreateAuthorizer().CanManageRoles(Principal(held), required).Should().Be(expected);
-        }
-
         [Fact]
         public void CanManageAdministrators()
         {

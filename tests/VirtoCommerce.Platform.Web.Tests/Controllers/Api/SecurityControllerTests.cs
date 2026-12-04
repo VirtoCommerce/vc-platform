@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using AutoFixture;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -27,6 +28,7 @@ using VirtoCommerce.Platform.Web.Controllers.Api;
 using VirtoCommerce.Platform.Web.Model.Security;
 using VirtoCommerce.Platform.Web.Security;
 using Xunit;
+using AuthorizationOptions = VirtoCommerce.Platform.Core.Security.AuthorizationOptions;
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
@@ -179,7 +181,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 _twoFactorSignInServiceMock.Object,
                 _signInMethodServiceMock.Object,
                 _adminUIAppServiceMock.Object,
-                new UserAccessChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())));
+                new UserAccessChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                CreateAuthorizationService());
 
             controller.ControllerContext.HttpContext = new DefaultHttpContext();
             controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
@@ -197,6 +200,20 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             claims.AddRange(permissionClaims.Select(x => new Claim(PlatformConstants.Security.Claims.PermissionClaimType, x)));
 
             _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "authentication_type", "name", "role"));
+        }
+
+        /// <summary>
+        /// Authorizes a permission policy the way the platform does for a global permission: an administrator
+        /// or a principal holding the permission claim.
+        /// </summary>
+        private static IAuthorizationService CreateAuthorizationService()
+        {
+            var authorizationService = new Mock<IAuthorizationService>();
+            authorizationService
+                .Setup(x => x.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object>(), It.IsAny<string>()))
+                .ReturnsAsync((ClaimsPrincipal user, object _, string policy) =>
+                    user.HasGlobalPermission(policy) ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+            return authorizationService.Object;
         }
 
         private ApplicationUser SetCurrentUser(ApplicationUser currentUser)
@@ -2120,6 +2137,165 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             await _controller.Update(request);
 
             _userManagerMock.Verify(x => x.UpdateAsync(It.Is<ApplicationUser>(u => u.PasswordHash == "hash" && u.SecurityStamp == "stamp")), Times.Once());
+        }
+
+        [Fact]
+        public async Task UpdateUser_RoleNameInAnotherCase_IsNoRoleChange()
+        {
+            // "store admin" for a stored "Store admin" is the same role (CustomUserManager compares names case-insensitively),
+            // so it needs no role permission and the role stays
+            var stored = SetupStoredUser("Customer", false, "Store admin");
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityUpdate,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator")));
+
+            var result = await _controller.Update(Request(stored, roleNames: "store admin"));
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task UpdateUser_WithoutAccountType_KeepsTheStoredOne()
+        {
+            var stored = SetupStoredUser("Manager", false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            var request = Request(stored, roleNames: []);
+            request.UserType = null;
+
+            var result = await _controller.Update(request);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.UpdateAsync(It.Is<ApplicationUser>(u => u.UserType == "Manager")), Times.Once());
+        }
+
+        [Theory]
+        [InlineData(PlatformConstants.Security.SystemRoles.Administrator)]
+        [InlineData(PlatformConstants.Security.SystemRoles.Manager)]
+        [InlineData("__CUSTOMER")]
+        public async Task UpdateRole_SystemRoleName_IsRejectedEvenForAnAdministrator(string roleName)
+        {
+            _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("role", PlatformConstants.Security.SystemRoles.Administrator)], "authentication_type", "name", "role"));
+
+            var result = await _controller.UpdateRole(new Role { Name = roleName });
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _roleManagerMock.Verify(x => x.CreateAsync(It.IsAny<Role>()), Times.Never());
+            _roleManagerMock.Verify(x => x.UpdateAsync(It.IsAny<Role>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateRole_WithRolesUpdate_IsSaved()
+        {
+            var role = _fixture.Create<Role>();
+            _roleManagerMock.Setup(x => x.FindByIdAsync(It.IsAny<string>())).ReturnsAsync(role);
+            _roleManagerMock.Setup(x => x.UpdateAsync(It.IsAny<Role>())).ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+
+            var result = await _controller.UpdateRole(role);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _roleManagerMock.Verify(x => x.UpdateAsync(It.IsAny<Role>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task CreateRole_WithRolesUpdateOnly_IsForbidden()
+        {
+            var role = _fixture.Create<Role>();
+            _roleManagerMock.Setup(x => x.FindByIdAsync(It.IsAny<string>())).ReturnsAsync((Role)null);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+
+            var result = await _controller.UpdateRole(role);
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityRolesCreate);
+            _roleManagerMock.Verify(x => x.CreateAsync(It.IsAny<Role>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task ResetPassword_Administrator_WithoutPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager", true);
+            _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
+            SetCurrentUser(new ApplicationUser { Id = "support-id", UserName = "support" });
+
+            var result = await _controller.ResetPassword(stored.UserName, new ResetPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task ChangePassword_Administrator_WithoutPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager", true);
+            _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
+            SetCurrentUser(new ApplicationUser { Id = "support-id", UserName = "support" });
+
+            var result = await _controller.ChangePassword(stored.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.ChangePasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UnlockUser_Administrator_WithoutPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager", true);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            var result = await _controller.UnlockUser(stored.Id);
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Never());
+        }
+
+        [Theory]
+        [InlineData("passwordReset")]
+        [InlineData("emailConfirmation")]
+        [InlineData("changeEmail")]
+        [InlineData("userToken")]
+        public async Task GenerateToken_ForAdministrator_WithoutPermission_IsForbidden(string kind)
+        {
+            var stored = SetupStoredUser("Manager", true);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
+
+            var result = kind switch
+            {
+                "passwordReset" => await _controller.GeneratePasswordResetToken(stored.Id),
+                "emailConfirmation" => await _controller.GenerateEmailConfirmationToken(stored.Id),
+                "changeEmail" => await _controller.GenerateChangeEmailToken(stored.Id, "new@example.com"),
+                _ => await _controller.GenerateUserToken(stored.Id, "Default", "purpose"),
+            };
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+            _userManagerMock.Verify(x => x.GenerateUserTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GeneratePasswordResetToken_RegularUser_IsAllowed()
+        {
+            var stored = SetupStoredUser("Manager", false);
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(stored)).ReturnsAsync("token");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
+
+            var result = await _controller.GeneratePasswordResetToken(stored.Id);
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be("token");
+        }
+
+        [Fact]
+        public async Task TerminateSessions_OfAnAdministrator_WithoutPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager", true);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRevokeToken);
+
+            ShouldBeForbidden(await _controller.TerminateAllUserSessions(stored.Id), PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            ShouldBeForbidden(await _controller.TerminateUserSession(stored.Id, "session-id"), PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userSessionsServiceMock.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never());
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSession(It.IsAny<string>()), Times.Never());
         }
 
         #endregion User access changes (roles, account type, administrators)

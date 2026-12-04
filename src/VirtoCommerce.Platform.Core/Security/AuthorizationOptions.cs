@@ -62,6 +62,12 @@ namespace VirtoCommerce.Platform.Core.Security
         public string LimitedCookiePermissions { get; set; }
 
         /// <summary>
+        /// Ignored: the API never returns password hashes or security stamps.
+        /// </summary>
+        [Obsolete("Ignored: the API never returns password hashes or security stamps.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
+        public bool ReturnPasswordHash { get; set; }
+
+        /// <summary>
         /// Allows customers to access the API endpoints and perform authorized actions. By default, false.
         /// </summary>
         public bool AllowApiAccessForCustomers { get; set; }

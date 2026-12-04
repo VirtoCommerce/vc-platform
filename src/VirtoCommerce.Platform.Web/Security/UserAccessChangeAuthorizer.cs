@@ -17,7 +17,6 @@ namespace VirtoCommerce.Platform.Web.Security;
 /// <item>platform:security:update:role — roles of a user, limited by <see cref="RoleScope"/> and <see cref="AccountTypeScope"/>;</item>
 /// <item>platform:security:update:accounttype — account type of a user;</item>
 /// <item>platform:security:update:administrator — the administrator flag and administrator accounts;</item>
-/// <item>platform:security:roles:create/update/delete — the roles themselves.</item>
 /// </list>
 /// Administrators are not checked.
 /// </summary>
@@ -74,7 +73,7 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
     /// The stored account type of the user and, when the change sets another one, the new one.
     /// A new user has only the new one.
     /// </summary>
-    protected static IList<string> GetAccountTypes(UserAccessChange change)
+    protected virtual IList<string> GetAccountTypes(UserAccessChange change)
     {
         var newUserType = GetAccountType(change.NewUserType);
         var storedUserType = change.IsNew ? newUserType : GetAccountType(change.StoredUserType);
@@ -118,13 +117,6 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
         return IsAdministrator(principal) || principal.HasGlobalPermission(SecurityUpdateAdministrator);
     }
 
-    public virtual bool CanManageRoles(ClaimsPrincipal principal, string permission)
-    {
-        ArgumentNullException.ThrowIfNull(principal);
-
-        return IsAdministrator(principal) || principal.HasGlobalPermission(permission);
-    }
-
     protected virtual bool Allows(Permission permission, string role, IList<string> accountTypes)
     {
         var scopes = permission.AssignedScopes ?? [];
@@ -138,12 +130,12 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
         return roleAllowed && accountTypesAllowed;
     }
 
-    protected static bool IsAdministrator(ClaimsPrincipal principal)
+    protected virtual bool IsAdministrator(ClaimsPrincipal principal)
     {
         return principal.IsInRole(Administrator);
     }
 
-    protected static string GetAccountType(string userType)
+    protected virtual string GetAccountType(string userType)
     {
         return string.IsNullOrEmpty(userType) ? nameof(UserType.Customer) : userType;
     }
