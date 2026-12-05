@@ -62,6 +62,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IAdminUIAppService _adminUIAppService;
         private readonly ITwoFactorSignInService _twoFactorSignInService;
         private readonly ISignInMethodService _signInMethodService;
+        private readonly IUserAccessChangeAuthorizer _userAccessChangeAuthorizer;
+        private readonly IAuthorizationService _authorizationService;
 
         public SecurityController(
             SignInManager<ApplicationUser> signInManager,
@@ -84,9 +86,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IUserSignInLogSearchService userSignInLogSearchService,
             ITwoFactorSignInService twoFactorSignInService,
             ISignInMethodService signInMethodService,
-            IAdminUIAppService adminUIAppService)
+            IAdminUIAppService adminUIAppService,
+            IUserAccessChangeAuthorizer userAccessChangeAuthorizer,
+            IAuthorizationService authorizationService)
         {
             _adminUIAppService = adminUIAppService;
+            _userAccessChangeAuthorizer = userAccessChangeAuthorizer;
+            _authorizationService = authorizationService;
             _signInManager = signInManager;
             _securityOptions = securityOptions.Value;
             _userOptionsExtended = userOptionsExtended.Value;
@@ -110,6 +116,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         private UserManager<ApplicationUser> UserManager => _signInManager.UserManager;
+
+        private const string ManageAdministratorsRequiredError = $"Changing an administrator account requires the {PlatformPermissions.SecurityUpdateAdministrator} permission.";
 
         private const int MaxSignInLogPageSize = 10000;
 
@@ -145,6 +153,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateUserSession([FromRoute] string userId, [FromRoute] string id)
         {
+            if (!CanManageUser(await UserManager.FindByIdAsync(userId)))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
+            }
+
             await _userSessionsService.TerminateUserSession(id);
             return NoContent();
         }
@@ -155,6 +168,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateAllUserSessions([FromRoute] string userId)
         {
+            if (!CanManageUser(await UserManager.FindByIdAsync(userId)))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
+            }
+
             await _userSessionsService.TerminateAllUserSessions(userId);
             return NoContent();
         }
@@ -431,10 +449,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <param name="roleIds">An array of role IDs.</param>
         [HttpDelete]
         [Route("roles")]
-        [Authorize(PlatformPermissions.SecurityDelete)]
+        [Authorize]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult> DeleteRoles([FromQuery(Name = "ids")] string[] roleIds)
         {
+            if (!await HasPermissionAsync(PlatformPermissions.SecurityRolesDelete))
+            {
+                return Forbidden($"Deleting roles requires the {PlatformPermissions.SecurityRolesDelete} permission.");
+            }
+
             if (roleIds != null)
             {
                 foreach (var roleId in roleIds)
@@ -456,12 +480,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <param name="role"></param>
         [HttpPut]
         [Route("roles")]
-        [Authorize(PlatformPermissions.SecurityUpdate)]
+        [Authorize]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> UpdateRole([FromBody] Role role)
         {
+            if (IsSystemRoleName(role.Name))
+            {
+                return BadRequest(new SecurityResult { Succeeded = false, Errors = [$"The role name '{role.Name}' is reserved."] });
+            }
+
             var roleExists = string.IsNullOrEmpty(role.Id)
                 ? await _roleManager.RoleExistsAsync(role.Name)
                 : await _roleManager.FindByIdAsync(role.Id) != null;
+
+            var requiredPermission = roleExists ? PlatformPermissions.SecurityRolesUpdate : PlatformPermissions.SecurityRolesCreate;
+            if (!await HasPermissionAsync(requiredPermission))
+            {
+                return Forbidden(roleExists
+                    ? $"Changing a role requires the {PlatformPermissions.SecurityRolesUpdate} permission."
+                    : $"Creating a role requires the {PlatformPermissions.SecurityRolesCreate} permission.");
+            }
 
             var identityResult = roleExists
                 ? await _roleManager.UpdateAsync(role)
@@ -583,8 +621,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [HttpPost]
         [Route("users/create")]
         [Authorize(PlatformPermissions.SecurityCreate)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> Create([FromBody] ApplicationUser newUser)
         {
+            var refusals = _userAccessChangeAuthorizer.GetRefusals(User, new UserAccessChange
+            {
+                IsNew = true,
+                NewIsAdministrator = newUser.IsAdministrator,
+                NewUserType = newUser.UserType,
+                AddedRoles = newUser.Roles?.Select(x => x?.Name).ToList() ?? [],
+            });
+
+            if (refusals.Count > 0)
+            {
+                return Forbidden(refusals);
+            }
+
             var identityResult = string.IsNullOrEmpty(newUser.Password)
                 ? await UserManager.CreateAsync(newUser)
                 : await UserManager.CreateAsync(newUser, newUser.Password);
@@ -624,16 +676,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ChangePassword([FromRoute] string userName, [FromBody] ChangePasswordRequest changePassword)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetPasswordSetterAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -656,6 +699,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 LogUserNotFound(userName);
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
             }
 
             if (await UserManager.IsLockedOutAsync(user))
@@ -704,16 +752,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ResetPassword([FromRoute] string userName, [FromBody] ResetPasswordRequest request)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetPasswordSetterAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -731,6 +770,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 LogUserForbiddenToEdit(userName);
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
+            }
+
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
             }
 
             var token = await UserManager.GeneratePasswordResetTokenAsync(user);
@@ -936,6 +980,24 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             var applicationUser = await UserManager.FindByIdAsync(user.Id);
+            if (applicationUser == null)
+            {
+                LogUserNotFound(user.Id);
+                return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            // A request without an account type keeps the stored one
+            if (string.IsNullOrEmpty(user.UserType))
+            {
+                user.UserType = applicationUser.UserType;
+            }
+
+            var refusals = await GetUserUpdateRefusalsAsync(applicationUser, user);
+            if (refusals.Count > 0)
+            {
+                return Forbidden(refusals);
+            }
+
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
                 && !Request.HttpContext.User.HasGlobalPermission(PlatformPermissions.SecurityVerifyEmail))
             {
@@ -949,11 +1011,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             // Restore PasswordHash and SecurityStamp, use another API for password management
-            if (!_securityOptions.ReturnPasswordHash)
-            {
-                user.PasswordHash = applicationUser.PasswordHash;
-                user.SecurityStamp = applicationUser.SecurityStamp;
-            }
+            user.PasswordHash = applicationUser.PasswordHash;
+            user.SecurityStamp = applicationUser.SecurityStamp;
 
             // Legacy storefront scenario: when AllowUpdateProtectedUserFields is enabled,
             // integrations (e.g. vc-storefront) that manage their own ASP.NET Core Identity
@@ -994,16 +1053,27 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(CommonErrorDescriber.UserNotEditable());
             }
 
+            var users = new List<ApplicationUser>();
             foreach (var userName in names)
             {
                 var user = await UserManager.FindByNameAsync(userName);
                 if (user != null)
                 {
-                    var result = await UserManager.DeleteAsync(user);
-                    if (!result.Succeeded)
-                    {
-                        return BadRequest(result);
-                    }
+                    users.Add(user);
+                }
+            }
+
+            if (!users.All(CanManageUser))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
+            }
+
+            foreach (var user in users)
+            {
+                var result = await UserManager.DeleteAsync(user);
+                if (!result.Succeeded)
+                {
+                    return BadRequest(result);
                 }
             }
 
@@ -1062,6 +1132,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
+                if (!CanManageUser(user))
+                {
+                    return Forbidden(ManageAdministratorsRequiredError);
+                }
+
                 var result = await UserManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
                 return Ok(result.ToSecurityResult());
             }
@@ -1082,6 +1157,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
+                if (!CanManageUser(user))
+                {
+                    return Forbidden(ManageAdministratorsRequiredError);
+                }
+
                 await UserManager.ResetAccessFailedCountAsync(user);
                 var result = await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue.ToUniversalTime());
                 return Ok(result.ToSecurityResult());
@@ -1569,6 +1649,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
+            }
+
             var token = await _signInManager.UserManager.GenerateChangeEmailTokenAsync(user, newEmail);
 
             return Ok(token);
@@ -1583,6 +1668,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (user == null)
             {
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
             }
 
             var token = await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(user);
@@ -1601,6 +1691,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
+            }
+
             var token = await _signInManager.UserManager.GeneratePasswordResetTokenAsync(user);
 
             return Ok(token);
@@ -1615,6 +1710,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (user == null)
             {
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (!CanManageUser(user))
+            {
+                return Forbidden(ManageAdministratorsRequiredError);
             }
 
             var token = await _signInManager.UserManager.GenerateUserTokenAsync(user, tokenProvider, purpose);
@@ -1688,6 +1788,74 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return result;
         }
 
+        /// <summary>
+        /// The signed-in user who sets a password for another user; administrators may do it only when
+        /// PasswordChangeByAdminEnabled is set.
+        /// </summary>
+        private async Task<ApplicationUser> GetPasswordSetterAsync()
+        {
+            var currentUser = await GetCurrentUserAsync() ?? throw new PlatformException("Can't find current user.");
+
+            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
+            {
+                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
+            }
+
+            return currentUser;
+        }
+
+        private async Task<bool> HasPermissionAsync(string permission)
+        {
+            return (await _authorizationService.AuthorizeAsync(User, permission)).Succeeded;
+        }
+
+        private static bool IsSystemRoleName(string roleName)
+        {
+            return roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Administrator)
+                || roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Manager)
+                || roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Customer);
+        }
+
+        private bool CanManageUser(ApplicationUser user)
+        {
+            return user?.IsAdministrator != true || _userAccessChangeAuthorizer.CanManageAdministrators(User);
+        }
+
+        private async Task<IList<string>> GetUserUpdateRefusalsAsync(ApplicationUser storedUser, ApplicationUser user)
+        {
+            var change = new UserAccessChange
+            {
+                StoredIsAdministrator = storedUser.IsAdministrator,
+                NewIsAdministrator = user.IsAdministrator,
+                StoredUserType = storedUser.UserType,
+                NewUserType = user.UserType,
+            };
+
+            // Roles = null keeps the stored roles. Role names are compared case-insensitively, the way
+            // CustomUserManager.UpdateUserRolesAsync applies them: a change of case only is no change.
+            if (user.Roles != null)
+            {
+                var storedRoleNames = await UserManager.GetRolesAsync(storedUser) ?? [];
+                var newRoleNames = user.Roles.Where(x => x?.Name != null).Select(x => x.Name).ToList();
+
+                change.AddedRoles = newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase).ToList();
+                change.RemovedRoles = storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+
+            return _userAccessChangeAuthorizer.GetRefusals(User, change);
+        }
+
+        private ObjectResult Forbidden(string error)
+        {
+            return Forbidden([error]);
+        }
+
+        private ObjectResult Forbidden(IList<string> errors)
+        {
+            _logger.LogWarning("Access change refused for {user}: {count} reason(s)", UserManager.SanitizeUserName(User.Identity?.Name), errors.Count);
+            return StatusCode(StatusCodes.Status403Forbidden, new SecurityResult { Succeeded = false, Errors = errors });
+        }
+
         private bool IsUserEditable(string userName)
         {
             return _securityOptions.NonEditableUsers?.FirstOrDefault(x => x.EqualsIgnoreCase(userName)) == null;
@@ -1705,23 +1873,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             _logger.LogWarning("User {user} is forbidden to edit.", sanitizedUserName);
         }
 
-        private ApplicationUser ReduceUserDetails(ApplicationUser user)
+        // The API never returns the password hash or the security stamp
+        private static ApplicationUser ReduceUserDetails(ApplicationUser user)
         {
-            if (!_securityOptions.ReturnPasswordHash)
+            var result = user?.CloneTyped();
+            if (result == null)
             {
-                user = user?.Clone() as ApplicationUser;
-
-                if (user != null)
-                {
-                    user.PasswordHash = null;
-                    user.SecurityStamp = null;
-                }
+                return null;
             }
 
-            return user;
+            result.PasswordHash = null;
+            result.SecurityStamp = null;
+
+            return result;
         }
 
-        private IList<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
+        private static List<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
         {
             return users?.Select(ReduceUserDetails).ToList();
         }

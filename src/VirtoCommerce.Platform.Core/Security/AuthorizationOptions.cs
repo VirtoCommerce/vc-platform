@@ -62,8 +62,9 @@ namespace VirtoCommerce.Platform.Core.Security
         public string LimitedCookiePermissions { get; set; }
 
         /// <summary>
-        /// Allows API returns password Hash and TimeStamp. By default, false.
+        /// Ignored: the API never returns password hashes or security stamps.
         /// </summary>
+        [Obsolete("Ignored: the API never returns password hashes or security stamps.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         public bool ReturnPasswordHash { get; set; }
 
         /// <summary>
