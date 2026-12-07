@@ -10,6 +10,7 @@ using VirtoCommerce.Platform.Core.Modularity.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Web.Licensing;
+using VirtoCommerce.Platform.Web.Security;
 using static VirtoCommerce.Platform.Core.PlatformConstants.Settings;
 
 namespace VirtoCommerce.Platform.Web.Extensions
@@ -99,7 +100,11 @@ namespace VirtoCommerce.Platform.Web.Extensions
                 {
                     FileProvider = new PhysicalFileProvider(module.FullPhysicalPath) { UsePollingFileWatcher = true, UseActivePolling = false },
                     RequestPath = new PathString($"/modules/$({module.ModuleName})"),
-                    OnPrepareResponse = context => context.SetCacheControlNoCache(),
+                    OnPrepareResponse = context =>
+                    {
+                        context.SetCacheControlNoCache();
+                        context.Context.ApplyStaticFilesResourcePolicy();
+                    },
                 });
 
                 // Step 2. Enables static file serving for apps
