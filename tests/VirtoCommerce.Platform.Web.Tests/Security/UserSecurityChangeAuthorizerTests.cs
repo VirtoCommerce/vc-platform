@@ -198,6 +198,31 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         }
 
         [Fact]
+        public void GetRoleDenialReasons_OneRole_SameRulesAsAChange()
+        {
+            var authorizer = CreateAuthorizer();
+            var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
+
+            authorizer.GetRoleDenialReasons(principal, Role("operator"), "Customer", "Customer").Should().BeEmpty();
+            authorizer.GetRoleDenialReasons(principal, Role("Operator"), "Customer", "Manager").Should().ContainSingle().Which.Should().Contain("changes from Customer to Manager");
+            authorizer.GetRoleDenialReasons(principal, Role("Operator", Permission(Permissions.SecurityUpdateAdministrator)), "Customer", "Customer")
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+            authorizer.GetRoleDenialReasons(Principal(Permissions.SecurityUpdate), Role("Operator"), null, null)
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
+            authorizer.GetRoleDenialReasons(Administrator(), Role("Anything", Permission(Permissions.SecurityUpdateAdministrator)), "Customer", "Manager").Should().BeEmpty();
+        }
+
+        // Documented behaviour: update:role limited to other account types does not allow the default one; without
+        // update:role at all, the default account type is allowed
+        [Fact]
+        public void NewUser_UpdateRoleForOtherAccountTypesOnly_DoesNotAllowTheDefaultOne()
+        {
+            var principal = Principal(Permissions.SecurityCreate, Scoped(Permissions.SecurityUpdateRole, (nameof(AccountTypeScope), "Manager")));
+
+            CreateAuthorizer().GetDenialReasons(principal, NewUser("Customer")).Should().ContainSingle();
+        }
+
+        [Fact]
         public void AccountTypeChange_WithoutPermission_IsRefused()
         {
             var change = new UserSecurityChange { StoredAccountType = "Customer", NewAccountType = "Manager" };

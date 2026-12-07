@@ -13,7 +13,8 @@ namespace VirtoCommerce.Platform.Web.Security;
 
 /// <summary>
 /// The rules shared by <see cref="UserSecurityChangeAuthorizer"/> and <see cref="UserAccountManagementAuthorizer"/>:
-/// which roles a principal may assign, and whether it has the permissions of a role at least as widely itself.
+/// administrator accounts, which roles a principal may assign, and whether it has the permissions of a role at least
+/// as widely itself.
 /// </summary>
 public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptions> jsonOptions)
 {
@@ -35,6 +36,16 @@ public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptio
     protected virtual bool IsAdministrator(ClaimsPrincipal principal)
     {
         return principal.IsInRole(Administrator);
+    }
+
+    /// <summary>
+    /// An administrator account may be changed only with platform:security:update:administrator.
+    /// </summary>
+    protected virtual IList<string> GetAdministratorAccountDenialReasons(ClaimsPrincipal principal)
+    {
+        return principal.HasGlobalPermission(SecurityUpdateAdministrator)
+            ? []
+            : [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
     }
 
     protected virtual string GetAccountType(string userType)
@@ -83,7 +94,7 @@ public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptio
 
     /// <summary>
     /// Whether <paramref name="permission"/> allows everything <paramref name="other"/> allows: every scope type that limits
-    /// it also limits the other one, to some of the same values.
+    /// it also limits the other one, and every value the other one is limited to is among its own values.
     /// </summary>
     protected virtual bool IsAtLeastAsWide(Permission permission, Permission other)
     {

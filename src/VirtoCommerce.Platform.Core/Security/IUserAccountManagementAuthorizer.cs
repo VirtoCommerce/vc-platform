@@ -4,8 +4,8 @@ using System.Security.Claims;
 namespace VirtoCommerce.Platform.Core.Security;
 
 /// <summary>
-/// Decides whether a principal may manage another user's account: its profile, password, lockout, tokens, sessions,
-/// API keys and deletion.
+/// Decides whether a principal may manage a user's account: its profile, password, lockout, tokens, sessions, API keys
+/// and deletion.
 /// </summary>
 public interface IUserAccountManagementAuthorizer
 {
@@ -17,10 +17,4 @@ public interface IUserAccountManagementAuthorizer
     /// granted that access itself, so taking over the account gives it nothing new.
     /// </summary>
     IList<string> GetDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IList<Role> roles);
-
-    /// <summary>
-    /// True when the principal may manage administrator accounts: it is an administrator or has
-    /// platform:security:update:administrator.
-    /// </summary>
-    bool CanManageAdministrators(ClaimsPrincipal principal);
 }

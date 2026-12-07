@@ -34,22 +34,25 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         }
 
         var storedIsAdministrator = !change.IsUserCreation && change.StoredIsAdministrator;
-        if (storedIsAdministrator && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
+        if (storedIsAdministrator)
         {
-            return [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
+            var administratorAccountDenialReasons = GetAdministratorAccountDenialReasons(principal);
+            if (administratorAccountDenialReasons.Count > 0)
+            {
+                return administratorAccountDenialReasons;
+            }
         }
 
         var newAccountType = GetAccountType(change.NewAccountType);
         var storedAccountType = change.IsUserCreation ? newAccountType : GetAccountType(change.StoredAccountType);
 
-        var accountTypeDenialReasons = change.IsUserCreation
+        var result = GetAdministratorFlagDenialReasons(principal, change.NewIsAdministrator != storedIsAdministrator).ToList();
+        result.AddRange(change.IsUserCreation
             ? GetNewUserAccountTypeDenialReasons(principal, newAccountType, GetAccountType(change.DefaultAccountType))
-            : GetAccountTypeDenialReasons(principal, !storedAccountType.EqualsIgnoreCase(newAccountType));
+            : GetAccountTypeDenialReasons(principal, !storedAccountType.EqualsIgnoreCase(newAccountType)));
+        result.AddRange(GetRoleChangeDenialReasons(principal, change, storedAccountType, newAccountType));
 
-        return GetAdministratorFlagDenialReasons(principal, change.NewIsAdministrator != storedIsAdministrator)
-            .Concat(accountTypeDenialReasons)
-            .Concat(GetRoleDenialReasons(principal, change, storedAccountType, newAccountType))
-            .ToList();
+        return result;
     }
 
     protected virtual IEnumerable<string> GetAdministratorFlagDenialReasons(ClaimsPrincipal principal, bool flagChanged)
@@ -100,15 +103,25 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         return accountTypeScopes.Count == 0 || accountTypeScopes.Exists(x => x.Scope.EqualsIgnoreCase(accountType));
     }
 
+    protected virtual IEnumerable<string> GetRoleChangeDenialReasons(ClaimsPrincipal principal, UserSecurityChange change, string storedAccountType, string newAccountType)
+    {
+        return GetNonSystemRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []))
+            .SelectMany(role => GetRoleDenialReasons(principal, role, storedAccountType, newAccountType))
+            .Distinct()
+            .ToList();
+    }
+
     /// <summary>
     /// A role may be assigned or removed when one role of the principal that has platform:security:update:role allows it
     /// for the stored account type and the new one, and the principal has the user management permissions of the role at
     /// least as widely. The scopes of different roles of the principal are not combined.
     /// </summary>
-    protected virtual IEnumerable<string> GetRoleDenialReasons(ClaimsPrincipal principal, UserSecurityChange change, string storedAccountType, string newAccountType)
+    public virtual IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role role, string storedAccountType, string newAccountType)
     {
-        var changedRoles = GetNonSystemRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []));
-        if (changedRoles.Count == 0)
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(role);
+
+        if (IsAdministrator(principal))
         {
             return [];
         }
@@ -119,27 +132,21 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
             return [$"Changing the roles of a user requires the {SecurityUpdateRole} permission."];
         }
 
+        storedAccountType = GetAccountType(storedAccountType);
+        newAccountType = GetAccountType(newAccountType);
         var accountTypeChanged = !storedAccountType.EqualsIgnoreCase(newAccountType);
         IList<string> accountTypes = accountTypeChanged ? [storedAccountType, newAccountType] : [storedAccountType];
 
-        var result = new List<string>();
-        foreach (var role in changedRoles)
+        if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, accountTypes)))
         {
-            if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, accountTypes)))
-            {
-                result.Add(accountTypeChanged
-                    ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user whose account type changes from {storedAccountType} to {newAccountType}: the permission must allow both account types."
-                    : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user of account type {storedAccountType}.");
-                continue;
-            }
-
-            var permissionsNotHeld = GetPermissionsNotHeld(principal, role);
-            if (permissionsNotHeld.Count > 0)
-            {
-                result.Add($"Assigning or removing the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}.");
-            }
+            return [accountTypeChanged
+                ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user whose account type changes from {storedAccountType} to {newAccountType}: the permission must allow both account types."
+                : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user of account type {storedAccountType}."];
         }
 
-        return result;
+        var permissionsNotHeld = GetPermissionsNotHeld(principal, role);
+        return permissionsNotHeld.Count > 0
+            ? [$"Assigning or removing the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
+            : [];
     }
 }

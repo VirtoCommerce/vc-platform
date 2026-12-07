@@ -149,7 +149,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             Mock<IOptions<PasswordOptionsExtended>> passwordOptions = null,
             Mock<IOptions<Core.Security.AuthorizationOptions>> securityOptions = null,
             Mock<IOptions<PasswordLoginOptions>> passwordLoginOptions = null,
-            Mock<IOptions<IdentityOptions>> identityOptions = null
+            Mock<IOptions<IdentityOptions>> identityOptions = null,
+            IUserSecurityChangeAuthorizer securityChangeAuthorizer = null,
+            IUserAccountManagementAuthorizer accountManagementAuthorizer = null
             )
         {
             passwordOptions ??= new Mock<IOptions<PasswordOptionsExtended>> { DefaultValue = DefaultValue.Mock };
@@ -182,8 +184,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 _twoFactorSignInServiceMock.Object,
                 _signInMethodServiceMock.Object,
                 _adminUIAppServiceMock.Object,
-                new UserSecurityChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
-                new UserAccountManagementAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                securityChangeAuthorizer ?? new UserSecurityChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                accountManagementAuthorizer ?? new UserAccountManagementAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
                 CreateAuthorizationService(),
                 CreateSettingsManager(),
                 Mock.Of<ILocalizableSettingService>());
@@ -1896,25 +1898,47 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             objectResult.Value.Should().BeOfType<SecurityResult>().Which.Errors.Should().Contain(x => x.Contains(expectedText));
         }
 
-        [Fact]
-        public async Task UpdateUser_SameRoles_NeedsOnlySecurityUpdate()
+        /// <summary>
+        /// Makes the controller check a user update with a security change authorizer that allows everything and keeps the
+        /// change it was asked about.
+        /// </summary>
+        private Func<UserSecurityChange> CaptureSecurityChange()
         {
-            var stored = SetupStoredUser("Manager", false);
+            UserSecurityChange captured = null;
+            var authorizer = new Mock<IUserSecurityChangeAuthorizer>();
+            authorizer
+                .Setup(x => x.GetDenialReasons(It.IsAny<ClaimsPrincipal>(), It.IsAny<UserSecurityChange>()))
+                .Callback((ClaimsPrincipal _, UserSecurityChange change) => captured = change)
+                .Returns([]);
+            var management = new Mock<IUserAccountManagementAuthorizer>();
+            management
+                .Setup(x => x.GetDenialReasons(It.IsAny<ClaimsPrincipal>(), It.IsAny<ApplicationUser>(), It.IsAny<IList<Role>>()))
+                .Returns([]);
+
+            _controller = CreateSecurityController(securityChangeAuthorizer: authorizer.Object, accountManagementAuthorizer: management.Object);
+            return () => captured;
+        }
+
+        [Fact]
+        public async Task UpdateUser_SameRoles_IsNoRoleChange()
+        {
+            var change = CaptureSecurityChange();
+            var stored = SetupStoredUser("Manager", false, "Operator");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
-            var result = await _controller.Update(Request(stored, roleNames: []));
+            var result = await _controller.Update(Request(stored, roleNames: "Operator"));
 
             result.Result.Should().BeOfType<OkObjectResult>();
-            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
+            change().AddedRoles.Should().BeEmpty();
+            change().RemovedRoles.Should().BeEmpty();
         }
 
         [Fact]
         public async Task UpdateUser_RolesNull_IsNoRoleChange()
         {
-            var stored = SetupStoredUser("Manager", false, "Operator");
-            SetCurrentPermissions(
-                PlatformConstants.Security.Permissions.SecurityUpdate,
-                ScopedRoleAssignment((nameof(RoleScope), "Operator")));
+            var change = CaptureSecurityChange();
+            var stored = SetupStoredUser("Manager", false, "Operator", "Store admin");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
             var request = Request(stored);
             request.Roles = null;
@@ -1922,6 +1946,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.Update(request);
 
             result.Result.Should().BeOfType<OkObjectResult>();
+            change().AddedRoles.Should().BeEmpty();
+            change().RemovedRoles.Should().BeEmpty("Roles = null keeps the stored roles");
         }
 
         [Fact]
@@ -2290,17 +2316,112 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task UpdateUser_RoleNameInAnotherCase_IsNoRoleChange()
         {
-            // "store admin" for a stored "Store admin" is the same role (CustomUserManager compares names case-insensitively),
-            // so it is no role change and the role stays
+            // "store admin" for a stored "Store admin" is the same role, as CustomUserManager applies it
+            var change = CaptureSecurityChange();
             var stored = SetupStoredUser("Customer", false, "Store admin");
-            SetCurrentPermissions(
-                PlatformConstants.Security.Permissions.SecurityUpdate,
-                ScopedRoleAssignment((nameof(RoleScope), "Store admin")));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
             var result = await _controller.Update(Request(stored, roleNames: "store admin"));
 
             result.Result.Should().BeOfType<OkObjectResult>();
-            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
+            change().AddedRoles.Should().BeEmpty();
+            change().RemovedRoles.Should().BeEmpty();
+        }
+
+        private void SetupRoleSearch(params Role[] roles)
+        {
+            _roleSearchServiceMock
+                .Setup(x => x.SearchRolesAsync(It.IsAny<RoleSearchCriteria>()))
+                .ReturnsAsync(new RoleSearchResult { TotalCount = roles.Length, Results = roles.Select(x => new Role { Id = x.Id, Name = x.Name }).ToList() });
+            foreach (var role in roles)
+            {
+                _roleManagerMock
+                    .Setup(x => x.FindByNameAsync(It.Is<string>(n => string.Equals(n, role.Name, StringComparison.OrdinalIgnoreCase))))
+                    .ReturnsAsync(role);
+            }
+        }
+
+        private static Role StoredRole(string name, params string[] permissionNames)
+        {
+            return new Role { Id = name, Name = name, Permissions = permissionNames.Select(x => new Permission { Name = x }).ToList() };
+        }
+
+        // Review: the role lists offered roles the save then refused, because role search returns roles without permissions
+        [Fact]
+        public async Task GetUserManagementOptions_OffersOnlyRolesTheCallerMayAssign()
+        {
+            SetupRoleSearch(
+                StoredRole("Operator", "order:read"),
+                StoredRole("Admin keeper", PlatformConstants.Security.Permissions.SecurityUpdateAdministrator),
+                StoredRole("Store admin", "store:update"));
+            var stored = SetupStoredUser("Customer", false, "Operator");
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityQuery,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(RoleScope), "Admin keeper"), (nameof(AccountTypeScope), "Customer")));
+
+            var result = await _controller.GetUserManagementOptions(stored.Id);
+
+            var options = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserManagementOptions>().Subject;
+            options.CanManage.Should().BeTrue();
+            options.AssignableRoleNames.Should().Equal("Operator");
+        }
+
+        [Fact]
+        public async Task GetUserManagementOptions_ForAnotherAccountType_UsesBothTypes()
+        {
+            SetupRoleSearch(StoredRole("Operator"));
+            var stored = SetupStoredUser("Customer", false);
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityQuery,
+                ScopedRoleAssignment((nameof(AccountTypeScope), "Customer")));
+
+            var sameType = await _controller.GetUserManagementOptions(stored.Id);
+            var changedType = await _controller.GetUserManagementOptions(stored.Id, "Manager");
+
+            ((UserManagementOptions)((OkObjectResult)sameType.Result).Value).AssignableRoleNames.Should().Equal("Operator");
+            ((UserManagementOptions)((OkObjectResult)changedType.Result).Value).AssignableRoleNames.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task GetUserManagementOptions_AnAccountTheCallerMayNotManage_SaysWhy()
+        {
+            SetupRoleSearch(StoredRole("Operator"), StoredRole("Store admin"));
+            var stored = SetupStoredUser("Customer", false, "Store admin");
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityQuery,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
+
+            var result = await _controller.GetUserManagementOptions(stored.Id);
+
+            var options = (UserManagementOptions)((OkObjectResult)result.Result).Value;
+            options.CanManage.Should().BeFalse();
+            options.ManagementDenialReasons.Should().ContainSingle().Which.Should().Contain("Store admin");
+        }
+
+        [Fact]
+        public async Task GetUserManagementOptions_NewUser_ForTheGivenAccountType()
+        {
+            SetupRoleSearch(StoredRole("Operator"));
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityQuery,
+                ScopedRoleAssignment((nameof(AccountTypeScope), "Customer")));
+
+            var customer = (UserManagementOptions)((OkObjectResult)(await _controller.GetUserManagementOptions(accountType: "Customer")).Result).Value;
+            var manager = (UserManagementOptions)((OkObjectResult)(await _controller.GetUserManagementOptions(accountType: "Manager")).Result).Value;
+
+            customer.CanManage.Should().BeTrue();
+            customer.AssignableRoleNames.Should().Equal("Operator");
+            manager.AssignableRoleNames.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task GetUserManagementOptions_UnknownUser_IsNotFound()
+        {
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery);
+
+            var result = await _controller.GetUserManagementOptions("missing");
+
+            result.Result.Should().BeOfType<NotFoundResult>();
         }
 
         [Fact]

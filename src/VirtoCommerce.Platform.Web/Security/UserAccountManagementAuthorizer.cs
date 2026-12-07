@@ -10,7 +10,7 @@ using static VirtoCommerce.Platform.Core.PlatformConstants.Security.Permissions;
 namespace VirtoCommerce.Platform.Web.Security;
 
 /// <summary>
-/// Another user's account may be managed only by a principal that could have granted all of its access itself: see
+/// A user's account may be managed only by a principal that could have granted all of its access itself: see
 /// <see cref="IUserAccountManagementAuthorizer.GetDenialReasons"/>. Administrators are not checked.
 /// </summary>
 public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonOptions)
@@ -28,9 +28,7 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
 
         if (user.IsAdministrator)
         {
-            return principal.HasGlobalPermission(SecurityUpdateAdministrator)
-                ? []
-                : [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
+            return GetAdministratorAccountDenialReasons(principal);
         }
 
         var userRoles = GetNonSystemRoles(roles);
@@ -63,12 +61,5 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
         }
 
         return result;
-    }
-
-    public virtual bool CanManageAdministrators(ClaimsPrincipal principal)
-    {
-        ArgumentNullException.ThrowIfNull(principal);
-
-        return IsAdministrator(principal) || principal.HasGlobalPermission(SecurityUpdateAdministrator);
     }
 }

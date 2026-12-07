@@ -115,15 +115,5 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             CreateAuthorizer().GetDenialReasons(principal, Account("Customer"), Roles("Store admin")).Should().ContainSingle();
             CreateAuthorizer().GetDenialReasons(principal, Account("Customer"), Roles("Operator")).Should().BeEmpty();
         }
-
-        [Fact]
-        public void CanManageAdministrators()
-        {
-            var authorizer = CreateAuthorizer();
-
-            authorizer.CanManageAdministrators(Principal(Permissions.SecurityUpdate)).Should().BeFalse();
-            authorizer.CanManageAdministrators(Principal(Permissions.SecurityUpdateAdministrator)).Should().BeTrue();
-            authorizer.CanManageAdministrators(Administrator()).Should().BeTrue();
-        }
     }
 }

@@ -161,15 +161,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateUserSession([FromRoute] string userId, [FromRoute] string id)
         {
-            var managementDenials = await GetUserManagementDenialReasonsAsync(await UserManager.FindByIdAsync(userId));
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(await UserManager.FindByIdAsync(userId)) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
-            // The session must be one of this user's: the check above is about userId, so a session of another user is not found
+            // The check above is about userId only: the session must also belong to that user
             var sessions = await _userSessionsSearchService.SearchAsync(new UserSessionSearchCriteria { UserId = userId, Take = int.MaxValue });
-            if (string.IsNullOrEmpty(userId) || sessions?.Results?.Any(x => x.Id == id) != true)
+            if (sessions?.Results?.Any(x => x.Id == id) != true)
             {
                 return NotFound();
             }
@@ -184,10 +183,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateAllUserSessions([FromRoute] string userId)
         {
-            var managementDenials = await GetUserManagementDenialReasonsAsync(await UserManager.FindByIdAsync(userId));
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(await UserManager.FindByIdAsync(userId)) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             await _userSessionsService.TerminateAllUserSessions(userId);
@@ -725,10 +723,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             if (await UserManager.IsLockedOutAsync(user))
@@ -797,10 +794,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             var token = await UserManager.GeneratePasswordResetTokenAsync(user);
@@ -1018,16 +1014,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 user.UserType = applicationUser.UserType;
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(applicationUser);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(applicationUser) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
-            var denials = await GetUserUpdateDenialReasonsAsync(applicationUser, user);
-            if (denials.Count > 0)
+            var securityChangeDenials = await GetUserUpdateDenialReasonsAsync(applicationUser, user);
+            if (securityChangeDenials.Count > 0)
             {
-                return Forbidden(denials);
+                return Forbidden(securityChangeDenials);
             }
 
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
@@ -1097,10 +1092,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             foreach (var user in users)
             {
-                var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-                if (managementDenials.Count > 0)
+                if (await RefuseUserManagementAsync(user) is { } refusal)
                 {
-                    return Forbidden(managementDenials);
+                    return refusal;
                 }
             }
 
@@ -1168,10 +1162,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
-                var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-                if (managementDenials.Count > 0)
+                if (await RefuseUserManagementAsync(user) is { } refusal)
                 {
-                    return Forbidden(managementDenials);
+                    return refusal;
                 }
 
                 var result = await UserManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
@@ -1194,10 +1187,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
-                var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-                if (managementDenials.Count > 0)
+                if (await RefuseUserManagementAsync(user) is { } refusal)
                 {
-                    return Forbidden(managementDenials);
+                    return refusal;
                 }
 
                 await UserManager.ResetAccessFailedCountAsync(user);
@@ -1501,7 +1493,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             result.AccountStatuses = await GetSettingValuesAsync(PlatformConstants.Settings.Security.AccountStatuses, languageCode);
             result.DefaultAccountStatus = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountStatus);
 
-            // A user of this type and nothing else: what Create checks before the roles
+            // Creating a user of this type, without roles, is allowed: Create checks the same before it checks the roles
             result.CreatableAccountTypes = result.AccountTypes
                 .Select(x => x.Key)
                 .Where(accountType => _userSecurityChangeAuthorizer.GetDenialReasons(User, new UserSecurityChange
@@ -1510,6 +1502,42 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     NewAccountType = accountType,
                     DefaultAccountType = result.DefaultAccountType,
                 }).Count == 0)
+                .ToList();
+
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Whether the current user may manage the account of a user, and the roles it may assign to that user or remove
+        /// from it, as the user's save checks them. Without <paramref name="userId"/>: a new user.
+        /// </summary>
+        /// <param name="userId">The user; none for a new user.</param>
+        /// <param name="accountType">The account type the user is given in the editor; none to keep the stored one.</param>
+        [HttpGet]
+        [Route("usermanagementoptions")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public async Task<ActionResult<UserManagementOptions>> GetUserManagementOptions([FromQuery] string userId = null, [FromQuery] string accountType = null)
+        {
+            ApplicationUser user = null;
+            if (!string.IsNullOrEmpty(userId))
+            {
+                user = await UserManager.FindByIdAsync(userId);
+                if (user == null)
+                {
+                    return NotFound();
+                }
+            }
+
+            var result = AbstractTypeFactory<UserManagementOptions>.TryCreateInstance();
+            result.ManagementDenialReasons = await GetUserManagementDenialReasonsAsync(user);
+            result.CanManage = result.ManagementDenialReasons.Count == 0;
+
+            var newAccountType = string.IsNullOrEmpty(accountType) ? user?.UserType : accountType;
+            var storedAccountType = user == null ? newAccountType : user.UserType;
+            var roleNames = (await _roleSearchService.SearchRolesAsync(new RoleSearchCriteria { Take = int.MaxValue })).Results.Select(x => x.Name);
+            result.AssignableRoleNames = (await LoadRolesAsync(roleNames))
+                .Where(role => _userSecurityChangeAuthorizer.GetRoleDenialReasons(User, role, storedAccountType, newAccountType).Count == 0)
+                .Select(x => x.Name)
                 .ToList();
 
             return Ok(result);
@@ -1718,10 +1746,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GenerateChangeEmailTokenAsync(user, newEmail);
@@ -1740,10 +1767,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(user);
@@ -1762,10 +1788,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GeneratePasswordResetTokenAsync(user);
@@ -1784,10 +1809,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            var managementDenials = await GetUserManagementDenialReasonsAsync(user);
-            if (managementDenials.Count > 0)
+            if (await RefuseUserManagementAsync(user) is { } refusal)
             {
-                return Forbidden(managementDenials);
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GenerateUserTokenAsync(user, tokenProvider, purpose);
@@ -1898,8 +1922,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Reasons the current user may not manage the account of <paramref name="user"/> (profile, password, lock, tokens,
-        /// sessions, API keys, delete); none for the current user's own account or a user that is not found.
+        /// A 403 with the reasons the current user may not manage the account of <paramref name="user"/>; null when it may.
+        /// </summary>
+        private async Task<ObjectResult> RefuseUserManagementAsync(ApplicationUser user)
+        {
+            var denials = await GetUserManagementDenialReasonsAsync(user);
+            return denials.Count > 0 ? Forbidden(denials) : null;
+        }
+
+        /// <summary>
+        /// Reasons the current user may not manage the account of <paramref name="user"/>; none for the current user's own
+        /// account or a user that is not found.
         /// </summary>
         private async Task<IList<string>> GetUserManagementDenialReasonsAsync(ApplicationUser user)
         {
