@@ -128,6 +128,37 @@ public sealed class RedisPushNotificationStorageIntegrationTests : PushNotificat
         Search(storage, "admin").NotifyEvents.Select(x => x.Title).Should().Equal("good");
     }
 
+    [Fact]
+    public async Task Save_RetentionTurnedOff_RemovesTheLifetimeOfExistingKeys()
+    {
+        await CreateStorage(retention: TimeSpan.FromHours(24)).SavePushNotificationAsync(new StorageTestNotification("admin", "before"));
+        (await Database.KeyTimeToLiveAsync(Key("admin", "index"))).Should().NotBeNull();
+
+        await CreateStorage(retention: TimeSpan.Zero).SavePushNotificationAsync(new StorageTestNotification("admin", "after"));
+
+        (await Database.KeyTimeToLiveAsync(Key("admin", "index"))).Should().BeNull("the old deadline must not drop the history");
+        (await Database.KeyTimeToLiveAsync(Key("admin", "data"))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ManyNotifications_AreReadAndTrimmedBeyondTheLuaUnpackLimit()
+    {
+        // Lua's unpack() fails above about 8,000 values; fill the keys directly, then read and trim them through the scripts
+        const int count = 9_000;
+        var now = Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var value = PushNotificationJsonSerializer.Serialize(new StorageTestNotification("admin", "bulk"));
+        await Database.SortedSetAddAsync(Key("admin", "index"), Enumerable.Range(0, count).Select(i => new SortedSetEntry($"id{i}", now - count + i)).ToArray());
+        await Database.HashSetAsync(Key("admin", "data"), Enumerable.Range(0, count).Select(i => new HashEntry($"id{i}", value)).ToArray());
+
+        var all = await CreateStorage(maxPerUser: 0).SearchPushNotificationsAsync("admin", new PushNotificationSearchCriteria { Take = 1 }, TestContext.Current.CancellationToken);
+        all.TotalCount.Should().Be(count);
+
+        await CreateStorage(maxPerUser: 10).SavePushNotificationAsync(new StorageTestNotification("admin", "trim"));
+
+        (await Database.SortedSetLengthAsync(Key("admin", "index"))).Should().Be(10);
+        (await Database.HashLengthAsync(Key("admin", "data"))).Should().Be(10);
+    }
+
     private IDatabase Database => _connections[0].GetDatabase();
 
     private RedisKey Key(string creator, string suffix) => $"{_channelName}:PushNotifications:{{{creator}}}:{suffix}";

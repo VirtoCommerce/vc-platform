@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using VirtoCommerce.Platform.Core.Common;
 
 namespace VirtoCommerce.Platform.Core.PushNotifications
 {
@@ -25,7 +26,11 @@ namespace VirtoCommerce.Platform.Core.PushNotifications
         /// </summary>
         async Task<IList<PushNotification>> MarkAllAsReadAsync(string userId, CancellationToken cancellationToken = default)
         {
-            var result = await SearchNotifiesAsync(userId, new PushNotificationSearchCriteria { OnlyNew = true, Take = int.MaxValue }, cancellationToken);
+            var criteria = AbstractTypeFactory<PushNotificationSearchCriteria>.TryCreateInstance();
+            criteria.OnlyNew = true;
+            criteria.Take = int.MaxValue;
+
+            var result = await SearchNotifiesAsync(userId, criteria, cancellationToken);
 
             foreach (var notification in result.NotifyEvents)
             {

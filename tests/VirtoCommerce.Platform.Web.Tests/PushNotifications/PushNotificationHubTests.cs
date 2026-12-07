@@ -30,16 +30,29 @@ namespace VirtoCommerce.Platform.Web.Tests.PushNotifications
         }
 
         [Fact]
+        public async Task OnConnected_ProviderThatFailsOrReturnsNull_DoesNotCloseTheConnection()
+        {
+            var failing = new Mock<IPushNotificationAudienceProvider>();
+            failing.Setup(x => x.GetCreatorsAsync(It.IsAny<ClaimsPrincipal>())).ThrowsAsync(new System.InvalidOperationException("lookup failed"));
+            var returnsNull = new Mock<IPushNotificationAudienceProvider>();
+            returnsNull.Setup(x => x.GetCreatorsAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync((IEnumerable<string>)null);
+
+            var joined = await ConnectAsync("alice", audience: ["seller-1"], extraProviders: [failing.Object, returnsNull.Object]);
+
+            joined.Should().BeEquivalentTo(PushNotificationHub.GetCreatorGroupName("alice"), PushNotificationHub.GetCreatorGroupName("seller-1"));
+        }
+
+        [Fact]
         public void GetCreatorGroupName_IgnoresCase()
         {
             PushNotificationHub.GetCreatorGroupName("Alice").Should().Be(PushNotificationHub.GetCreatorGroupName("aLICE"));
         }
 
-        private static async Task<List<string>> ConnectAsync(string userName, string[] audience = null)
+        private static async Task<List<string>> ConnectAsync(string userName, string[] audience = null, IPushNotificationAudienceProvider[] extraProviders = null)
         {
             var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, userName)], "test"));
 
-            var providers = new List<IPushNotificationAudienceProvider>();
+            var providers = new List<IPushNotificationAudienceProvider>(extraProviders ?? []);
             if (audience != null)
             {
                 var provider = new Mock<IPushNotificationAudienceProvider>();

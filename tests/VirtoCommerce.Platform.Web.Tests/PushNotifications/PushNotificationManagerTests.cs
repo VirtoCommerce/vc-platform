@@ -46,6 +46,30 @@ namespace VirtoCommerce.Platform.Web.Tests.PushNotifications
             hubContext.VerifyNoOtherCalls();
         }
 
+        [Fact]
+        public async Task SendAsync_HubFails_SavesAndDoesNotThrow()
+        {
+            // With the Redis backplane, a Redis outage fails the publish; the job that reports must not fail with it
+            var failingProxy = new Mock<IClientProxy>();
+            failingProxy
+                .Setup(x => x.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new System.TimeoutException("Redis is not reachable"));
+            var clients = new Mock<IHubClients>();
+            clients.Setup(x => x.User(It.IsAny<string>())).Returns(failingProxy.Object);
+            clients.Setup(x => x.Group(It.IsAny<string>())).Returns(failingProxy.Object);
+            var hubContext = new Mock<IHubContext<PushNotificationHub>>();
+            hubContext.SetupGet(x => x.Clients).Returns(clients.Object);
+
+            var storage = new Mock<IPushNotificationStorage>();
+            var manager = new PushNotificationManager(storage.Object, hubContext.Object);
+            var notification = new TestPushNotification("alice");
+
+            await manager.SendAsync(notification);
+            manager.Send(notification);
+
+            storage.Verify(x => x.SavePushNotificationAsync(notification), Times.Exactly(2));
+        }
+
         private sealed class TestPushNotification(string creator) : PushNotification(creator);
     }
 }

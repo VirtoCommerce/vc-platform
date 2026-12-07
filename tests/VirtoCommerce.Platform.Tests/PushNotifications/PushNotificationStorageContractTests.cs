@@ -186,6 +186,47 @@ namespace VirtoCommerce.Platform.Tests.PushNotifications
             Search(storage, "admin").TotalCount.Should().Be(31);
         }
 
+        [Fact]
+        public async Task Save_KeepsWhatWasSaved_NotLaterChangesOfTheSendersInstance()
+        {
+            var storage = CreateStorage();
+            var job = new StorageTestNotification("admin", "Import") { ProcessedCount = 1 };
+            await storage.SavePushNotificationAsync(job);
+
+            var savedDescription = job.Description;
+            job.ProcessedCount = 50;
+            job.Description = "not saved";
+
+            var stored = Search(storage, "admin").NotifyEvents.Should().ContainSingle().Which.Should().BeOfType<StorageTestNotification>().Subject;
+            stored.ProcessedCount.Should().Be(1);
+            stored.Description.Should().Be(savedDescription);
+        }
+
+        [Fact]
+        public async Task MarkAllAsRead_DoesNotChangeNotificationsAnEarlierSearchReturned()
+        {
+            var storage = CreateStorage();
+            await storage.SavePushNotificationAsync(new StorageTestNotification("admin", "new"));
+            var before = Search(storage, "admin");
+
+            await storage.MarkAllAsReadAsync("admin", TestContext.Current.CancellationToken);
+
+            before.NotifyEvents.Should().ContainSingle().Which.IsNew.Should().BeTrue();
+            Search(storage, "admin").NotifyEvents.Should().ContainSingle().Which.IsNew.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task Search_WithoutCriteria_ReturnsTheDefaultPage()
+        {
+            var storage = CreateStorage();
+            await storage.SavePushNotificationAsync(new StorageTestNotification("admin", "a"));
+
+            var result = await storage.SearchPushNotificationsAsync("admin", null, TestContext.Current.CancellationToken);
+
+            result.TotalCount.Should().Be(1);
+            result.NotifyEvents.Select(x => x.Title).Should().Equal("a");
+        }
+
         protected static PushNotificationSearchResult Search(IPushNotificationStorage storage, string user)
         {
             return storage.SearchPushNotificationsAsync(user, new PushNotificationSearchCriteria { Take = 100 }, TestContext.Current.CancellationToken).GetAwaiter().GetResult();

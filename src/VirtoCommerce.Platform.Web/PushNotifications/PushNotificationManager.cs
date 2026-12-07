@@ -67,11 +67,20 @@ namespace VirtoCommerce.Platform.Web.PushNotifications
 
             if (_hubContext != null && notification.Creator != null)
             {
-                await _hubContext.Clients.User(notification.Creator).SendAsync("Send", notification);
-                // Not to all clients: only to the creator's group (the creator and the users audience providers admit)
-                await _hubContext.Clients
-                    .Group(PushNotificationHub.GetCreatorGroupName(notification.Creator))
-                    .SendAsync("SendSystemEvents", notification);
+                try
+                {
+                    await _hubContext.Clients.User(notification.Creator).SendAsync("Send", notification);
+                    // Not to all clients: only to the creator's group (the creator and the users audience providers admit)
+                    await _hubContext.Clients
+                        .Group(PushNotificationHub.GetCreatorGroupName(notification.Creator))
+                        .SendAsync("SendSystemEvents", notification);
+                }
+                catch (Exception ex)
+                {
+                    // The same for live delivery: with the Redis backplane, a Redis outage fails the publish, and it must not fail the
+                    // job that reports. The user reads the notification from the history once it is reachable again.
+                    _logger.LogError(ex, "Could not send push notification {Id} of {Creator} to the hub", notification.Id, notification.Creator);
+                }
             }
         }
     }

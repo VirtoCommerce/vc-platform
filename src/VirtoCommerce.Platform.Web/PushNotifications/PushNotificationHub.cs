@@ -4,6 +4,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtoCommerce.Platform.Core.PushNotifications;
 
 namespace VirtoCommerce.Platform.Web.PushNotifications
@@ -18,10 +21,18 @@ namespace VirtoCommerce.Platform.Web.PushNotifications
     public class PushNotificationHub : Hub
     {
         private readonly IEnumerable<IPushNotificationAudienceProvider> _audienceProviders;
+        private readonly ILogger<PushNotificationHub> _logger;
 
         public PushNotificationHub(IEnumerable<IPushNotificationAudienceProvider> audienceProviders)
+            : this(audienceProviders, null)
         {
-            _audienceProviders = audienceProviders;
+        }
+
+        [ActivatorUtilitiesConstructor]
+        public PushNotificationHub(IEnumerable<IPushNotificationAudienceProvider> audienceProviders, ILogger<PushNotificationHub> logger)
+        {
+            _audienceProviders = audienceProviders ?? [];
+            _logger = logger ?? NullLogger<PushNotificationHub>.Instance;
         }
 
         public static string GetCreatorGroupName(string creator)
@@ -46,7 +57,16 @@ namespace VirtoCommerce.Platform.Web.PushNotifications
 
             foreach (var audienceProvider in _audienceProviders)
             {
-                creators.AddRange(await audienceProvider.GetCreatorsAsync(Context.User));
+                // One failing provider must not close the hub for every user: the connection still gets its own notifications
+                // and what the other providers admit.
+                try
+                {
+                    creators.AddRange(await audienceProvider.GetCreatorsAsync(Context.User) ?? []);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Push notification audience provider {Provider} failed for {User}", audienceProvider.GetType().FullName, Context.UserIdentifier);
+                }
             }
 
             return creators

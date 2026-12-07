@@ -73,5 +73,13 @@ Every operator of the seller now receives the seller's notifications live, and u
 - A user keeps at most `PushNotifications:MaxNotificationsPerUser` notifications (100 by default) for `PushNotifications:RetentionPeriod` (7 days by default). Both count from the last save, not from `Created`: a job that keeps reporting progress stays in the history, and its final result is kept for the full period.
 - A notification with a known id replaces the stored one, so a job that reports progress updates one notification.
 - `POST api/platform/pushnotifications/markAllAsRead` marks the user's new notifications as read in the history without sending them again.
+- The Redis keys start with `PushNotifications:RedisBackplane:ChannelName` (`VirtoCommerceChannel` by default). Environments that share one Redis must each set their own channel name: with the same name they share the history and the live notifications of users with the same user name.
+- A failed history write or live send (for example, Redis is not reachable) is logged; `Send` and `SendAsync` do not throw, so the job that reports keeps running.
+
+## Custom managers and storages
+
+- A decorator of `IPushNotificationManager` must forward `SearchNotifiesAsync` and `MarkAllAsReadAsync`. The interface's default `MarkAllAsReadAsync` sends every new notification again, which on Redis can overwrite a job's newer progress.
+- A subclass of `PushNotificationManager` that changes the search overrides `SearchNotifiesAsync`: the history endpoint calls it, not `SearchNotifies`.
+- A custom `IPushNotificationStorage` can follow the platform's rules with `PushNotificationStorageRules` and `PushNotificationSearch`.
 
 See [Scaling push notifications](../techniques/how-scale-out-platform-on-azure.md) for the scale-out configuration.

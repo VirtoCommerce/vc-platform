@@ -140,7 +140,10 @@ namespace VirtoCommerce.Platform.Web.Jobs
 
         private void RunAction(ModuleBackgroundJobOptions options, ModulePushNotification notification)
         {
-            var reportProgress = new Progress<ProgressMessage>(x =>
+            // Reports on the calling thread, unlike Progress<T>, which posts each report to the thread pool: a late report could
+            // otherwise run after Execute has finished the notification, overwrite its final description and save it again, or change
+            // the progress log while another report serializes it.
+            var reportProgress = new SynchronousProgress(x =>
             {
                 // A progress callback is synchronous and runs under a lock, so it cannot await SendAsync.
                 lock (_lockObject)
@@ -161,6 +164,11 @@ namespace VirtoCommerce.Platform.Web.Jobs
                     _moduleManagementService.UninstallModules(options.Modules.Select(x => x.Id).ToList(), reportProgress);
                     break;
             }
+        }
+
+        private sealed class SynchronousProgress(Action<ProgressMessage> handler) : IProgress<ProgressMessage>
+        {
+            public void Report(ProgressMessage value) => handler(value);
         }
 
         private static void ReportSuccess(ModuleBackgroundJobOptions options, ModulePushNotification notification)
