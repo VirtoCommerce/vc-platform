@@ -51,25 +51,25 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         [Fact]
         public void NoAccessChange_NeedsNoPermission()
         {
-            var refusals = CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdate), RolesChange("Manager", []));
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), RolesChange("Manager", []));
 
-            refusals.Should().BeEmpty();
+            denials.Should().BeEmpty();
         }
 
         [Fact]
         public void RolesChange_WithoutPermission_IsRefused()
         {
-            var refusals = CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdate), RolesChange("Manager", ["Operator"]));
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), RolesChange("Manager", ["Operator"]));
 
-            refusals.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
+            denials.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
         }
 
         [Fact]
         public void RolesChange_UnscopedPermission_AllowsAnyRoleAndAccountType()
         {
-            var refusals = CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdateRole), RolesChange("Manager", ["Store admin"], ["Operator"]));
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdateRole), RolesChange("Manager", ["Store admin"], ["Operator"]));
 
-            refusals.Should().BeEmpty();
+            denials.Should().BeEmpty();
         }
 
         [Theory]
@@ -80,9 +80,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator"), (nameof(RoleScope), "Catalog viewer")));
 
-            var refusals = CreateAuthorizer().GetRefusals(principal, RolesChange("Manager", [role]));
+            var denials = CreateAuthorizer().GetDenialReasons(principal, RolesChange("Manager", [role]));
 
-            refusals.Should().HaveCount(allowed ? 0 : 1);
+            denials.Should().HaveCount(allowed ? 0 : 1);
         }
 
         [Fact]
@@ -90,9 +90,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator")));
 
-            var refusals = CreateAuthorizer().GetRefusals(principal, RolesChange("Manager", ["Operator"], ["Store admin"]));
+            var denials = CreateAuthorizer().GetDenialReasons(principal, RolesChange("Manager", ["Operator"], ["Store admin"]));
 
-            refusals.Should().ContainSingle().Which.Should().Contain("Store admin");
+            denials.Should().ContainSingle().Which.Should().Contain("Store admin");
         }
 
         [Theory]
@@ -103,9 +103,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(AccountTypeScope), "Customer")));
 
-            var refusals = CreateAuthorizer().GetRefusals(principal, RolesChange(userType, ["Operator"]));
+            var denials = CreateAuthorizer().GetDenialReasons(principal, RolesChange(userType, ["Operator"]));
 
-            refusals.Should().HaveCount(allowed ? 0 : 1);
+            denials.Should().HaveCount(allowed ? 0 : 1);
         }
 
         [Theory]
@@ -116,9 +116,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
-            var refusals = CreateAuthorizer().GetRefusals(principal, RolesChange(userType, [role]));
+            var denials = CreateAuthorizer().GetDenialReasons(principal, RolesChange(userType, [role]));
 
-            refusals.Should().HaveCount(allowed ? 0 : 1);
+            denials.Should().HaveCount(allowed ? 0 : 1);
         }
 
         [Fact]
@@ -131,8 +131,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 
             var authorizer = CreateAuthorizer();
 
-            authorizer.GetRefusals(principal, RolesChange("Manager", ["Catalog viewer"])).Should().BeEmpty();
-            authorizer.GetRefusals(principal, RolesChange("Manager", ["Operator"])).Should().ContainSingle();
+            authorizer.GetDenialReasons(principal, RolesChange("Manager", ["Catalog viewer"])).Should().BeEmpty();
+            authorizer.GetDenialReasons(principal, RolesChange("Manager", ["Operator"])).Should().ContainSingle();
         }
 
         [Fact]
@@ -149,7 +149,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 AddedRoles = ["Operator"],
             };
 
-            CreateAuthorizer().GetRefusals(principal, change).Should().ContainSingle().Which.Should().Contain("Operator");
+            CreateAuthorizer().GetDenialReasons(principal, change).Should().ContainSingle().Which.Should().Contain("Operator");
         }
 
         [Fact]
@@ -157,9 +157,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var change = new UserAccessChange { StoredUserType = "Customer", NewUserType = "Manager" };
 
-            var refusals = CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdate), change);
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), change);
 
-            refusals.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAccountType);
+            denials.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAccountType);
         }
 
         [Fact]
@@ -167,7 +167,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var change = new UserAccessChange { StoredUserType = "Customer", NewUserType = "Manager" };
 
-            CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdateAccountType), change).Should().BeEmpty();
+            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdateAccountType), change).Should().BeEmpty();
         }
 
         [Fact]
@@ -175,15 +175,15 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var change = new UserAccessChange { StoredUserType = null, NewUserType = "Customer" };
 
-            CreateAuthorizer().GetRefusals(Principal(), change).Should().BeEmpty();
+            CreateAuthorizer().GetDenialReasons(Principal(), change).Should().BeEmpty();
         }
 
         [Fact]
         public void NewUser_AnyAccountType_NeedsNoAccountTypePermission()
         {
-            var change = new UserAccessChange { IsNew = true, NewUserType = "Manager" };
+            var change = new UserAccessChange { IsUserCreation = true, NewUserType = "Manager" };
 
-            CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityCreate), change).Should().BeEmpty();
+            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityCreate), change).Should().BeEmpty();
         }
 
         [Fact]
@@ -193,8 +193,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 
             var authorizer = CreateAuthorizer();
 
-            authorizer.GetRefusals(principal, new UserAccessChange { IsNew = true, NewUserType = "Customer", AddedRoles = ["Operator"] }).Should().BeEmpty();
-            authorizer.GetRefusals(principal, new UserAccessChange { IsNew = true, NewUserType = "Manager", AddedRoles = ["Operator"] }).Should().ContainSingle();
+            authorizer.GetDenialReasons(principal, new UserAccessChange { IsUserCreation = true, NewUserType = "Customer", AddedRoles = ["Operator"] }).Should().BeEmpty();
+            authorizer.GetDenialReasons(principal, new UserAccessChange { IsUserCreation = true, NewUserType = "Manager", AddedRoles = ["Operator"] }).Should().ContainSingle();
         }
 
         [Theory]
@@ -204,9 +204,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             var change = new UserAccessChange { StoredIsAdministrator = stored, NewIsAdministrator = requested };
 
-            var refusals = CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityUpdate), change);
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), change);
 
-            refusals.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+            denials.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
         }
 
         [Fact]
@@ -216,16 +216,16 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 
             var authorizer = CreateAuthorizer();
 
-            authorizer.GetRefusals(Principal(Permissions.SecurityUpdate), change).Should().ContainSingle();
-            authorizer.GetRefusals(Principal(Permissions.SecurityUpdateAdministrator), change).Should().BeEmpty();
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdate), change).Should().ContainSingle();
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdateAdministrator), change).Should().BeEmpty();
         }
 
         [Fact]
         public void NewAdministrator_WithoutPermission_IsRefused()
         {
-            var change = new UserAccessChange { IsNew = true, NewIsAdministrator = true };
+            var change = new UserAccessChange { IsUserCreation = true, NewIsAdministrator = true };
 
-            CreateAuthorizer().GetRefusals(Principal(Permissions.SecurityCreate), change).Should().ContainSingle();
+            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityCreate), change).Should().ContainSingle();
         }
 
         [Fact]
@@ -240,7 +240,87 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 AddedRoles = ["Anything"],
             };
 
-            CreateAuthorizer().GetRefusals(Administrator(), change).Should().BeEmpty();
+            CreateAuthorizer().GetDenialReasons(Administrator(), change).Should().BeEmpty();
+        }
+
+        private static ApplicationUser Account(string userType, bool isAdministrator = false)
+        {
+            return new ApplicationUser { Id = "target", UserName = "target", UserType = userType, IsAdministrator = isAdministrator };
+        }
+
+        [Fact]
+        public void ManageUser_WithoutRoles_NeedsNoRolePermission()
+        {
+            CreateAuthorizer().GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdate), Account("Customer"), []).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ManageUser_WithRoles_WithoutUpdateRole_IsDenied()
+        {
+            var denials = CreateAuthorizer().GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdate), Account("Customer"), ["Operator"]);
+
+            denials.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
+        }
+
+        [Fact]
+        public void ManageUser_RolesInScope_IsAllowed()
+        {
+            var principal = Principal(Scoped(Permissions.SecurityUpdateRole, ("RoleScope", "Operator"), ("RoleScope", "Catalog viewer"), ("AccountTypeScope", "Customer")));
+
+            CreateAuthorizer().GetUserManagementDenialReasons(principal, Account("Customer"), ["operator", "Catalog viewer"]).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ManageUser_WithARoleOutOfScope_IsDenied()
+        {
+            // a support user may not take over an account that holds more than it could grant, e.g. a security manager
+            var principal = Principal(Scoped(Permissions.SecurityUpdateRole, ("RoleScope", "Operator"), ("AccountTypeScope", "Customer")));
+
+            var denials = CreateAuthorizer().GetUserManagementDenialReasons(principal, Account("Customer"), ["Operator", "Security manager"]);
+
+            denials.Should().ContainSingle().Which.Should().Contain("Security manager");
+        }
+
+        [Fact]
+        public void ManageUser_OfAnotherAccountType_IsDenied()
+        {
+            var principal = Principal(Scoped(Permissions.SecurityUpdateRole, ("RoleScope", "Operator"), ("AccountTypeScope", "Customer")));
+
+            CreateAuthorizer().GetUserManagementDenialReasons(principal, Account("Manager"), ["Operator"]).Should().ContainSingle().Which.Should().Contain("Manager");
+        }
+
+        [Fact]
+        public void ManageUser_UnscopedUpdateRole_AllowsAnyRoles()
+        {
+            CreateAuthorizer().GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdateRole), Account("Manager"), ["Store admin", "Security manager"]).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ManageUser_SystemRoleNames_AreNotChecked()
+        {
+            CreateAuthorizer().GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdate), Account("Customer"), [PlatformConstants.Security.SystemRoles.Customer]).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ManageUser_Administrator_NeedsUpdateAdministrator()
+        {
+            var authorizer = CreateAuthorizer();
+            var admin = Account("Administrator", isAdministrator: true);
+
+            authorizer.GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdateRole), admin, []).Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+            authorizer.GetUserManagementDenialReasons(Principal(Permissions.SecurityUpdateAdministrator), admin, ["Anything"]).Should().BeEmpty();
+            authorizer.GetUserManagementDenialReasons(Administrator(), admin, ["Anything"]).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ManageUser_ScopesOfDifferentGrants_AreNotCombined()
+        {
+            var principal = Principal(
+                Scoped(Permissions.SecurityUpdateRole, ("RoleScope", "Operator"), ("AccountTypeScope", "Customer")),
+                Scoped(Permissions.SecurityUpdateRole, ("RoleScope", "Store admin"), ("AccountTypeScope", "Manager")));
+
+            CreateAuthorizer().GetUserManagementDenialReasons(principal, Account("Customer"), ["Store admin"]).Should().ContainSingle();
+            CreateAuthorizer().GetUserManagementDenialReasons(principal, Account("Customer"), ["Operator"]).Should().BeEmpty();
         }
 
         [Fact]

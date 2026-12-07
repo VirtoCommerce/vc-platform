@@ -18,13 +18,15 @@ namespace VirtoCommerce.Platform.Web.Security;
 /// <item>platform:security:update:accounttype — account type of a user;</item>
 /// <item>platform:security:update:administrator — the administrator flag and administrator accounts;</item>
 /// </list>
+/// Another user's account (profile, password, lock, tokens, sessions, API keys, delete) may be managed only by
+/// a principal that could grant all of its roles: see <see cref="GetUserManagementDenialReasons"/>.
 /// Administrators are not checked.
 /// </summary>
 public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonOptions) : IUserAccessChangeAuthorizer
 {
     private readonly MvcNewtonsoftJsonOptions _jsonOptions = jsonOptions.Value ?? new MvcNewtonsoftJsonOptions();
 
-    public virtual IList<string> GetRefusals(ClaimsPrincipal principal, UserAccessChange change)
+    public virtual IList<string> GetDenialReasons(ClaimsPrincipal principal, UserAccessChange change)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(change);
@@ -35,7 +37,7 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
         }
 
         // Any change to an administrator account needs the permission: nothing else is checked then
-        var storedIsAdministrator = !change.IsNew && change.StoredIsAdministrator;
+        var storedIsAdministrator = !change.IsUserCreation && change.StoredIsAdministrator;
         if (storedIsAdministrator && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
         {
             return [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
@@ -76,7 +78,7 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
     protected virtual IList<string> GetAccountTypes(UserAccessChange change)
     {
         var newUserType = GetAccountType(change.NewUserType);
-        var storedUserType = change.IsNew ? newUserType : GetAccountType(change.StoredUserType);
+        var storedUserType = change.IsUserCreation ? newUserType : GetAccountType(change.StoredUserType);
 
         return storedUserType.EqualsIgnoreCase(newUserType) ? [storedUserType] : [storedUserType, newUserType];
     }
@@ -107,6 +109,47 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
         return changedRoles
             .Where(role => !permissions.Any(permission => Allows(permission, role, accountTypes)))
             .Select(role => $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role}' for a user of account type {string.Join(" / ", accountTypes)}.")
+            .ToList();
+    }
+
+    public virtual IList<string> GetUserManagementDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IEnumerable<string> roleNames)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(user);
+
+        if (IsAdministrator(principal))
+        {
+            return [];
+        }
+
+        if (user.IsAdministrator)
+        {
+            return principal.HasGlobalPermission(SecurityUpdateAdministrator)
+                ? []
+                : [$"Changing an administrator account requires the {SecurityUpdateAdministrator} permission."];
+        }
+
+        var roles = (roleNames ?? [])
+            .Where(x => !string.IsNullOrEmpty(x) && !IsSystemRole(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (roles.Count == 0)
+        {
+            return [];
+        }
+
+        var permissions = principal.FindPermissions(SecurityUpdateRole, _jsonOptions.SerializerSettings);
+        if (permissions.Count == 0)
+        {
+            return [$"Managing a user who has roles requires the {SecurityUpdateRole} permission."];
+        }
+
+        IList<string> accountTypes = [GetAccountType(user.UserType)];
+
+        return roles
+            .Where(role => !permissions.Any(permission => Allows(permission, role, accountTypes)))
+            .Select(role => $"The {SecurityUpdateRole} permission does not allow managing a user with the role '{role}' and account type {accountTypes[0]}.")
             .ToList();
     }
 

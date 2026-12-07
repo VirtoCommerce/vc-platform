@@ -8,16 +8,16 @@ namespace VirtoCommerce.Platform.Core.Security;
 public class UserAccessChange
 {
     /// <summary>
-    /// True when the user is being created: there is no stored state.
+    /// True when the change creates the user: there is no stored state.
     /// </summary>
-    public bool IsNew { get; set; }
+    public bool IsUserCreation { get; set; }
 
     public bool StoredIsAdministrator { get; set; }
 
     public bool NewIsAdministrator { get; set; }
 
     /// <summary>
-    /// Stored account type. Ignored when <see cref="IsNew"/> is true.
+    /// Stored account type. Ignored when <see cref="IsUserCreation"/> is true.
     /// </summary>
     public string StoredUserType { get; set; }
 

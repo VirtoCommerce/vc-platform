@@ -56,6 +56,19 @@ namespace VirtoCommerce.Platform.Core
                 public const string Customer = "__customer";
                 public const string Manager = "__manager";
                 public const string Administrator = "__administrator";
+
+                /// <summary>
+                /// The roles the platform gives by the account type and the administrator flag; never stored or assigned.
+                /// </summary>
+                public static readonly IReadOnlyList<string> All = [Customer, Manager, Administrator];
+
+                /// <summary>
+                /// True for a system role name in any case.
+                /// </summary>
+                public static bool IsSystemRole(string roleName)
+                {
+                    return roleName != null && All.Any(x => x.Equals(roleName, StringComparison.OrdinalIgnoreCase));
+                }
             }
 
             public static class Permissions

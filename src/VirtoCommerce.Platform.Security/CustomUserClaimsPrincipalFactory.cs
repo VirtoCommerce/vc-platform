@@ -25,7 +25,7 @@ namespace VirtoCommerce.Platform.Security
             var result = await base.GenerateClaimsAsync(user);
 
             // A stored role named like a system role must not grant it: the system roles come from the user's properties only
-            foreach (var claim in result.FindAll(Options.ClaimsIdentity.RoleClaimType).Where(x => IsSystemRole(x.Value)).ToList())
+            foreach (var claim in result.FindAll(Options.ClaimsIdentity.RoleClaimType).Where(x => PlatformConstants.Security.SystemRoles.IsSystemRole(x.Value)).ToList())
             {
                 result.RemoveClaim(claim);
             }
@@ -47,13 +47,6 @@ namespace VirtoCommerce.Platform.Security
 
             result.SetClaim(PlatformConstants.Security.Claims.MemberIdClaimType, user.MemberId ?? string.Empty);
             return result;
-        }
-
-        protected static bool IsSystemRole(string roleName)
-        {
-            return roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Administrator)
-                || roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Manager)
-                || roleName.EqualsIgnoreCase(PlatformConstants.Security.SystemRoles.Customer);
         }
     }
 }
