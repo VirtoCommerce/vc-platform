@@ -22,6 +22,7 @@ using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
+using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Web.Controllers.Api;
@@ -181,8 +182,11 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 _twoFactorSignInServiceMock.Object,
                 _signInMethodServiceMock.Object,
                 _adminUIAppServiceMock.Object,
-                new UserAccessChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
-                CreateAuthorizationService());
+                new UserSecurityChangeAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                new UserAccountManagementAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                CreateAuthorizationService(),
+                CreateSettingsManager(),
+                Mock.Of<ILocalizableSettingService>());
 
             controller.ControllerContext.HttpContext = new DefaultHttpContext();
             controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
@@ -200,6 +204,23 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             claims.AddRange(permissionClaims.Select(x => new Claim(PlatformConstants.Security.Claims.PermissionClaimType, x)));
 
             _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "authentication_type", "name", "role"));
+        }
+
+        /// <summary>
+        /// Settings with their default values: account types, account statuses and their defaults.
+        /// </summary>
+        private static ISettingsManager CreateSettingsManager()
+        {
+            var settingsManager = new Mock<ISettingsManager>();
+            settingsManager
+                .Setup(x => x.GetObjectSettingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync((string name, string _, string _) =>
+                {
+                    var descriptor = PlatformConstants.Settings.Security.AllSettings.FirstOrDefault(x => x.Name == name);
+                    return descriptor == null ? null : new ObjectSettingEntry(descriptor);
+                });
+
+            return settingsManager.Object;
         }
 
         /// <summary>
@@ -2045,14 +2066,133 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task CreateUser_WithoutRoles_NeedsOnlySecurityCreate()
+        public async Task CreateUser_OfTheDefaultAccountType_NeedsOnlySecurityCreate()
         {
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
 
+            var result = await _controller.Create(new ApplicationUser { UserName = "new-user", UserType = "Customer" });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task CreateUser_WithoutAccountType_GetsTheDefaultOne()
+        {
+            ApplicationUser created = null;
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+                .Callback((ApplicationUser user) => created = user)
+                .ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser { UserName = "new-user" });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            created.UserType.Should().Be(PlatformConstants.Settings.Security.DefaultAccountType.DefaultValue as string);
+        }
+
+        // QA: platform:security:create alone created users of any account type
+        [Fact]
+        public async Task CreateUser_OfAnotherAccountType_WithOnlySecurityCreate_IsForbiddenAndNotCreated()
+        {
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser { UserName = "new-user", UserType = "Manager" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAccountType);
+            _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task CreateUser_OfAnAccountTypeInTheRoleScope_IsCreated()
+        {
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityCreate,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager")));
+
             var result = await _controller.Create(new ApplicationUser { UserName = "new-user", UserType = "Manager" });
 
             result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        private void SetupStoredRole(string name, params string[] permissionNames)
+        {
+            _roleManagerMock
+                .Setup(x => x.FindByNameAsync(It.Is<string>(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))))
+                .ReturnsAsync(new Role { Name = name, Permissions = permissionNames.Select(x => new Permission { Name = x }).ToList() });
+        }
+
+        // QA: a support user with unscoped update:role gave itself a role carrying update:administrator
+        [Fact]
+        public async Task UpdateUser_AssignARoleWithAPermissionTheCallerLacks_IsForbiddenAndNotSaved()
+        {
+            SetupStoredRole("Admin keeper", PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            var stored = SetupStoredUser("Customer", false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, PlatformConstants.Security.Permissions.SecurityUpdateRole);
+
+            // The request sends the role without permissions: the stored ones count
+            var result = await _controller.Update(Request(stored, roleNames: "Admin keeper"));
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_AnAccountWithARoleWithAPermissionTheCallerLacks_IsForbidden()
+        {
+            SetupStoredRole("Role editor", PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+            var stored = SetupStoredUser("Customer", false, "Role editor");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, PlatformConstants.Security.Permissions.SecurityUpdateRole);
+
+            var request = Request(stored);
+            request.Email = "taken-over@example.com";
+            request.Roles = null;
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+        }
+
+        [Fact]
+        public async Task UpdateUser_AssignARoleWithPermissionsTheCallerHas_IsSaved()
+        {
+            SetupStoredRole("Helpdesk", PlatformConstants.Security.Permissions.SecurityUpdate, "order:read");
+            var stored = SetupStoredUser("Customer", false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, PlatformConstants.Security.Permissions.SecurityUpdateRole);
+
+            var result = await _controller.Update(Request(stored, roleNames: "Helpdesk"));
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task GetUserAccountOptions_ListsTheValuesAndTheAccountTypesTheCallerMayCreate()
+        {
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityQuery,
+                PlatformConstants.Security.Permissions.SecurityCreate,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager")));
+
+            var result = await _controller.GetUserAccountOptions();
+
+            var options = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserAccountOptions>().Subject;
+            options.AccountTypes.Select(x => x.Key).Should().Contain(["Customer", "Manager"]);
+            options.AccountTypes.Should().OnlyContain(x => x.Key == x.Value, "without a language the names are the values");
+            options.DefaultAccountType.Should().Be("Customer");
+            options.CreatableAccountTypes.Should().Equal("Manager");
+            options.DefaultAccountStatus.Should().Be("New");
+            options.AccountStatuses.Select(x => x.Key).Should().Contain("Approved");
+        }
+
+        [Fact]
+        public async Task GetUserAccountOptions_WithOnlySecurityCreate_OnlyTheDefaultAccountTypeIsCreatable()
+        {
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery, PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.GetUserAccountOptions();
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserAccountOptions>()
+                .Which.CreatableAccountTypes.Should().Equal("Customer");
         }
 
         [Fact]

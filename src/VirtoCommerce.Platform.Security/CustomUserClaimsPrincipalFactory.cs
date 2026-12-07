@@ -24,7 +24,7 @@ namespace VirtoCommerce.Platform.Security
         {
             var result = await base.GenerateClaimsAsync(user);
 
-            // A stored role named like a system role must not grant it: the system roles come from the user's properties only
+            // System role claims must not come from a stored role with the same name: they come from the user's properties only
             foreach (var claim in result.FindAll(Options.ClaimsIdentity.RoleClaimType).Where(x => PlatformConstants.Security.SystemRoles.IsSystemRole(x.Value)).ToList())
             {
                 result.RemoveClaim(claim);

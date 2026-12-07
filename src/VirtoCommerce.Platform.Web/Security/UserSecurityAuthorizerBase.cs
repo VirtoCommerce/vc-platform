@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Security;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.Permissions;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.SystemRoles;
+
+namespace VirtoCommerce.Platform.Web.Security;
+
+/// <summary>
+/// The rules shared by <see cref="UserSecurityChangeAuthorizer"/> and <see cref="UserAccountManagementAuthorizer"/>:
+/// which roles a principal may assign, and whether it has the permissions of a role at least as widely itself.
+/// </summary>
+public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptions> jsonOptions)
+{
+    private readonly MvcNewtonsoftJsonOptions _jsonOptions = jsonOptions.Value ?? new MvcNewtonsoftJsonOptions();
+
+    /// <summary>
+    /// The permissions that let a user manage users and roles. A role that has one of them may be assigned, removed or
+    /// taken over only by a principal that has it at least as widely: otherwise the principal could get, through another
+    /// account, more than it has.
+    /// </summary>
+    protected virtual IReadOnlyList<string> UserManagementPermissions { get; } =
+    [
+        SecurityCreate, SecurityUpdate, SecurityDelete,
+        SecurityUpdateRole, SecurityUpdateAccountType, SecurityUpdateAdministrator,
+        SecurityRolesCreate, SecurityRolesUpdate, SecurityRolesDelete,
+        SecurityGenerateToken, SecurityRevokeToken, SecurityLoginOnBehalf,
+    ];
+
+    protected virtual bool IsAdministrator(ClaimsPrincipal principal)
+    {
+        return principal.IsInRole(Administrator);
+    }
+
+    protected virtual string GetAccountType(string userType)
+    {
+        return string.IsNullOrEmpty(userType) ? nameof(UserType.Customer) : userType;
+    }
+
+    /// <summary>
+    /// The permission as each role of the principal that has it gives it, with that role's scopes.
+    /// </summary>
+    protected virtual IList<Permission> FindPermissions(ClaimsPrincipal principal, string permissionName)
+    {
+        return principal.FindPermissions(permissionName, _jsonOptions.SerializerSettings);
+    }
+
+    /// <summary>
+    /// Whether platform:security:update:role, as one role of the principal has it, allows assigning or removing the role
+    /// for users of all these account types: <see cref="RoleScope"/> limits the roles, <see cref="AccountTypeScope"/> the
+    /// account types, and the permission without scopes allows everything.
+    /// </summary>
+    protected virtual bool AllowsRole(Permission updateRolePermission, string roleName, IList<string> accountTypes)
+    {
+        var scopes = updateRolePermission.AssignedScopes ?? [];
+
+        var roleScopes = scopes.Where(x => x.Type.EqualsIgnoreCase(nameof(RoleScope))).ToList();
+        var accountTypeScopes = scopes.Where(x => x.Type.EqualsIgnoreCase(nameof(AccountTypeScope))).ToList();
+
+        var roleAllowed = roleScopes.Count == 0 || roleScopes.Exists(x => x.Scope.EqualsIgnoreCase(roleName));
+        var accountTypesAllowed = accountTypeScopes.Count == 0 || accountTypes.All(type => accountTypeScopes.Exists(x => x.Scope.EqualsIgnoreCase(type)));
+
+        return roleAllowed && accountTypesAllowed;
+    }
+
+    /// <summary>
+    /// The user management permissions the role has and the principal does not have at least as widely.
+    /// </summary>
+    protected virtual IList<string> GetPermissionsNotHeld(ClaimsPrincipal principal, Role role)
+    {
+        return (role.Permissions ?? [])
+            .Where(x => x != null && UserManagementPermissions.Contains(x.Name, StringComparer.OrdinalIgnoreCase))
+            .Where(rolePermission => !FindPermissions(principal, rolePermission.Name).Any(x => IsAtLeastAsWide(x, rolePermission)))
+            .Select(x => x.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="permission"/> allows everything <paramref name="other"/> allows: every scope type that limits
+    /// it also limits the other one, to some of the same values.
+    /// </summary>
+    protected virtual bool IsAtLeastAsWide(Permission permission, Permission other)
+    {
+        var scopes = permission.AssignedScopes ?? [];
+        var otherScopes = other.AssignedScopes ?? [];
+
+        return scopes
+            .GroupBy(x => x.Type, StringComparer.OrdinalIgnoreCase)
+            .All(group =>
+            {
+                var otherValues = otherScopes.Where(x => x.Type.EqualsIgnoreCase(group.Key)).Select(x => x.Scope).ToList();
+                return otherValues.Count > 0 && otherValues.TrueForAll(value => group.Any(x => x.Scope.EqualsIgnoreCase(value)));
+            });
+    }
+
+    /// <summary>
+    /// The roles without system roles (their claims never come from a stored role) and without repeated names.
+    /// </summary>
+    protected static IList<Role> GetNonSystemRoles(IEnumerable<Role> roles)
+    {
+        return (roles ?? [])
+            .Where(x => !string.IsNullOrEmpty(x?.Name) && !IsSystemRole(x.Name))
+            .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+}

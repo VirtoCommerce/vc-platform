@@ -23,6 +23,7 @@ using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
+using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.Infrastructure;
 using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Security;
@@ -62,7 +63,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IAdminUIAppService _adminUIAppService;
         private readonly ITwoFactorSignInService _twoFactorSignInService;
         private readonly ISignInMethodService _signInMethodService;
-        private readonly IUserAccessChangeAuthorizer _userAccessChangeAuthorizer;
+        private readonly IUserSecurityChangeAuthorizer _userSecurityChangeAuthorizer;
+        private readonly IUserAccountManagementAuthorizer _userAccountManagementAuthorizer;
+        private readonly ISettingsManager _settingsManager;
+        private readonly ILocalizableSettingService _localizableSettingService;
         private readonly IAuthorizationService _authorizationService;
 
         public SecurityController(
@@ -87,11 +91,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             ITwoFactorSignInService twoFactorSignInService,
             ISignInMethodService signInMethodService,
             IAdminUIAppService adminUIAppService,
-            IUserAccessChangeAuthorizer userAccessChangeAuthorizer,
-            IAuthorizationService authorizationService)
+            IUserSecurityChangeAuthorizer userSecurityChangeAuthorizer,
+            IUserAccountManagementAuthorizer userAccountManagementAuthorizer,
+            IAuthorizationService authorizationService,
+            ISettingsManager settingsManager,
+            ILocalizableSettingService localizableSettingService)
         {
             _adminUIAppService = adminUIAppService;
-            _userAccessChangeAuthorizer = userAccessChangeAuthorizer;
+            _userSecurityChangeAuthorizer = userSecurityChangeAuthorizer;
+            _userAccountManagementAuthorizer = userAccountManagementAuthorizer;
+            _settingsManager = settingsManager;
+            _localizableSettingService = localizableSettingService;
             _authorizationService = authorizationService;
             _signInManager = signInManager;
             _securityOptions = securityOptions.Value;
@@ -631,12 +641,19 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> Create([FromBody] ApplicationUser newUser)
         {
-            var denials = _userAccessChangeAuthorizer.GetDenialReasons(User, new UserAccessChange
+            var defaultAccountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            if (string.IsNullOrEmpty(newUser.UserType))
+            {
+                newUser.UserType = defaultAccountType;
+            }
+
+            var denials = _userSecurityChangeAuthorizer.GetDenialReasons(User, new UserSecurityChange
             {
                 IsUserCreation = true,
                 NewIsAdministrator = newUser.IsAdministrator,
-                NewUserType = newUser.UserType,
-                AddedRoles = newUser.Roles?.Select(x => x?.Name).ToList() ?? [],
+                NewAccountType = newUser.UserType,
+                DefaultAccountType = defaultAccountType,
+                AddedRoles = await LoadRolesAsync(newUser.Roles?.Select(x => x?.Name)),
             });
 
             if (denials.Count > 0)
@@ -1468,6 +1485,37 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
+        /// The account types and statuses users may have, with their names in the given language, and the account types
+        /// the current user may create users of. User editors take the lists from here: reading them from settings
+        /// needs the settings permissions.
+        /// </summary>
+        /// <param name="languageCode">The language of the names, for example en-US; without it, the values themselves.</param>
+        [HttpGet]
+        [Route("accountoptions")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public async Task<ActionResult<UserAccountOptions>> GetUserAccountOptions([FromQuery] string languageCode = null)
+        {
+            var result = AbstractTypeFactory<UserAccountOptions>.TryCreateInstance();
+            result.AccountTypes = await GetSettingValuesAsync(PlatformConstants.Settings.Security.SecurityAccountTypes, languageCode);
+            result.DefaultAccountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            result.AccountStatuses = await GetSettingValuesAsync(PlatformConstants.Settings.Security.AccountStatuses, languageCode);
+            result.DefaultAccountStatus = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountStatus);
+
+            // A user of this type and nothing else: what Create checks before the roles
+            result.CreatableAccountTypes = result.AccountTypes
+                .Select(x => x.Key)
+                .Where(accountType => _userSecurityChangeAuthorizer.GetDenialReasons(User, new UserSecurityChange
+                {
+                    IsUserCreation = true,
+                    NewAccountType = accountType,
+                    DefaultAccountType = result.DefaultAccountType,
+                }).Count == 0)
+                .ToList();
+
+            return Ok(result);
+        }
+
+        /// <summary>
         /// Get allowed login types
         /// </summary>
         [HttpGet]
@@ -1829,6 +1877,21 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return currentUser;
         }
 
+        private async Task<IList<KeyValue>> GetSettingValuesAsync(SettingDescriptor descriptor, string languageCode)
+        {
+            if (!string.IsNullOrEmpty(languageCode))
+            {
+                return await _localizableSettingService.GetValuesAsync(descriptor.Name, languageCode);
+            }
+
+            var setting = await _settingsManager.GetObjectSettingAsync(descriptor.Name);
+            return (setting?.AllowedValues ?? [])
+                .Select(x => x?.ToString())
+                .Where(x => !string.IsNullOrEmpty(x))
+                .Select(x => new KeyValue { Key = x, Value = x })
+                .ToList();
+        }
+
         private async Task<bool> HasPermissionAsync(string permission)
         {
             return (await _authorizationService.AuthorizeAsync(User, permission)).Succeeded;
@@ -1845,18 +1908,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return [];
             }
 
-            var roleNames = await UserManager.GetRolesAsync(user) ?? [];
-            return _userAccessChangeAuthorizer.GetUserManagementDenialReasons(User, user, roleNames);
+            var roles = await LoadRolesAsync(await UserManager.GetRolesAsync(user));
+            return _userAccountManagementAuthorizer.GetDenialReasons(User, user, roles);
         }
 
         private async Task<IList<string>> GetUserUpdateDenialReasonsAsync(ApplicationUser storedUser, ApplicationUser user)
         {
-            var change = new UserAccessChange
+            var change = new UserSecurityChange
             {
                 StoredIsAdministrator = storedUser.IsAdministrator,
                 NewIsAdministrator = user.IsAdministrator,
-                StoredUserType = storedUser.UserType,
-                NewUserType = user.UserType,
+                StoredAccountType = storedUser.UserType,
+                NewAccountType = user.UserType,
             };
 
             // Roles = null keeps the stored roles. Role names are compared case-insensitively, the way
@@ -1866,11 +1929,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 var storedRoleNames = await UserManager.GetRolesAsync(storedUser) ?? [];
                 var newRoleNames = user.Roles.Where(x => x?.Name != null).Select(x => x.Name).ToList();
 
-                change.AddedRoles = newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase).ToList();
-                change.RemovedRoles = storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase).ToList();
+                change.AddedRoles = await LoadRolesAsync(newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase));
+                change.RemovedRoles = await LoadRolesAsync(storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase));
             }
 
-            return _userAccessChangeAuthorizer.GetDenialReasons(User, change);
+            return _userSecurityChangeAuthorizer.GetDenialReasons(User, change);
+        }
+
+        /// <summary>
+        /// The roles with these names and their stored permissions; a role that does not exist has no permissions. The
+        /// permissions sent in a request are never used: the checks need what the role really gives.
+        /// </summary>
+        private async Task<IList<Role>> LoadRolesAsync(IEnumerable<string> roleNames)
+        {
+            var result = new List<Role>();
+            foreach (var roleName in (roleNames ?? []).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                result.Add(await _roleManager.FindByNameAsync(roleName) ?? new Role { Name = roleName, Permissions = [] });
+            }
+
+            return result;
         }
 
         private ObjectResult Forbidden(string error)
@@ -1880,7 +1958,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private ObjectResult Forbidden(IList<string> errors)
         {
-            _logger.LogWarning("Access change refused for {user}: {count} reason(s)", UserManager.SanitizeUserName(User.Identity?.Name), errors.Count);
+            _logger.LogWarning("Request of {user} refused: {reasons}", UserManager.SanitizeUserName(User.Identity?.Name), string.Join(" ", errors));
             return StatusCode(StatusCodes.Status403Forbidden, new SecurityResult { Succeeded = false, Errors = errors });
         }
 

@@ -298,8 +298,6 @@ namespace VirtoCommerce.Platform.Security
             var sourceRoles = user.Roles.Select(x => x.Name).ToList();
 
             // Role names are unique regardless of case (Identity normalizes them): a change of case only is no change.
-            // Compared case-sensitively, "operator" for a stored "Operator" was not added (already in the role)
-            // while "Operator" was removed, so the user lost the role.
 
             //Add
             foreach (var newRole in sourceRoles.Except(targetRoles, StringComparer.OrdinalIgnoreCase))
