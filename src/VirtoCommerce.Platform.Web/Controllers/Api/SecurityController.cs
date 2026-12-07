@@ -1958,7 +1958,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private ObjectResult Forbidden(IList<string> errors)
         {
-            _logger.LogWarning("Request of {user} refused: {reasons}", UserManager.SanitizeUserName(User.Identity?.Name), string.Join(" ", errors));
+            // The reasons hold names from the request: no line breaks in the log
+            var reasons = string.Join(" ", errors).Replace("\r", " ").Replace("\n", " ");
+            _logger.LogWarning("Request of {user} refused: {reasons}", UserManager.SanitizeUserName(User.Identity?.Name), reasons);
             return StatusCode(StatusCodes.Status403Forbidden, new SecurityResult { Succeeded = false, Errors = errors });
         }
 
