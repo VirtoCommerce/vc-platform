@@ -45,13 +45,13 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
 
         var accountTypes = GetAccountTypes(change);
 
-        return GetAdministratorFlagRefusals(principal, change.NewIsAdministrator != storedIsAdministrator)
-            .Concat(GetAccountTypeRefusals(principal, accountTypes))
-            .Concat(GetRoleRefusals(principal, change, accountTypes))
+        return GetAdministratorFlagDenialReasons(principal, change.NewIsAdministrator != storedIsAdministrator)
+            .Concat(GetAccountTypeDenialReasons(principal, accountTypes))
+            .Concat(GetRoleDenialReasons(principal, change, accountTypes))
             .ToList();
     }
 
-    protected virtual IEnumerable<string> GetAdministratorFlagRefusals(ClaimsPrincipal principal, bool flagChanged)
+    protected virtual IEnumerable<string> GetAdministratorFlagDenialReasons(ClaimsPrincipal principal, bool flagChanged)
     {
         if (flagChanged && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
         {
@@ -60,10 +60,10 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
     }
 
     /// <summary>
-    /// Refuses an account type change without platform:security:update:accounttype. <paramref name="accountTypes"/> holds
+    /// Denies an account type change without platform:security:update:accounttype. <paramref name="accountTypes"/> holds
     /// the stored account type and, when the change sets another one, the new one.
     /// </summary>
-    protected virtual IEnumerable<string> GetAccountTypeRefusals(ClaimsPrincipal principal, IList<string> accountTypes)
+    protected virtual IEnumerable<string> GetAccountTypeDenialReasons(ClaimsPrincipal principal, IList<string> accountTypes)
     {
         if (accountTypes.Count > 1 && !principal.HasGlobalPermission(SecurityUpdateAccountType))
         {
@@ -84,10 +84,10 @@ public class UserAccessChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonO
     }
 
     /// <summary>
-    /// Reasons the role changes are refused. A role is allowed when one grant of platform:security:update:role
+    /// Reasons the role changes are denied. A role is allowed when one grant of platform:security:update:role
     /// allows it for every account type involved: the scopes of different grants (roles of the principal) are not combined.
     /// </summary>
-    protected virtual IEnumerable<string> GetRoleRefusals(ClaimsPrincipal principal, UserAccessChange change, IList<string> accountTypes)
+    protected virtual IEnumerable<string> GetRoleDenialReasons(ClaimsPrincipal principal, UserAccessChange change, IList<string> accountTypes)
     {
         var changedRoles = (change.AddedRoles ?? [])
             .Concat(change.RemovedRoles ?? [])
