@@ -31,7 +31,13 @@ public class ExternalSignInServiceDefaultRolesTests
         var userManager = new Mock<UserManager<ApplicationUser>>(Mock.Of<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
         userManager.Setup(x => x.FindByLoginAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((ApplicationUser)null);
         userManager.Setup(x => x.FindByNameAsync(It.IsAny<string>())).ReturnsAsync((ApplicationUser)null);
-        userManager.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+        ApplicationUser createdUser = null;
+        userManager
+            .Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+            .Callback((ApplicationUser user) => createdUser = user)
+            .ReturnsAsync(IdentityResult.Success);
+        // The sign-in reads the user again after linking the external login
+        userManager.Setup(x => x.FindByIdAsync(It.IsAny<string>())).ReturnsAsync(() => createdUser);
         userManager.Setup(x => x.AddLoginAsync(It.IsAny<ApplicationUser>(), It.IsAny<UserLoginInfo>())).ReturnsAsync(IdentityResult.Success);
         userManager.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
         IEnumerable<string> addedRoles = null;
