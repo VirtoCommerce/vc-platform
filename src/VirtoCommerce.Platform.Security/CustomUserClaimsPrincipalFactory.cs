@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
@@ -22,6 +23,13 @@ namespace VirtoCommerce.Platform.Security
         protected override async Task<ClaimsIdentity> GenerateClaimsAsync(ApplicationUser user)
         {
             var result = await base.GenerateClaimsAsync(user);
+
+            // System role claims must not come from a stored role with the same name
+            foreach (var claim in result.FindAll(Options.ClaimsIdentity.RoleClaimType).Where(x => PlatformConstants.Security.SystemRoles.IsSystemRole(x.Value)).ToList())
+            {
+                result.RemoveClaim(claim);
+            }
+
             var userType = EnumUtility.SafeParse(user.UserType, UserType.Customer);
             //need to transform isAdministrator flag and user types into special system roles claims
             if (user.IsAdministrator)

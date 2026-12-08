@@ -40,6 +40,8 @@ namespace VirtoCommerce.Platform.Web.Security
             services.TryAddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
             services.TryAddSingleton<IApiKeyGenerator, DefaultApiKeyGenerator>();
             services.AddSingleton<IUserApiKeyService, UserApiKeyService>();
+            services.TryAddSingleton<IUserSecurityChangeAuthorizer, UserSecurityChangeAuthorizer>();
+            services.TryAddSingleton<IUserAccountManagementAuthorizer, UserAccountManagementAuthorizer>();
             services.AddSingleton<IUserSignInLogService, UserSignInLogService>();
             services.AddSingleton<IUserSignInLogSearchService, UserSignInLogSearchService>();
 

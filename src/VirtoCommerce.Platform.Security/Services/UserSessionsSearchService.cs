@@ -7,9 +7,9 @@ using OpenIddict.Abstractions;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.Repositories;
-using VirtoCommerce.Platform.Core.Security.SignInLog;
 
 namespace VirtoCommerce.Platform.Security.Services;
 
@@ -32,6 +32,8 @@ public class UserSessionsSearchService : IUserSessionsSearchService
             .OfType<VirtoOpenIddictEntityFrameworkCoreToken>()
             .Where(x => x.Type == OpenIddictConstants.TokenTypeIdentifiers.RefreshToken)
             .Where(x => x.Status == OpenIddictConstants.Statuses.Valid)
+            // ObjectIds: only these sessions (token ids) of the user
+            .Where(x => criteria.ObjectIds.IsNullOrEmpty() || criteria.ObjectIds.Contains(x.Id))
             .OrderByDescending(x => x.CreationDate)
             .ToListAsync();
 
