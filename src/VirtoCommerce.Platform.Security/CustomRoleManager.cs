@@ -121,7 +121,9 @@ namespace VirtoCommerce.Platform.Security
             {
                 var sourcePermissionClaims = updateRole.Permissions.Select(x => x.ToClaim(_jsonOptions.SerializerSettings)).ToList();
                 var targetPermissionClaims = (await GetClaimsAsync(existRole)).Where(x => x.Type == PlatformConstants.Security.Claims.PermissionClaimType).ToList();
-                var comparer = AnonymousComparer.Create((Claim x) => x.Value);
+                // Ignoring case, as the database compares the claims: a permission sent in another case is no change. Compared
+                // with case, it was added and its stored claim removed, and the removal took both.
+                var comparer = AnonymousComparer.Create((Claim x) => x.Value, StringComparer.OrdinalIgnoreCase);
                 //Add
                 foreach (var sourceClaim in sourcePermissionClaims.Except(targetPermissionClaims, comparer))
                 {

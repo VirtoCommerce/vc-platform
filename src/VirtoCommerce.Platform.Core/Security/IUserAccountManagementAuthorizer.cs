@@ -12,9 +12,9 @@ public interface IUserAccountManagementAuthorizer
     /// <summary>
     /// Returns the reasons the principal may not manage the account of <paramref name="user"/>; an empty list when it may.
     /// An administrator account needs platform:security:update:administrator. Any other account needs, for each of its
-    /// <paramref name="roles"/>, a role of the principal whose platform:security:update:role allows that role for the
+    /// <paramref name="userRoles"/> (with their stored permissions), a role of the principal whose platform:security:update:role allows that role for the
     /// account type, and the user management permissions the role carries, at least as widely: the principal could have
     /// granted that access itself, so taking over the account gives it nothing new.
     /// </summary>
-    IList<string> GetDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IList<Role> roles);
+    IList<string> GetDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IList<Role> userRoles);
 }

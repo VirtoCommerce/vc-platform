@@ -14,16 +14,16 @@ public interface IUserSecurityChangeAuthorizer
     IList<string> GetDenialReasons(ClaimsPrincipal principal, UserSecurityChange change);
 
     /// <summary>
-    /// Returns the reasons the principal may not assign or remove <paramref name="role"/> (with its stored permissions)
+    /// Returns the reasons the principal may not assign or remove <paramref name="changedRole"/> (with its stored permissions)
     /// for a user whose account type is <paramref name="storedAccountType"/> and becomes <paramref name="newAccountType"/>;
     /// an empty list when it may.
     /// </summary>
-    IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role role, string storedAccountType, string newAccountType);
+    IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role changedRole, string storedAccountType, string newAccountType);
 
     /// <summary>
-    /// Returns the reasons the principal may not save <paramref name="role"/> with its permissions over
+    /// Returns the reasons the principal may not save <paramref name="newRole"/> with its permissions over
     /// <paramref name="storedRole"/> (null for a new role): the user management permissions it adds or removes must be
     /// the principal's own at least as widely; an empty list when it may.
     /// </summary>
-    IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role role);
+    IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role newRole);
 }

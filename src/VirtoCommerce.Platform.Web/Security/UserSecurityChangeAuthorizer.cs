@@ -136,10 +136,10 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
     /// for the stored account type and the new one, and the principal has the user management permissions of the role at
     /// least as widely. The scopes of different roles of the principal are not combined.
     /// </summary>
-    public virtual IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role role, string storedAccountType, string newAccountType)
+    public virtual IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role changedRole, string storedAccountType, string newAccountType)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        ArgumentNullException.ThrowIfNull(role);
+        ArgumentNullException.ThrowIfNull(changedRole);
 
         if (IsAdministrator(principal))
         {
@@ -157,16 +157,16 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         var accountTypeChanged = !storedAccountType.EqualsIgnoreCase(newAccountType);
         IList<string> accountTypes = accountTypeChanged ? [storedAccountType, newAccountType] : [storedAccountType];
 
-        if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, accountTypes)))
+        if (!updateRolePermissions.Any(x => AllowsRole(x, changedRole.Name, accountTypes)))
         {
             return [accountTypeChanged
-                ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user whose account type changes from {storedAccountType} to {newAccountType}: the permission must allow both account types."
-                : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user of account type {storedAccountType}."];
+                ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{changedRole.Name}' for a user whose account type changes from {storedAccountType} to {newAccountType}: the permission must allow both account types."
+                : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{changedRole.Name}' for a user of account type {storedAccountType}."];
         }
 
-        var permissionsNotHeld = GetPermissionsNotHeld(principal, role);
+        var permissionsNotHeld = GetPermissionsNotHeld(principal, changedRole);
         return permissionsNotHeld.Count > 0
-            ? [$"Assigning or removing the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
+            ? [$"Assigning or removing the role '{changedRole.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
             : [];
     }
 
@@ -174,10 +174,10 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
     /// The user management permissions a role gets or loses (a permission with other scopes counts as both) must be the
     /// principal's own at least as widely: otherwise a role editor could give a role, its own included, more than it has.
     /// </summary>
-    public virtual IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role role)
+    public virtual IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role newRole)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        ArgumentNullException.ThrowIfNull(role);
+        ArgumentNullException.ThrowIfNull(newRole);
 
         if (IsAdministrator(principal))
         {
@@ -185,15 +185,15 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         }
 
         var storedPermissions = (storedRole?.Permissions ?? []).Where(x => x != null).ToList();
-        var newPermissions = (role.Permissions ?? []).Where(x => x != null).ToList();
+        var newPermissions = (newRole.Permissions ?? []).Where(x => x != null).ToList();
 
         var changedPermissions = newPermissions.Where(x => !storedPermissions.Exists(stored => IsSamePermission(stored, x)))
             .Concat(storedPermissions.Where(x => !newPermissions.Exists(changed => IsSamePermission(changed, x))))
             .ToList();
 
-        var permissionsNotHeld = GetPermissionsNotHeld(principal, new Role { Name = role.Name, Permissions = changedPermissions });
+        var permissionsNotHeld = GetPermissionsNotHeld(principal, new Role { Name = newRole.Name, Permissions = changedPermissions });
         return permissionsNotHeld.Count > 0
-            ? [$"Adding or removing these permissions of the role '{role.Name}' requires them at least as widely: {string.Join(", ", permissionsNotHeld)}."]
+            ? [$"Adding or removing these permissions of the role '{newRole.Name}' requires them at least as widely: {string.Join(", ", permissionsNotHeld)}."]
             : [];
     }
 

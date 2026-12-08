@@ -16,7 +16,7 @@ namespace VirtoCommerce.Platform.Web.Security;
 public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jsonOptions)
     : UserSecurityAuthorizerBase(jsonOptions), IUserAccountManagementAuthorizer
 {
-    public virtual IList<string> GetDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IList<Role> roles)
+    public virtual IList<string> GetDenialReasons(ClaimsPrincipal principal, ApplicationUser user, IList<Role> userRoles)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(user);
@@ -31,8 +31,8 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
             return GetAdministratorAccountDenialReasons(principal);
         }
 
-        var userRoles = GetDistinctRoles(roles);
-        if (userRoles.Count == 0)
+        var distinctRoles = GetDistinctRoles(userRoles);
+        if (distinctRoles.Count == 0)
         {
             return [];
         }
@@ -45,7 +45,7 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
 
         var accountType = GetAccountType(user.UserType);
         var result = new List<string>();
-        foreach (var role in userRoles)
+        foreach (var role in distinctRoles)
         {
             if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, [accountType])))
             {

@@ -78,4 +78,60 @@ public class CustomRoleManagerTests
         permission.AssignedScopes.Should().Contain(x => x.Type == nameof(RoleScope) && x.Scope == "Operator");
         permission.AssignedScopes.Should().Contain(x => x.Type == nameof(AccountTypeScope) && x.Scope == "Customer");
     }
+
+    // QA: a permission sent back in another case was removed from the role: it was added, the stored claim was removed,
+    // and the database removed both because it compares claims ignoring case
+    [Fact]
+    public async Task UpdateAsync_PermissionNameInAnotherCase_IsNoChange()
+    {
+        // Arrange
+        var store = new Mock<IRoleStore<Role>>();
+        var claimStore = store.As<IRoleClaimStore<Role>>();
+        var stored = new Role { Id = "role-id", Name = "Support" };
+        var jsonSettings = new MvcNewtonsoftJsonOptions().SerializerSettings;
+        var storedPermission = new Permission
+        {
+            Name = PlatformConstants.Security.Permissions.SecurityUpdateRole,
+            AssignedScopes = [new RoleScope { Scope = "Operator", Label = "Operator" }],
+        };
+
+        store.Setup(x => x.UpdateAsync(It.IsAny<Role>(), It.IsAny<CancellationToken>())).ReturnsAsync(IdentityResult.Success);
+        store.Setup(x => x.FindByIdAsync("role-id", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        claimStore
+            .Setup(x => x.GetClaimsAsync(It.IsAny<Role>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([storedPermission.ToClaim(jsonSettings)]);
+
+        var roleManager = new CustomRoleManager(
+            Mock.Of<IPermissionsRegistrar>(),
+            Mock.Of<IPlatformMemoryCache>(),
+            store.Object,
+            [],
+            null,
+            new IdentityErrorDescriber(),
+            Mock.Of<ILogger<RoleManager<Role>>>(),
+            Mock.Of<IHttpContextAccessor>(),
+            Options.Create(new MvcNewtonsoftJsonOptions()));
+
+        var role = new Role
+        {
+            Id = "role-id",
+            Name = "Support",
+            Permissions =
+            [
+                new Permission
+                {
+                    Name = PlatformConstants.Security.Permissions.SecurityUpdateRole.ToUpperInvariant(),
+                    AssignedScopes = [new RoleScope { Scope = "Operator", Label = "Operator" }],
+                },
+            ],
+        };
+
+        // Act
+        var result = await roleManager.UpdateAsync(role);
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        claimStore.Verify(x => x.AddClaimAsync(It.IsAny<Role>(), It.IsAny<Claim>(), It.IsAny<CancellationToken>()), Times.Never());
+        claimStore.Verify(x => x.RemoveClaimAsync(It.IsAny<Role>(), It.IsAny<Claim>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
 }
