@@ -8,8 +8,7 @@ namespace VirtoCommerce.Platform.Core.Security;
 public class UserManagementOptions
 {
     /// <summary>
-    /// Whether the current user may manage the account (save, set its password, lock, delete). True for a new user and for
-    /// the own account.
+    /// Whether the current user may manage the account. True for a new user and for the own account.
     /// </summary>
     public bool CanManage { get; set; }
 
@@ -19,7 +18,8 @@ public class UserManagementOptions
     public IList<string> ManagementDenialReasons { get; set; } = [];
 
     /// <summary>
-    /// The names of the roles the current user may assign to the account or remove from it, for the requested account type.
+    /// The names of the roles the current user may assign to the account or remove from it, for the requested account type;
+    /// empty when the roles were not asked for.
     /// </summary>
     public IList<string> AssignableRoleNames { get; set; } = [];
 }

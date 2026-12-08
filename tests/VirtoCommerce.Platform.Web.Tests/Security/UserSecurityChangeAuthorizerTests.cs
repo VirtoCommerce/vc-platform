@@ -222,6 +222,74 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             CreateAuthorizer().GetDenialReasons(principal, NewUser("Customer")).Should().ContainSingle();
         }
 
+        // QA round 2, N-1: a role editor gave its own role update:administrator, then made itself an administrator
+        [Fact]
+        public void RolePermissionsChange_AddingAUserManagementPermissionTheEditorLacks_IsRefused()
+        {
+            var editor = Principal(Permissions.SecurityRolesUpdate);
+            var stored = Role("Role editor", Permission(Permissions.SecurityRolesUpdate));
+            var changed = Role("Role editor", Permission(Permissions.SecurityRolesUpdate), Permission(Permissions.SecurityUpdateAdministrator), Permission(Permissions.SecurityUpdate));
+
+            CreateAuthorizer().GetRolePermissionsChangeDenialReasons(editor, stored, changed)
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator).And.Contain(Permissions.SecurityUpdate);
+        }
+
+        [Fact]
+        public void RolePermissionsChange_OtherPermissionsAndOwnUserManagementPermissions_AreAllowed()
+        {
+            var editor = Principal(Permissions.SecurityRolesUpdate, Permissions.SecurityUpdate);
+            var stored = Role("Support", Permission("order:read"));
+            var changed = Role("Support", Permission("order:read"), Permission("order:update"), Permission(Permissions.SecurityUpdate));
+
+            CreateAuthorizer().GetRolePermissionsChangeDenialReasons(editor, stored, changed).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void RolePermissionsChange_RemovingOrRescopingAPermissionTheEditorLacks_IsRefused()
+        {
+            var editor = Principal(Permissions.SecurityRolesUpdate);
+            var stored = Role("Support", Permission(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator")));
+
+            var authorizer = CreateAuthorizer();
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, stored, Role("Support")).Should().ContainSingle();
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, stored, Role("Support", Permission(Permissions.SecurityUpdateRole)))
+                .Should().ContainSingle("widening the scope is a change too");
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, stored, Role("Support", Permission(Permissions.SecurityUpdateRole, (nameof(RoleScope), "operator"))))
+                .Should().BeEmpty("the same scope in another case is no change");
+        }
+
+        [Fact]
+        public void RolePermissionsChange_NewRole_ChecksAllItsUserManagementPermissions()
+        {
+            var editor = Principal(Permissions.SecurityRolesCreate, Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator")));
+            var authorizer = CreateAuthorizer();
+
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, null, Role("New", Permission(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator")))).Should().BeEmpty();
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, null, Role("New", Permission(Permissions.SecurityUpdateRole))).Should().ContainSingle();
+            authorizer.GetRolePermissionsChangeDenialReasons(Administrator(), null, Role("New", Permission(Permissions.SecurityUpdateAdministrator))).Should().BeEmpty();
+        }
+
+        // QA round 2, question: the account type Administrator is guarded like the administrator flag
+        [Theory]
+        [InlineData("Customer", "Administrator")]
+        [InlineData("Administrator", "Manager")]
+        public void AdministratorAccountType_GivingOrTaking_NeedsUpdateAdministrator(string stored, string requested)
+        {
+            var change = new UserSecurityChange { StoredAccountType = stored, NewAccountType = requested };
+            var authorizer = CreateAuthorizer();
+
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdateAccountType), change)
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdateAccountType, Permissions.SecurityUpdateAdministrator), change).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void AdministratorAccountType_NewUser_NeedsUpdateAdministrator()
+        {
+            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityCreate, Permissions.SecurityUpdateAccountType), NewUser("Administrator"))
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+        }
+
         [Fact]
         public void AccountTypeChange_WithoutPermission_IsRefused()
         {

@@ -504,9 +504,19 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Succeeded = false, Errors = [$"The role name '{role.Name}' is reserved."] });
             }
 
-            var roleExists = string.IsNullOrEmpty(role.Id)
-                ? await _roleManager.RoleExistsAsync(role.Name)
-                : await _roleManager.FindByIdAsync(role.Id) != null;
+            // The stored role with its permissions, for the permission check below; null for a new role
+            Role storedRole = null;
+            bool roleExists;
+            if (string.IsNullOrEmpty(role.Id))
+            {
+                roleExists = await _roleManager.RoleExistsAsync(role.Name);
+                storedRole = roleExists ? await _roleManager.FindByNameAsync(role.Name) : null;
+            }
+            else
+            {
+                storedRole = await _roleManager.FindByIdAsync(role.Id);
+                roleExists = storedRole != null;
+            }
 
             var requiredPermission = roleExists ? PlatformPermissions.SecurityRolesUpdate : PlatformPermissions.SecurityRolesCreate;
             if (!await HasPermissionAsync(requiredPermission))
@@ -514,6 +524,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbidden(roleExists
                     ? $"Changing a role requires the {PlatformPermissions.SecurityRolesUpdate} permission."
                     : $"Creating a role requires the {PlatformPermissions.SecurityRolesCreate} permission.");
+            }
+
+            var permissionDenials = _userSecurityChangeAuthorizer.GetRolePermissionsChangeDenialReasons(User, storedRole, role);
+            if (permissionDenials.Count > 0)
+            {
+                return Forbidden(permissionDenials);
             }
 
             var identityResult = roleExists
@@ -1512,11 +1528,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// from it, as the user's save checks them. Without <paramref name="userId"/>: a new user.
         /// </summary>
         /// <param name="userId">The user; none for a new user.</param>
-        /// <param name="accountType">The account type the user is given in the editor; none to keep the stored one.</param>
+        /// <param name="accountType">The account type the user is given in the editor; none to keep the stored one (the default
+        /// account type for a new user).</param>
+        /// <param name="includeRoles">False when only whether the account may be managed is needed, e.g. for a list.</param>
         [HttpGet]
         [Route("usermanagementoptions")]
         [Authorize(PlatformPermissions.SecurityQuery)]
-        public async Task<ActionResult<UserManagementOptions>> GetUserManagementOptions([FromQuery] string userId = null, [FromQuery] string accountType = null)
+        public async Task<ActionResult<UserManagementOptions>> GetUserManagementOptions([FromQuery] string userId = null, [FromQuery] string accountType = null, [FromQuery] bool includeRoles = true)
         {
             ApplicationUser user = null;
             if (!string.IsNullOrEmpty(userId))
@@ -1531,6 +1549,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var result = AbstractTypeFactory<UserManagementOptions>.TryCreateInstance();
             result.ManagementDenialReasons = await GetUserManagementDenialReasonsAsync(user);
             result.CanManage = result.ManagementDenialReasons.Count == 0;
+            if (!includeRoles)
+            {
+                return Ok(result);
+            }
+
+            if (user == null && string.IsNullOrEmpty(accountType))
+            {
+                // Create gives a user without an account type the default one
+                accountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            }
 
             var newAccountType = string.IsNullOrEmpty(accountType) ? user?.UserType : accountType;
             var storedAccountType = user == null ? newAccountType : user.UserType;

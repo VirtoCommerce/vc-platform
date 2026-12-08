@@ -16,7 +16,9 @@ namespace VirtoCommerce.Platform.Web.Security;
 /// <item>platform:security:update:role — roles of a user, limited by <see cref="RoleScope"/> and <see cref="AccountTypeScope"/>;
 /// a role that has user management permissions also needs them at least as widely;</item>
 /// <item>platform:security:update:accounttype — the account type of a user, and any account type of a new user;</item>
-/// <item>platform:security:update:administrator — the administrator flag and administrator accounts.</item>
+/// <item>platform:security:update:administrator — the administrator flag, administrator accounts and the account type
+/// Administrator;</item>
+/// <item>the user management permissions a role gets or loses need the same permissions at least as widely.</item>
 /// </list>
 /// Administrators are not checked.
 /// </summary>
@@ -47,6 +49,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         var storedAccountType = change.IsUserCreation ? newAccountType : GetAccountType(change.StoredAccountType);
 
         var result = GetAdministratorFlagDenialReasons(principal, change.NewIsAdministrator != storedIsAdministrator).ToList();
+        result.AddRange(GetAdministratorAccountTypeDenialReasons(principal, change.IsUserCreation ? null : storedAccountType, newAccountType));
         result.AddRange(change.IsUserCreation
             ? GetNewUserAccountTypeDenialReasons(principal, newAccountType, GetAccountType(change.DefaultAccountType))
             : GetAccountTypeDenialReasons(principal, !storedAccountType.EqualsIgnoreCase(newAccountType)));
@@ -60,6 +63,23 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         if (flagChanged && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
         {
             yield return $"Changing the administrator flag requires the {SecurityUpdateAdministrator} permission.";
+        }
+    }
+
+    /// <summary>
+    /// Giving or taking the account type Administrator needs platform:security:update:administrator, like the administrator
+    /// flag. <paramref name="storedAccountType"/> is null for a new user.
+    /// </summary>
+    protected virtual IEnumerable<string> GetAdministratorAccountTypeDenialReasons(ClaimsPrincipal principal, string storedAccountType, string newAccountType)
+    {
+        const string administrator = nameof(UserType.Administrator);
+        var changed = storedAccountType == null
+            ? newAccountType.EqualsIgnoreCase(administrator)
+            : !storedAccountType.EqualsIgnoreCase(newAccountType) && (storedAccountType.EqualsIgnoreCase(administrator) || newAccountType.EqualsIgnoreCase(administrator));
+
+        if (changed && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
+        {
+            yield return $"Giving or taking the account type {administrator} requires the {SecurityUpdateAdministrator} permission.";
         }
     }
 
@@ -148,5 +168,50 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
         return permissionsNotHeld.Count > 0
             ? [$"Assigning or removing the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
             : [];
+    }
+
+    /// <summary>
+    /// The user management permissions a role gets or loses (a permission with other scopes counts as both) must be the
+    /// principal's own at least as widely: otherwise a role editor could give a role, its own included, more than it has.
+    /// </summary>
+    public virtual IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role role)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(role);
+
+        if (IsAdministrator(principal))
+        {
+            return [];
+        }
+
+        var storedPermissions = (storedRole?.Permissions ?? []).Where(x => x != null).ToList();
+        var newPermissions = (role.Permissions ?? []).Where(x => x != null).ToList();
+
+        var changedPermissions = newPermissions.Where(x => !storedPermissions.Exists(stored => IsSamePermission(stored, x)))
+            .Concat(storedPermissions.Where(x => !newPermissions.Exists(changed => IsSamePermission(changed, x))))
+            .ToList();
+
+        var permissionsNotHeld = GetPermissionsNotHeld(principal, new Role { Name = role.Name, Permissions = changedPermissions });
+        return permissionsNotHeld.Count > 0
+            ? [$"Adding or removing these permissions of the role '{role.Name}' requires them at least as widely: {string.Join(", ", permissionsNotHeld)}."]
+            : [];
+    }
+
+    /// <summary>
+    /// The same permission name with the same scopes, in any order and case.
+    /// </summary>
+    protected virtual bool IsSamePermission(Permission permission, Permission other)
+    {
+        if (!permission.Name.EqualsIgnoreCase(other.Name))
+        {
+            return false;
+        }
+
+        static string Key(PermissionScope scope) => $"{scope.Type}|{scope.Scope}".ToLowerInvariant();
+
+        var scopes = (permission.AssignedScopes ?? []).Where(x => x != null).Select(Key).ToHashSet();
+        var otherScopes = (other.AssignedScopes ?? []).Where(x => x != null).Select(Key).ToHashSet();
+
+        return scopes.SetEquals(otherScopes);
     }
 }

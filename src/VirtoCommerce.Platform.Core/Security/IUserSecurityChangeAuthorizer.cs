@@ -19,4 +19,11 @@ public interface IUserSecurityChangeAuthorizer
     /// an empty list when it may.
     /// </summary>
     IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role role, string storedAccountType, string newAccountType);
+
+    /// <summary>
+    /// Returns the reasons the principal may not save <paramref name="role"/> with its permissions over
+    /// <paramref name="storedRole"/> (null for a new role): the user management permissions it adds or removes must be
+    /// the principal's own at least as widely; an empty list when it may.
+    /// </summary>
+    IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role role);
 }

@@ -2415,6 +2415,48 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
+        public async Task GetUserManagementOptions_WithoutRoles_OnlySaysWhetherTheAccountMayBeManaged()
+        {
+            var stored = SetupStoredUser("Customer", false, "Store admin");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery, ScopedRoleAssignment((nameof(RoleScope), "Operator")));
+
+            var result = await _controller.GetUserManagementOptions(stored.Id, includeRoles: false);
+
+            var options = (UserManagementOptions)((OkObjectResult)result.Result).Value;
+            options.CanManage.Should().BeFalse();
+            options.AssignableRoleNames.Should().BeEmpty();
+            _roleSearchServiceMock.Verify(x => x.SearchRolesAsync(It.IsAny<RoleSearchCriteria>()), Times.Never());
+        }
+
+        // QA round 2, N-1
+        [Fact]
+        public async Task UpdateRole_RoleEditorGivesItsRoleUpdateAdministrator_IsForbiddenAndNotSaved()
+        {
+            var stored = StoredRole("Role editor", PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+            _roleManagerMock.Setup(x => x.FindByIdAsync(stored.Id)).ReturnsAsync(stored);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+
+            var result = await _controller.UpdateRole(StoredRole("Role editor", PlatformConstants.Security.Permissions.SecurityRolesUpdate, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator));
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _roleManagerMock.Verify(x => x.UpdateAsync(It.IsAny<Role>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateRole_RoleEditorChangesOtherPermissions_IsSaved()
+        {
+            var stored = StoredRole("Order desk", "order:read");
+            _roleManagerMock.Setup(x => x.FindByIdAsync(stored.Id)).ReturnsAsync(stored);
+            _roleManagerMock.Setup(x => x.UpdateAsync(It.IsAny<Role>())).ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+
+            var result = await _controller.UpdateRole(StoredRole("Order desk", "order:read", "order:update"));
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _roleManagerMock.Verify(x => x.UpdateAsync(It.IsAny<Role>()), Times.Once());
+        }
+
+        [Fact]
         public async Task GetUserManagementOptions_UnknownUser_IsNotFound()
         {
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery);
