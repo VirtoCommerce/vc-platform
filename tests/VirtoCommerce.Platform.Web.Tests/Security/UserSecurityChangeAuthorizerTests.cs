@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.Security.Claims;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Web.Security;
 using Xunit;
@@ -288,6 +290,43 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         {
             CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityCreate, Permissions.SecurityUpdateAccountType), NewUser("Administrator"))
                 .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+        }
+
+        // Review: a principal limited by limited_permissions has only the listed permissions, as the platform's
+        // permission authorization handler grants them, whatever its roles give
+        [Fact]
+        public void LimitedPermissions_RolePermissionsOutsideTheList_DoNotCount()
+        {
+            var authorizer = CreateAuthorizer();
+            var change = RolesChange("Customer", Roles("Operator"));
+
+            authorizer.GetDenialReasons(LimitedPrincipal([Permissions.SecurityUpdate], Permissions.SecurityUpdate, Permissions.SecurityUpdateRole), change)
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
+            authorizer.GetDenialReasons(LimitedPrincipal([Permissions.SecurityUpdate, Permissions.SecurityUpdateRole], Permissions.SecurityUpdate, Permissions.SecurityUpdateRole), change)
+                .Should().BeEmpty();
+        }
+
+        [Fact]
+        public void LimitedPermissions_AnAdministratorIsLimitedToo()
+        {
+            var limitedAdministrator = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("role", PlatformConstants.Security.SystemRoles.Administrator),
+                new Claim(PlatformConstants.Security.Claims.LimitedPermissionsClaimType, Permissions.SecurityUpdate),
+            ], "test", "name", "role"));
+
+            CreateAuthorizer().GetDenialReasons(limitedAdministrator, new UserSecurityChange { StoredIsAdministrator = false, NewIsAdministrator = true })
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+        }
+
+        // Review: a stored role named like a system role gives its permissions to its holders, so it is checked like others
+        [Fact]
+        public void RolesChange_RoleNamedLikeASystemRole_IsCheckedLikeOthers()
+        {
+            var principal = Principal(Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Operator")));
+
+            CreateAuthorizer().GetDenialReasons(principal, RolesChange("Customer", Roles(PlatformConstants.Security.SystemRoles.Administrator)))
+                .Should().ContainSingle().Which.Should().Contain(PlatformConstants.Security.SystemRoles.Administrator);
         }
 
         [Fact]

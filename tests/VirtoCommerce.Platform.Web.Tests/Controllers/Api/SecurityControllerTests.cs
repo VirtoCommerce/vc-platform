@@ -2456,6 +2456,52 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _roleManagerMock.Verify(x => x.UpdateAsync(It.IsAny<Role>()), Times.Once());
         }
 
+        // Review: only the roles the scopes allow are loaded with their permissions
+        [Fact]
+        public async Task GetUserManagementOptions_LoadsOnlyTheRolesInScope()
+        {
+            SetupRoleSearch(StoredRole("Operator"), StoredRole("Store admin"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery, ScopedRoleAssignment((nameof(RoleScope), "Operator")));
+
+            var result = await _controller.GetUserManagementOptions(accountType: "Customer");
+
+            ((UserManagementOptions)((OkObjectResult)result.Result).Value).AssignableRoleNames.Should().Equal("Operator");
+            _roleManagerMock.Verify(x => x.FindByNameAsync("Store admin"), Times.Never());
+        }
+
+        // Review: a caller without role permissions learns nothing about which roles exist
+        [Theory]
+        [InlineData("existing-role-id")]
+        [InlineData(null)]
+        public async Task UpdateRole_WithoutRolePermissions_IsForbiddenBeforeTheRoleIsLookedUp(string roleId)
+        {
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            var result = await _controller.UpdateRole(new Role { Id = roleId, Name = "Any role" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityRolesCreate);
+            _roleManagerMock.Verify(x => x.FindByIdAsync(It.IsAny<string>()), Times.Never());
+            _roleManagerMock.Verify(x => x.RoleExistsAsync(It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task TerminateUserSession_AsksOnlyForThatSession()
+        {
+            var stored = SetupStoredUser("Customer", false);
+            UserSessionSearchCriteria criteria = null;
+            _userSessionsSearchServiceMock
+                .Setup(x => x.SearchAsync(It.IsAny<UserSessionSearchCriteria>(), It.IsAny<bool>()))
+                .Callback((UserSessionSearchCriteria c, bool _) => criteria = c)
+                .ReturnsAsync(new UserSessionSearchResult { Results = [new UserSession { Id = "session-1" }] });
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityRevokeToken);
+
+            var result = await _controller.TerminateUserSession(stored.Id, "session-1");
+
+            result.Should().BeOfType<NoContentResult>();
+            criteria.UserId.Should().Be(stored.Id);
+            criteria.ObjectIds.Should().Equal("session-1");
+        }
+
         [Fact]
         public async Task GetUserManagementOptions_UnknownUser_IsNotFound()
         {

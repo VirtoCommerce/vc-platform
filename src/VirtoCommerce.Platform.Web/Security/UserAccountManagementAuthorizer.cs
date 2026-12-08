@@ -31,7 +31,7 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
             return GetAdministratorAccountDenialReasons(principal);
         }
 
-        var userRoles = GetNonSystemRoles(roles);
+        var userRoles = GetDistinctRoles(roles);
         if (userRoles.Count == 0)
         {
             return [];

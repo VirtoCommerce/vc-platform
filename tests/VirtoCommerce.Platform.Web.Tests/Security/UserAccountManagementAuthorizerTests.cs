@@ -88,10 +88,26 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 .Should().BeEmpty();
         }
 
+        // Review: a stored role named like a system role does not give the system role, but it gives its permissions
         [Fact]
-        public void SystemRoleNames_AreNotChecked()
+        public void StoredRoleNamedLikeASystemRole_IsCheckedLikeOthers()
         {
-            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), Account("Customer"), Roles(PlatformConstants.Security.SystemRoles.Customer)).Should().BeEmpty();
+            var authorizer = CreateAuthorizer();
+            var namedLikeAdministrator = Role(PlatformConstants.Security.SystemRoles.Administrator, Permission(Permissions.SecurityUpdateAdministrator));
+
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdate), Account("Customer"), Roles(PlatformConstants.Security.SystemRoles.Customer))
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
+            authorizer.GetDenialReasons(Principal(Permissions.SecurityUpdateRole), Account("Customer"), [namedLikeAdministrator])
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
+        }
+
+        [Fact]
+        public void LimitedPermissions_AdministratorAccountNeedsUpdateAdministratorInTheList()
+        {
+            var admin = Account("Administrator", isAdministrator: true);
+
+            CreateAuthorizer().GetDenialReasons(LimitedPrincipal([Permissions.SecurityUpdate], Permissions.SecurityUpdate, Permissions.SecurityUpdateAdministrator), admin, [])
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator);
         }
 
         [Fact]

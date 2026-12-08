@@ -16,6 +16,16 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", "name", "role"));
         }
 
+        /// <summary>
+        /// A principal whose roles give these permission claims, limited by a limited_permissions claim to only some.
+        /// </summary>
+        public static ClaimsPrincipal LimitedPrincipal(string[] limitedTo, params string[] permissionClaims)
+        {
+            var claims = permissionClaims.Select(x => new Claim(PlatformConstants.Security.Claims.PermissionClaimType, x)).ToList();
+            claims.Add(new Claim(PlatformConstants.Security.Claims.LimitedPermissionsClaimType, string.Join(PlatformConstants.Security.Claims.PermissionClaimTypeDelimiter, limitedTo)));
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", "name", "role"));
+        }
+
         public static ClaimsPrincipal Administrator()
         {
             return new ClaimsPrincipal(new ClaimsIdentity(

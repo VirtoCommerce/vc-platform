@@ -60,7 +60,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
 
     protected virtual IEnumerable<string> GetAdministratorFlagDenialReasons(ClaimsPrincipal principal, bool flagChanged)
     {
-        if (flagChanged && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
+        if (flagChanged && !HasGlobalPermission(principal, SecurityUpdateAdministrator))
         {
             yield return $"Changing the administrator flag requires the {SecurityUpdateAdministrator} permission.";
         }
@@ -77,7 +77,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
             ? newAccountType.EqualsIgnoreCase(administrator)
             : !storedAccountType.EqualsIgnoreCase(newAccountType) && (storedAccountType.EqualsIgnoreCase(administrator) || newAccountType.EqualsIgnoreCase(administrator));
 
-        if (changed && !principal.HasGlobalPermission(SecurityUpdateAdministrator))
+        if (changed && !HasGlobalPermission(principal, SecurityUpdateAdministrator))
         {
             yield return $"Giving or taking the account type {administrator} requires the {SecurityUpdateAdministrator} permission.";
         }
@@ -85,7 +85,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
 
     protected virtual IEnumerable<string> GetAccountTypeDenialReasons(ClaimsPrincipal principal, bool accountTypeChanged)
     {
-        if (accountTypeChanged && !principal.HasGlobalPermission(SecurityUpdateAccountType))
+        if (accountTypeChanged && !HasGlobalPermission(principal, SecurityUpdateAccountType))
         {
             yield return $"Changing the account type requires the {SecurityUpdateAccountType} permission.";
         }
@@ -98,7 +98,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
     /// </summary>
     protected virtual IEnumerable<string> GetNewUserAccountTypeDenialReasons(ClaimsPrincipal principal, string accountType, string defaultAccountType)
     {
-        if (principal.HasGlobalPermission(SecurityUpdateAccountType))
+        if (HasGlobalPermission(principal, SecurityUpdateAccountType))
         {
             yield break;
         }
@@ -125,7 +125,7 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
 
     protected virtual IEnumerable<string> GetRoleChangeDenialReasons(ClaimsPrincipal principal, UserSecurityChange change, string storedAccountType, string newAccountType)
     {
-        return GetNonSystemRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []))
+        return GetDistinctRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []))
             .SelectMany(role => GetRoleDenialReasons(principal, role, storedAccountType, newAccountType))
             .Distinct()
             .ToList();

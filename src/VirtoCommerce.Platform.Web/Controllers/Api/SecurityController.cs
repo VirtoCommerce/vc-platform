@@ -167,7 +167,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             // The check above is about userId only: the session must also belong to that user
-            var sessions = await _userSessionsSearchService.SearchAsync(new UserSessionSearchCriteria { UserId = userId, Take = int.MaxValue });
+            var sessions = await _userSessionsSearchService.SearchAsync(new UserSessionSearchCriteria { UserId = userId, ObjectIds = [id], Take = 1 });
             if (sessions?.Results?.Any(x => x.Id == id) != true)
             {
                 return NotFound();
@@ -499,6 +499,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> UpdateRole([FromBody] Role role)
         {
+            // Before anything is looked up, so a caller without either permission cannot tell which roles exist
+            if (!await HasPermissionAsync(PlatformPermissions.SecurityRolesCreate) && !await HasPermissionAsync(PlatformPermissions.SecurityRolesUpdate))
+            {
+                return Forbidden($"Creating or changing a role requires the {PlatformPermissions.SecurityRolesCreate} or {PlatformPermissions.SecurityRolesUpdate} permission.");
+            }
+
             if (PlatformConstants.Security.SystemRoles.IsSystemRole(role.Name))
             {
                 return BadRequest(new SecurityResult { Succeeded = false, Errors = [$"The role name '{role.Name}' is reserved."] });
@@ -1562,8 +1568,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             var newAccountType = string.IsNullOrEmpty(accountType) ? user?.UserType : accountType;
             var storedAccountType = user == null ? newAccountType : user.UserType;
-            var roleNames = (await _roleSearchService.SearchRolesAsync(new RoleSearchCriteria { Take = int.MaxValue })).Results.Select(x => x.Name);
-            result.AssignableRoleNames = (await LoadRolesAsync(roleNames))
+            // Role search returns roles without their permissions: the scopes are checked on those first, and only the roles
+            // they allow are loaded with their permissions for the full check
+            var roleNamesInScope = (await _roleSearchService.SearchRolesAsync(new RoleSearchCriteria { Take = int.MaxValue })).Results
+                .Where(role => _userSecurityChangeAuthorizer.GetRoleDenialReasons(User, new Role { Name = role.Name, Permissions = [] }, storedAccountType, newAccountType).Count == 0)
+                .Select(x => x.Name);
+            result.AssignableRoleNames = (await LoadRolesAsync(roleNamesInScope))
                 .Where(role => _userSecurityChangeAuthorizer.GetRoleDenialReasons(User, role, storedAccountType, newAccountType).Count == 0)
                 .Select(x => x.Name)
                 .ToList();
