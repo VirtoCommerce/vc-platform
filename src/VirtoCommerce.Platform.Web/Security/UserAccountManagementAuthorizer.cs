@@ -5,7 +5,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Security;
-using static VirtoCommerce.Platform.Core.PlatformConstants.Security.Permissions;
 
 namespace VirtoCommerce.Platform.Web.Security;
 
@@ -31,35 +30,11 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
             return GetAdministratorAccountDenialReasons(principal);
         }
 
-        var distinctRoles = GetDistinctRoles(userRoles);
-        if (distinctRoles.Count == 0)
-        {
-            return [];
-        }
-
-        var updateRolePermissions = FindPermissions(principal, SecurityUpdateRole);
-        if (updateRolePermissions.Count == 0)
-        {
-            return [$"Managing a user who has roles requires the {SecurityUpdateRole} permission."];
-        }
-
-        var accountType = GetAccountType(user.UserType);
-        var result = new List<string>();
-        foreach (var role in distinctRoles)
-        {
-            if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, [accountType])))
-            {
-                result.Add($"The {SecurityUpdateRole} permission does not allow managing a user with the role '{role.Name}' and account type {accountType}.");
-                continue;
-            }
-
-            var permissionsNotHeld = GetPermissionsNotHeld(principal, role);
-            if (permissionsNotHeld.Count > 0)
-            {
-                result.Add($"Managing a user with the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}.");
-            }
-        }
-
-        return result;
+        // The principal must be able to grant every role of the account for its account type
+        IList<string> accountTypes = [GetAccountType(user.UserType)];
+        return GetDistinctRoles(userRoles)
+            .SelectMany(role => GetRoleGrantDenialReasons(principal, role, accountTypes))
+            .Distinct()
+            .ToList();
     }
 }

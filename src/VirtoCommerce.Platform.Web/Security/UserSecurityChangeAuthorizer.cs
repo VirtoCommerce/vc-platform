@@ -132,9 +132,8 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
     }
 
     /// <summary>
-    /// A role may be assigned or removed when one role of the principal that has platform:security:update:role allows it
-    /// for the stored account type and the new one, and the principal has the user management permissions of the role at
-    /// least as widely. The scopes of different roles of the principal are not combined.
+    /// A role may be assigned or removed when the principal could grant it for the stored account type and the new one:
+    /// see <see cref="UserSecurityAuthorizerBase.GetRoleGrantDenialReasons"/>.
     /// </summary>
     public virtual IList<string> GetRoleDenialReasons(ClaimsPrincipal principal, Role changedRole, string storedAccountType, string newAccountType)
     {
@@ -146,28 +145,11 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
             return [];
         }
 
-        var updateRolePermissions = FindPermissions(principal, SecurityUpdateRole);
-        if (updateRolePermissions.Count == 0)
-        {
-            return [$"Changing the roles of a user requires the {SecurityUpdateRole} permission."];
-        }
-
         storedAccountType = GetAccountType(storedAccountType);
         newAccountType = GetAccountType(newAccountType);
-        var accountTypeChanged = !storedAccountType.EqualsIgnoreCase(newAccountType);
-        IList<string> accountTypes = accountTypeChanged ? [storedAccountType, newAccountType] : [storedAccountType];
+        IList<string> accountTypes = storedAccountType.EqualsIgnoreCase(newAccountType) ? [storedAccountType] : [storedAccountType, newAccountType];
 
-        if (!updateRolePermissions.Any(x => AllowsRole(x, changedRole.Name, accountTypes)))
-        {
-            return [accountTypeChanged
-                ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{changedRole.Name}' for a user whose account type changes from {storedAccountType} to {newAccountType}: the permission must allow both account types."
-                : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{changedRole.Name}' for a user of account type {storedAccountType}."];
-        }
-
-        var permissionsNotHeld = GetPermissionsNotHeld(principal, changedRole);
-        return permissionsNotHeld.Count > 0
-            ? [$"Assigning or removing the role '{changedRole.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
-            : [];
+        return GetRoleGrantDenialReasons(principal, changedRole, accountTypes);
     }
 
     /// <summary>

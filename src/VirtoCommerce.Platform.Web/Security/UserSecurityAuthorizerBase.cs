@@ -113,6 +113,33 @@ public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptio
     }
 
     /// <summary>
+    /// Why the principal may not assign or remove the role for users of these account types (all of them, when the account
+    /// type changes): one role of the principal that has platform:security:update:role must allow it, and the principal
+    /// must have the user management permissions of the role at least as widely. The scopes of different roles of the
+    /// principal are not combined. The same check decides whether the principal may manage an account with this role.
+    /// </summary>
+    protected virtual IList<string> GetRoleGrantDenialReasons(ClaimsPrincipal principal, Role role, IList<string> accountTypes)
+    {
+        var updateRolePermissions = FindPermissions(principal, SecurityUpdateRole);
+        if (updateRolePermissions.Count == 0)
+        {
+            return [$"Assigning or removing roles requires the {SecurityUpdateRole} permission."];
+        }
+
+        if (!updateRolePermissions.Any(x => AllowsRole(x, role.Name, accountTypes)))
+        {
+            return [accountTypes.Count > 1
+                ? $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user whose account type changes from {accountTypes[0]} to {accountTypes[1]}: the permission must allow both account types."
+                : $"The {SecurityUpdateRole} permission does not allow assigning or removing the role '{role.Name}' for a user of account type {accountTypes[0]}."];
+        }
+
+        var permissionsNotHeld = GetPermissionsNotHeld(principal, role);
+        return permissionsNotHeld.Count > 0
+            ? [$"Assigning or removing the role '{role.Name}' requires its permissions at least as widely as the role has them: {string.Join(", ", permissionsNotHeld)}."]
+            : [];
+    }
+
+    /// <summary>
     /// The user management permissions the role has and the principal does not have at least as widely.
     /// </summary>
     protected virtual IList<string> GetPermissionsNotHeld(ClaimsPrincipal principal, Role role)
