@@ -189,6 +189,7 @@
       "400": "Ogiltig förfrågan",
       "401": "Ej behörig",
       "403": "Nekad åtkomst",
+      "403-no-permission": "Du har inte behörighet för den här åtgärden.",
       "404": "Hittades inte",
       "405": "Metod ej tillåten",
       "406": "Ej accepterbar",

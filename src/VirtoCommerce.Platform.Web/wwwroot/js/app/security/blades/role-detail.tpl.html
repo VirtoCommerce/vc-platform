@@ -7,13 +7,13 @@
                     <div class="form-group" ng-init="setForm(formScope)">
                         <label class="form-label">{{ 'platform.blades.role-detail.labels.name' | translate }}</label>
                         <div class="form-input">
-                            <input ng-model="blade.currentEntity.name" placeholder="{{ 'platform.blades.role-detail.placeholders.name' | translate }}" focus-on required>
+                            <input ng-model="blade.currentEntity.name" ng-disabled="!blade.hasUpdatePermission()" placeholder="{{ 'platform.blades.role-detail.placeholders.name' | translate }}" focus-on required>
                         </div>
                     </div>
                     <div class="form-group">
                         <label class="form-label">{{ 'platform.blades.role-detail.labels.description' | translate }}</label>
                         <div class="form-input">
-                            <textarea class="form-control" cols="30" rows="3" ng-model="blade.currentEntity.description" placeholder="{{ 'platform.blades.role-detail.placeholders.description' | translate }}"></textarea>
+                            <textarea class="form-control" cols="30" rows="3" ng-model="blade.currentEntity.description" ng-disabled="!blade.hasUpdatePermission()" placeholder="{{ 'platform.blades.role-detail.placeholders.description' | translate }}"></textarea>
                         </div>
                     </div>
                 </fieldset>

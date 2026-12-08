@@ -189,6 +189,7 @@
       "400": "Nieprawidłowe żądanie",
       "401": "Brak autoryzacji",
       "403": "Zabronione",
+      "403-no-permission": "Nie masz uprawnienia do tej czynności.",
       "404": "Nie znaleziono",
       "405": "Metoda niedozwolona",
       "406": "Nie do przyjęcia",

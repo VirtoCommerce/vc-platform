@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Nur diese Rollen",
+        "subtitle": "Rollen auswählen"
+      },
+      "account-type-scope": {
+        "title": "Nur für Benutzer dieser Kontotypen",
+        "subtitle": "Kontotypen auswählen"
+      }
+    },
     "dashboard": {
       "subtitle": "Ihr Shop auf einen Blick"
     },
@@ -400,6 +410,7 @@
         "labels": {
           "user-information": "Benutzerinformationen",
           "is-administrator": "Ist Administrator",
+          "not-manageable": "Sie können dieses Konto nicht ändern:",
           "account-type": "Kontotyp",
           "login": "Anmeldung",
           "account-state": "Kontostatus",
@@ -1124,10 +1135,16 @@
     "platform:dynamic_properties:update": "Dynamische Eigenschaften ändern",
     "platform:dynamic_properties:delete": "Dynamische Eigenschaften löschen",
     "platform:security:read": "Benutzer- und Rollendetails anzeigen",
-    "platform:security:create": "Neue Benutzer und Rollen erstellen",
+    "platform:security:create": "Neue Benutzer erstellen",
     "platform:security:access": "Sicherheit im Hauptmenü anzeigen",
-    "platform:security:update": "Benutzer und Rollen ändern",
-    "platform:security:delete": "Benutzer und Rollen löschen",
+    "platform:security:update": "Benutzer ändern (das Ändern der Rollen oder des Kontotyps eines Benutzers oder eines Administratorkontos erfordert eine separate Berechtigung)",
+    "platform:security:delete": "Benutzer löschen",
+    "platform:security:roles:create": "Rollen erstellen",
+    "platform:security:roles:update": "Rollen und ihre Berechtigungen ändern",
+    "platform:security:roles:delete": "Rollen löschen",
+    "platform:security:update:role": "Rollen von Benutzern zuweisen und entfernen (auf Rollen und Kontotypen beschränkbar)",
+    "platform:security:update:accounttype": "Kontotyp von Benutzern ändern",
+    "platform:security:update:administrator": "Administratorrechte erteilen oder entziehen und Administratorkonten ändern",
     "platform:security:verifyEmail": "Verifizierten Status ändern und Verifizierungs-E-Mail senden",
     "background_jobs:manage": "Zugriff auf die Hangfire-Konsole",
     "platform:security:loginOnBehalf": "Im Namen eines Kunden anmelden"

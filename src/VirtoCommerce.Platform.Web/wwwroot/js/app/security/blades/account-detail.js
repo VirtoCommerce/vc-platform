@@ -1,6 +1,6 @@
 angular.module('platformWebApp').controller('platformWebApp.accountDetailController', [
-    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService', 'platformWebApp.login',
-    function ($scope, bladeNavigationService, metaFormsService, accounts, authService, loginResources) {
+    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService', 'platformWebApp.login', 'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
+    function ($scope, bladeNavigationService, metaFormsService, accounts, authService, loginResources, userManagementOptions, accountOptions) {
         var blade = $scope.blade;
         blade.updatePermission = 'platform:security:update';
         blade.isLinkSent = false;
@@ -20,6 +20,13 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
         };
 
         function setToolbarCommands() {
+
+            // an account the signed-in user may not manage (an administrator, or roles it could not assign) gets no commands:
+            // the platform refuses them anyway
+            if (blade.canManage === false) {
+                blade.toolbarCommands = [];
+                return;
+            }
 
             let filteredCommands = commands.filter((item) => item.meta !== blade.accountLockedState);
 
@@ -46,6 +53,23 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
 
             blade.currentEntity = angular.copy(data);
             blade.origEntity = data;
+            // changing the account type of an existing user needs its own permission; the account type Administrator is
+            // given or taken only with platform:security:update:administrator
+            var canManageAdministrators = authService.checkPermission('platform:security:update:administrator');
+            blade.accountTypeReadOnly = !authService.checkPermission('platform:security:update:accounttype') ||
+                (!canManageAdministrators && (blade.currentEntity.userType || '').toLowerCase() === 'administrator');
+            accountOptions.load().then(function (options) {
+                blade.accountTypeItems = _.filter(options ? options.accountTypes : [], function (x) {
+                    return canManageAdministrators || x.key !== 'Administrator' || x.key === blade.currentEntity.userType;
+                });
+                blade.accountStatusItems = options ? options.accountStatuses : [];
+            });
+            userManagementOptions.load(blade.currentEntity.id, null, false).then(function (options) {
+                blade.canManage = options.canManage;
+                blade.managementDenialReasons = options.managementDenialReasons || [];
+                blade.accountTypeReadOnly = blade.accountTypeReadOnly || !blade.canManage;
+                setToolbarCommands();
+            });
             isAccountlocked(blade.currentEntity.id)
                 .then(function (isAccountlockedResult) {
                     blade.accountIsLocked = isAccountlockedResult.locked;
@@ -98,7 +122,17 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
                     blade.refresh(true);
                 }
                 else {
-                    bladeNavigationService.setError(result.errors.join(), blade);
+                    bladeNavigationService.setError(result.errors.join(' '), blade);
+                }
+            }, function (error) {
+                bladeNavigationService.setError(error, blade);
+                // a refusal: show what is stored, the reason stays above the form
+                if (error.status === 403) {
+                    blade.refresh(false);
+                    // the list next to it shows the account as it was read before
+                    if (blade.parentBlade && angular.isFunction(blade.parentBlade.refresh)) {
+                        blade.parentBlade.refresh();
+                    }
                 }
             });
         };

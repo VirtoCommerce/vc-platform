@@ -297,7 +297,11 @@ angular.module('platformWebApp')
                         name: "isAdministrator",
                         title: "platform.blades.account-detail.labels.is-administrator",
                         valueType: "Boolean",
-                        priority: 0
+                        priority: 0,
+                        // only administrators and users with platform:security:update:administrator may grant or revoke it
+                        isVisibleFn: function () {
+                            return authService.checkPermission('platform:security:update:administrator');
+                        }
                     },
                     {
                         name: "userName",

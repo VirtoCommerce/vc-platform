@@ -1,10 +1,21 @@
 angular.module('platformWebApp')
 .controller('platformWebApp.accountListController', ['$scope', 'platformWebApp.accounts', 'platformWebApp.dialogService', 'platformWebApp.uiGridHelper',
                                                      'platformWebApp.bladeNavigationService', 'platformWebApp.bladeUtils', 'platformWebApp.settings',
-                                                     'platformWebApp.roles', 'platformWebApp.clipboardService',
-function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService, bladeUtils, settings, roles, clipboardService) {
+                                                     'platformWebApp.roles', 'platformWebApp.clipboardService', 'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
+function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService, bladeUtils, settings, roles, clipboardService, userManagementOptions, accountOptions) {
     $scope.uiGridConstants = uiGridHelper.uiGridConstants;
     var blade = $scope.blade;
+    // whether the signed-in user may manage an account, by account id, read when the account is selected
+    var canManage = {};
+    function canManageAll(rows) {
+        return _.all(rows, function (row) {
+            if (!_.has(canManage, row.id)) {
+                canManage[row.id] = undefined;
+                userManagementOptions.load(row.id, null, false).then(function (options) { canManage[row.id] = options.canManage; });
+            }
+            return canManage[row.id] === true;
+        });
+    }
 
     // --- Filter state (must be initialized before blade.refresh) ---
 
@@ -90,6 +101,8 @@ function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService,
 
     blade.refresh = function () {
         blade.isLoading = true;
+        // roles of the accounts may have changed
+        canManage = {};
 
         var searchCriteria = {
             keyword: filter.keyword,
@@ -126,7 +139,7 @@ function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService,
             $scope.pageSettings.totalItems = data.totalCount;
             blade.currentEntities = data.results;
         }, function (error) {
-            bladeNavigationService.setError('Error ' + error.status, blade);
+            bladeNavigationService.setError(error, blade);
         });
     };
 
@@ -156,7 +169,9 @@ function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService,
                 if (remove) {
                     bladeNavigationService.closeChildrenBlades(blade, function () {
                         var itemIds = _.pluck(selection, 'userName');
-                        accounts.remove({ names: itemIds }, blade.refresh);
+                        accounts.remove({ names: itemIds }, blade.refresh, function (error) {
+                            bladeNavigationService.setError(error, blade);
+                        });
                     });
                 }
             }
@@ -198,7 +213,9 @@ function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService,
             name: "platform.commands.delete", icon: 'fas fa-trash-alt',
             executeMethod: function () { $scope.deleteList($scope.gridApi.selection.getSelectedRows()); },
             canExecuteMethod: function () {
-                return $scope.gridApi && _.any($scope.gridApi.selection.getSelectedRows());
+                var rows = $scope.gridApi ? $scope.gridApi.selection.getSelectedRows() : [];
+                // only accounts the signed-in user may manage: the platform refuses the others
+                return _.any(rows) && canManageAll(rows);
             },
             permission: 'platform:security:delete'
         }
@@ -210,11 +227,9 @@ function ($scope, accounts, dialogService, uiGridHelper, bladeNavigationService,
     blade.accountStatuses = [];
     blade.roles = [];
 
-    settings.get({ id: 'VirtoCommerce.Platform.Security.AccountTypes' }, function (setting) {
-        blade.accountTypes = setting.allowedValues || [];
-    });
-    settings.get({ id: 'VirtoCommerce.Other.AccountStatuses' }, function (setting) {
-        blade.accountStatuses = setting.allowedValues || [];
+    accountOptions.load().then(function (options) {
+        blade.accountTypes = options ? _.pluck(options.accountTypes, 'key') : [];
+        blade.accountStatuses = options ? _.pluck(options.accountStatuses, 'key') : [];
     });
     roles.search({ take: 1000 }, function (data) {
         blade.roles = data.results || [];

@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "これらのロールのみ",
+        "subtitle": "ロールを選択"
+      },
+      "account-type-scope": {
+        "title": "これらのアカウントの種類のユーザーのみ",
+        "subtitle": "アカウントの種類を選択"
+      }
+    },
     "dashboard": {
       "subtitle": "ストアの概要"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "ユーザー情報",
           "is-administrator": "管理者権限",
+          "not-manageable": "このアカウントは変更できません:",
           "account-type": "アカウントタイプ",
           "login": "ログイン",
           "account-state": "アカウント状態",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "動的プロパティの変更",
     "platform:dynamic_properties:delete": "動的プロパティの削除",
     "platform:security:read": "ユーザーとロールの詳細を表示",
-    "platform:security:create": "新しいユーザーとロールの作成",
+    "platform:security:create": "新しいユーザーを作成",
     "platform:security:access": "メインメニューでセキュリティを表示",
-    "platform:security:update": "ユーザーとロールの変更",
-    "platform:security:delete": "ユーザーとロールの削除",
+    "platform:security:update": "ユーザーの変更（ユーザーのロールやアカウント種別、または管理者アカウントの変更には別の権限が必要です）",
+    "platform:security:delete": "ユーザーを削除",
+    "platform:security:roles:create": "ロールを作成",
+    "platform:security:roles:update": "ロールとその権限を変更",
+    "platform:security:roles:delete": "ロールを削除",
+    "platform:security:update:role": "ユーザーのロールを割り当て・解除（ロールとアカウントの種類で制限可能）",
+    "platform:security:update:accounttype": "ユーザーのアカウントの種類を変更",
+    "platform:security:update:administrator": "管理者権限の付与・取り消しと管理者アカウントの変更",
     "platform:security:verifyEmail": "確認済み状態の変更と確認メールの送信",
     "background_jobs:manage": "Hangfireコンソールへのアクセス",
     "platform:security:loginOnBehalf": "顧客の代理としてログイン"

@@ -189,6 +189,7 @@
       "400": "Ugyldig forespørsel",
       "401": "Ikke autorisert",
       "403": "Forbudt",
+      "403-no-permission": "Du har ikke tillatelse til denne handlingen.",
       "404": "Ikke funnet",
       "405": "Metode ikke tillatt",
       "406": "Ikke akseptabel",

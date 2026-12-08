@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Uniquement ces rôles",
+        "subtitle": "Sélectionner des rôles"
+      },
+      "account-type-scope": {
+        "title": "Uniquement pour les utilisateurs de ces types de compte",
+        "subtitle": "Sélectionner des types de compte"
+      }
+    },
     "dashboard": {
       "subtitle": "Votre boutique en un coup d'œil"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "Informations utilisateur",
           "is-administrator": "Est administrateur",
+          "not-manageable": "Vous ne pouvez pas modifier ce compte :",
           "account-type": "Type de compte",
           "login": "Identifiant",
           "account-state": "Statut du compte",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "Modifier les propriétés dynamiques",
     "platform:dynamic_properties:delete": "Supprimer les propriétés dynamiques",
     "platform:security:read": "Voir les détails des utilisateurs et des rôles",
-    "platform:security:create": "Créer de nouveaux utilisateurs et rôles",
+    "platform:security:create": "Créer de nouveaux utilisateurs",
     "platform:security:access": "Voir la sécurité dans le menu principal",
-    "platform:security:update": "Modifier les utilisateurs et les rôles",
-    "platform:security:delete": "Supprimer les utilisateurs et les rôles",
+    "platform:security:update": "Modifier les utilisateurs (modifier les rôles ou le type de compte d'un utilisateur, ou un compte administrateur, nécessite une autorisation distincte)",
+    "platform:security:delete": "Supprimer les utilisateurs",
+    "platform:security:roles:create": "Créer des rôles",
+    "platform:security:roles:update": "Modifier les rôles et leurs autorisations",
+    "platform:security:roles:delete": "Supprimer des rôles",
+    "platform:security:update:role": "Attribuer et retirer les rôles des utilisateurs (peut être limité à des rôles et à des types de compte)",
+    "platform:security:update:accounttype": "Modifier le type de compte des utilisateurs",
+    "platform:security:update:administrator": "Accorder ou retirer les droits d’administrateur et modifier les comptes administrateurs",
     "platform:security:verifyEmail": "Modifier l'état vérifié et envoyer un email de vérification",
     "background_jobs:manage": "Accès à la console Hangfire",
     "platform:security:loginOnBehalf": "Se connecter au nom d'un client"

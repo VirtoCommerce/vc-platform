@@ -54,7 +54,7 @@ function ($scope, roles, bladeUtils, bladeNavigationService, dialogService, uiGr
                     roles.remove({ ids: itemIds }, function () {
                         blade.refresh();
                     }, function (error) {
-                        bladeNavigationService.setError('Error ' + error.status, blade);
+                        bladeNavigationService.setError(error, blade);
                     });
                 }
             }
@@ -96,7 +96,7 @@ function ($scope, roles, bladeUtils, bladeNavigationService, dialogService, uiGr
             canExecuteMethod: function () {
                 return true;
             },
-            permission: 'platform:security:create'
+            permission: 'platform:security:roles:create'
         },
         {
             name: "platform.commands.delete", icon: 'fas fa-trash-alt',
@@ -104,7 +104,7 @@ function ($scope, roles, bladeUtils, bladeNavigationService, dialogService, uiGr
             canExecuteMethod: function () {
                 return $scope.gridApi && _.any($scope.gridApi.selection.getSelectedRows());
             },
-            permission: 'platform:security:delete'
+            permission: 'platform:security:roles:delete'
         }
     ];
 

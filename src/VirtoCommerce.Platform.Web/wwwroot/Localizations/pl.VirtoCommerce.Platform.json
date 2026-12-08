@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Tylko te role",
+        "subtitle": "Wybierz role"
+      },
+      "account-type-scope": {
+        "title": "Tylko dla użytkowników tych typów kont",
+        "subtitle": "Wybierz typy kont"
+      }
+    },
     "dashboard": {
       "subtitle": "Twój sklep w skrócie"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "Informacje o użytkowniku",
           "is-administrator": "Jest administratorem",
+          "not-manageable": "Nie możesz zmienić tego konta:",
           "account-type": "Typ konta",
           "login": "Login",
           "account-state": "Stan konta",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "Zmień właściwości dynamiczne",
     "platform:dynamic_properties:delete": "Usuń właściwości dynamiczne",
     "platform:security:read": "Wyświetl szczegóły użytkowników i ról",
-    "platform:security:create": "Utwórz nowych użytkowników i role",
+    "platform:security:create": "Tworzenie nowych użytkowników",
     "platform:security:access": "Wyświetl bezpieczeństwo w menu głównym",
-    "platform:security:update": "Zmień użytkowników i role",
-    "platform:security:delete": "Usuń użytkowników i role",
+    "platform:security:update": "Zmiana użytkowników (zmiana ról lub typu konta użytkownika albo konta administratora wymaga osobnego uprawnienia)",
+    "platform:security:delete": "Usuwanie użytkowników",
+    "platform:security:roles:create": "Tworzenie ról",
+    "platform:security:roles:update": "Zmiana ról i ich uprawnień",
+    "platform:security:roles:delete": "Usuwanie ról",
+    "platform:security:update:role": "Przypisywanie i usuwanie ról użytkowników (można ograniczyć do ról i typów kont)",
+    "platform:security:update:accounttype": "Zmiana typu konta użytkowników",
+    "platform:security:update:administrator": "Nadawanie i odbieranie uprawnień administratora oraz zmiana kont administratorów",
     "platform:security:verifyEmail": "Zmień stan weryfikacji i wyślij email weryfikacyjny",
     "background_jobs:manage": "Dostęp do konsoli Hangfire",
     "platform:security:loginOnBehalf": "Zaloguj się w imieniu klienta"

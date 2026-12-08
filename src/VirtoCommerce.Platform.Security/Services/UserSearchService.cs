@@ -68,7 +68,8 @@ namespace VirtoCommerce.Platform.Security.Services
                 {
                     throw new NotSupportedException();
                 }
-                var rolesIds = await roleManager.Roles.Where(x => criteria.Roles.Contains(x.Name)).Select(x => x.Id).Distinct().ToArrayAsync();
+                var normalizedRoleNames = criteria.Roles.Select(roleManager.NormalizeKey).ToArray();
+                var rolesIds = await roleManager.Roles.Where(x => normalizedRoleNames.Contains(x.NormalizedName)).Select(x => x.Id).Distinct().ToArrayAsync();
 
                 query = query.Where(x => x.UserRoles.Any(r => rolesIds.Contains(r.RoleId)));
             }

@@ -189,6 +189,7 @@
       "400": "Bad request",
       "401": "Unauthorized",
       "403": "Forbidden",
+      "403-no-permission": "You do not have the permission for this action.",
       "404": "Not found",
       "405": "Method not allowed",
       "406": "Not acceptable",

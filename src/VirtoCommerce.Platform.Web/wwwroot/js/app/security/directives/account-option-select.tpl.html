@@ -1,0 +1,15 @@
+<div>
+  <label class="form-label" ng-if="label">{{ label | translate }}</label>
+  <div class="form-input">
+    <ui-select ng-model="context.value"
+               ng-disabled="disabled || !items.length"
+               ng-class="{ disabled: disabled || !items.length }">
+      <ui-select-match allow-clear="{{ allowClear === 'true' }}" placeholder="{{ placeholder || 'platform.placeholders.select-value' | translate }}">
+        {{ $select.selected.value || context.value }}
+      </ui-select-match>
+      <ui-select-choices repeat="item.key as item in items | filter: { value: $select.search }">
+        <span ng-bind-html="item.value | highlight: $select.search"></span>
+      </ui-select-choices>
+    </ui-select>
+  </div>
+</div>

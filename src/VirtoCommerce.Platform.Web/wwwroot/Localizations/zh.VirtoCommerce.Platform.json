@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "仅限这些角色",
+        "subtitle": "选择角色"
+      },
+      "account-type-scope": {
+        "title": "仅限这些账户类型的用户",
+        "subtitle": "选择账户类型"
+      }
+    },
     "dashboard": {
       "subtitle": "您的商店概览"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "用户信息",
           "is-administrator": "是管理员",
+          "not-manageable": "您无法修改此账户：",
           "account-type": "账户类型",
           "login": "登录名",
           "account-state": "账户状态",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "更改动态属性",
     "platform:dynamic_properties:delete": "删除动态属性",
     "platform:security:read": "查看用户和角色详情",
-    "platform:security:create": "创建新用户和角色",
+    "platform:security:create": "创建新用户",
     "platform:security:access": "在主菜单中查看安全设置",
-    "platform:security:update": "更改用户和角色",
-    "platform:security:delete": "删除用户和角色",
+    "platform:security:update": "修改用户（修改用户的角色或账户类型，或修改管理员账户，需要单独的权限）",
+    "platform:security:delete": "删除用户",
+    "platform:security:roles:create": "创建角色",
+    "platform:security:roles:update": "更改角色及其权限",
+    "platform:security:roles:delete": "删除角色",
+    "platform:security:update:role": "分配和移除用户的角色（可限定角色和账户类型）",
+    "platform:security:update:accounttype": "更改用户的账户类型",
+    "platform:security:update:administrator": "授予或撤销管理员权限并更改管理员账户",
     "platform:security:verifyEmail": "更改验证状态并发送验证邮件",
     "background_jobs:manage": "访问 Hangfire 控制台",
     "platform:security:loginOnBehalf": "代表客户登录"

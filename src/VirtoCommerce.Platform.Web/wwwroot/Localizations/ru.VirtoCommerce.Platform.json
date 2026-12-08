@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Только эти роли",
+        "subtitle": "Выберите роли"
+      },
+      "account-type-scope": {
+        "title": "Только для пользователей этих типов аккаунта",
+        "subtitle": "Выберите типы аккаунта"
+      }
+    },
     "dashboard": {
       "subtitle": "Ваш магазин с первого взгляда"
     },
@@ -400,6 +410,7 @@
         "labels": {
           "user-information": "Информация о пользователе",
           "is-administrator": "Администратор",
+          "not-manageable": "Этот аккаунт изменить нельзя:",
           "account-type": "Тип учетной записи",
           "login": "Логин",
           "account-state": "Состояние учетной записи",
@@ -1124,10 +1135,16 @@
     "platform:dynamic_properties:update": "Изменение динамических свойств",
     "platform:dynamic_properties:delete": "Удаление динамических свойств",
     "platform:security:read": "Просмотр деталей пользователей и ролей",
-    "platform:security:create": "Создание новых пользователей и ролей",
+    "platform:security:create": "Создание пользователей",
     "platform:security:access": "Просмотр безопасности в главном меню",
-    "platform:security:update": "Изменение пользователей и ролей",
-    "platform:security:delete": "Удаление пользователей и ролей",
+    "platform:security:update": "Изменение пользователей (для изменения ролей или типа аккаунта пользователя, а также аккаунта администратора нужны отдельные права)",
+    "platform:security:delete": "Удаление пользователей",
+    "platform:security:roles:create": "Создание ролей",
+    "platform:security:roles:update": "Изменение ролей и их прав",
+    "platform:security:roles:delete": "Удаление ролей",
+    "platform:security:update:role": "Назначение и снятие ролей пользователей (можно ограничить ролями и типами аккаунтов)",
+    "platform:security:update:accounttype": "Изменение типа аккаунта пользователей",
+    "platform:security:update:administrator": "Выдача и снятие прав администратора, изменение аккаунтов администраторов",
     "platform:security:verifyEmail": "Изменение состояния подтверждения и отправка письма для подтверждения",
     "background_jobs:manage": "Доступ к консоли Hangfire",
     "platform:security:loginOnBehalf": "Вход от имени клиента"

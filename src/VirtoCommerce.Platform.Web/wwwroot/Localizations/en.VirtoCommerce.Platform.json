@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Only these roles",
+        "subtitle": "Select roles"
+      },
+      "account-type-scope": {
+        "title": "Only for users of these account types",
+        "subtitle": "Select account types"
+      }
+    },
     "menu": {
       "home": "Home",
       "browse": "Browse",
@@ -400,6 +410,7 @@
         "labels": {
           "user-information": "User information",
           "is-administrator": "Is administrator",
+          "not-manageable": "You cannot change this account:",
           "account-type": "Account type",
           "login": "Login",
           "account-state": "Account state",
@@ -1124,10 +1135,16 @@
     "platform:dynamic_properties:update": "Change dynamic properties",
     "platform:dynamic_properties:delete": "Delete dynamic properties",
     "platform:security:read": "View user and roles details",
-    "platform:security:create": "Create new users and roles",
+    "platform:security:create": "Create new users",
     "platform:security:access": "View security in the main menu",
-    "platform:security:update": "Change users and roles",
-    "platform:security:delete": "Delete users and roles",
+    "platform:security:update": "Change users (changing a user's roles or account type, or an administrator account, requires a separate permission)",
+    "platform:security:delete": "Delete users",
+    "platform:security:roles:create": "Create roles",
+    "platform:security:roles:update": "Change roles and their permissions",
+    "platform:security:roles:delete": "Delete roles",
+    "platform:security:update:role": "Assign and remove roles of users (can be limited to roles and account types)",
+    "platform:security:update:accounttype": "Change the account type of users",
+    "platform:security:update:administrator": "Grant or revoke administrator rights and change administrator accounts",
     "platform:security:verifyEmail": "Change verified state and send verification email",
     "background_jobs:manage": "Access to the Hangfire console",
     "platform:security:loginOnBehalf": "Login on behalf of a customer"

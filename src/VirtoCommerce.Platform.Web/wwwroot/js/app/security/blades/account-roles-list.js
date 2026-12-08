@@ -1,7 +1,33 @@
 angular.module('platformWebApp')
-    .controller('platformWebApp.accountRolesListController', ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.dialogService', function ($scope, bladeNavigationService, dialogService) {
+    .controller('platformWebApp.accountRolesListController', ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.dialogService', 'platformWebApp.userManagementOptions', function ($scope, bladeNavigationService, dialogService, userManagementOptions) {
         var blade = $scope.blade;
-        blade.updatePermission = 'platform:security:update';
+        blade.updatePermission = 'platform:security:update:role';
+
+        // A role may be removed only when the signed-in user may assign it
+        // (only the answer to the latest request counts) and the account may be managed
+        var options = null;
+        var request = 0;
+        $scope.$watchGroup(['blade.currentEntity.id', 'blade.currentEntity.userType'], function () {
+            options = null;
+            if (blade.currentEntity) {
+                var current = ++request;
+                userManagementOptions.load(blade.currentEntity.id, blade.currentEntity.userType).then(function (result) {
+                    if (current === request) {
+                        options = result;
+                    }
+                });
+            }
+        });
+
+        function canManageAccount() {
+            return !blade.parentBlade || blade.parentBlade.canManage !== false;
+        }
+
+        function isRemovable(role) {
+            return canManageAccount() && (!options || userManagementOptions.isAssignable(options, role.name));
+        }
+
+        $scope.isRemovable = isRemovable;
 
         function initializeBlade(data) {
             blade.currentEntity = data;
@@ -25,7 +51,8 @@ angular.module('platformWebApp')
         };
 
         function isItemsChecked() {
-            return _.any(blade.currentEntities, function (x) { return x.$selected; });
+            var selected = _.filter(blade.currentEntities, function (x) { return x.$selected; });
+            return selected.length > 0 && _.all(selected, isRemovable);
         }
 
         function deleteChecked() {
@@ -37,7 +64,9 @@ angular.module('platformWebApp')
         }
 
         $scope.delete = function (index) {
-            blade.currentEntities.splice(index, 1);
+            if (isRemovable(blade.currentEntities[index])) {
+                blade.currentEntities.splice(index, 1);
+            }
         };
 
         blade.headIcon = 'fas fa-key';
@@ -56,9 +85,7 @@ angular.module('platformWebApp')
 
                     bladeNavigationService.showBlade(newBlade, $scope.blade);
                 },
-                canExecuteMethod: function () {
-                    return true;
-                },
+                canExecuteMethod: canManageAccount,
                 permission: blade.updatePermission
             },
             {

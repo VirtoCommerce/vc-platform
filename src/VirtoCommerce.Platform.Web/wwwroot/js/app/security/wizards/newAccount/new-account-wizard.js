@@ -1,6 +1,6 @@
 angular.module('platformWebApp').controller('platformWebApp.newAccountWizardController',
-    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles', 'platformWebApp.passwordValidationService', 'platformWebApp.settings',
-        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, settings) {
+    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles', 'platformWebApp.passwordValidationService', 'platformWebApp.accountOptions', 'platformWebApp.userManagementOptions',
+        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, accountOptions, userManagementOptions) {
             var blade = $scope.blade;
             blade.headIcon = 'fas fa-key';
 
@@ -9,19 +9,40 @@ angular.module('platformWebApp').controller('platformWebApp.newAccountWizardCont
             function initializeBlade(data) {
                 promise.then(function (promiseData) {
                     blade.isLoading = false;
-                    blade.currentEntities = promiseData.results;
+                    blade.allRoles = promiseData.results;
                 });
 
-                // Load default account status
-                settings.get({ id: 'VirtoCommerce.Platform.Security.DefaultAccountStatus' }, function (setting) {
-                    blade.currentEntity.status = setting.defaultValue;
-                });
+                // Only the account types the signed-in user may create users of; the default one first
+                accountOptions.load().then(function (options) {
+                    if (!options) {
+                        return;
+                    }
 
-                // Load default account type
-                settings.get({ id: 'VirtoCommerce.Platform.Security.AccountTypes' }, function (setting) {
-                    blade.currentEntity.userType = setting.defaultValue;
+                    blade.accountTypeItems = _.filter(options.accountTypes, function (x) { return _.contains(options.creatableAccountTypes, x.key); });
+                    blade.accountStatusItems = options.accountStatuses;
+                    blade.currentEntity.status = options.defaultAccountStatus;
+                    blade.currentEntity.userType = _.contains(options.creatableAccountTypes, options.defaultAccountType)
+                        ? options.defaultAccountType
+                        : _.first(options.creatableAccountTypes);
                 });
             }
+
+            // The roles the signed-in user may assign to a user of the selected account type; only the answer to the latest
+            // request counts, so a quick change of the type does not show the roles of the previous one
+            var rolesRequest = 0;
+            $scope.$watchGroup(['blade.allRoles', 'blade.currentEntity.userType'], function () {
+                if (!blade.allRoles) {
+                    return;
+                }
+
+                var allRoles = blade.allRoles;
+                var request = ++rolesRequest;
+                userManagementOptions.load(null, blade.currentEntity.userType).then(function (options) {
+                    if (request === rolesRequest && allRoles === blade.allRoles) {
+                        blade.currentEntities = _.filter(allRoles, function (x) { return userManagementOptions.isAssignable(options, x.name); });
+                    }
+                });
+            });
 
             blade.selectNode = function (node) {
                 $scope.selectedNodeId = node.id;
@@ -60,8 +81,10 @@ angular.module('platformWebApp').controller('platformWebApp.newAccountWizardCont
                         blade.parentBlade.selectNode(postData);
                     }
                     else {
-                        bladeNavigationService.setError(result.errors.join(), blade);
+                        bladeNavigationService.setError(result.errors.join(' '), blade);
                     }
+                }, function (error) {
+                    bladeNavigationService.setError(error, blade);
                 });
             };
 

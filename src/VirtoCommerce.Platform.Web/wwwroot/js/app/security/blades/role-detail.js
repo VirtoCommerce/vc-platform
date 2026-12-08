@@ -1,6 +1,6 @@
 angular.module('platformWebApp').controller('platformWebApp.roleDetailController', ['$q', '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.roles', 'platformWebApp.dialogService', function ($q, $scope, bladeNavigationService, roles, dialogService) {
     var blade = $scope.blade;
-    blade.updatePermission = 'platform:security:update';
+    blade.updatePermission = blade.isNew ? 'platform:security:roles:create' : 'platform:security:roles:update';
     var promise = roles.queryPermissions({ take: 10000 }).$promise;
 
     blade.refresh = function (parentRefresh) {
@@ -68,8 +68,10 @@ angular.module('platformWebApp').controller('platformWebApp.roleDetailController
                 blade.refresh(true);
             }
             else {
-                bladeNavigationService.setError(result.errors.join(), blade);
+                bladeNavigationService.setError(result.errors.join(' '), blade);
             }
+        }, function (error) {
+            bladeNavigationService.setError(error, blade);
         });
     };
 

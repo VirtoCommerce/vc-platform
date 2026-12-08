@@ -189,6 +189,7 @@
       "400": "Virheellinen pyyntö",
       "401": "Ei valtuutettu",
       "403": "Kielletty",
+      "403-no-permission": "Sinulla ei ole oikeutta tähän toimintoon.",
       "404": "Ei löydy",
       "405": "Menetelmä ei sallittu",
       "406": "Ei hyväksyttävä",

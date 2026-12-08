@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Endast dessa roller",
+        "subtitle": "Välj roller"
+      },
+      "account-type-scope": {
+        "title": "Endast för användare med dessa kontotyper",
+        "subtitle": "Välj kontotyper"
+      }
+    },
     "dashboard": {
       "subtitle": "Din butik i överblick"
     },
@@ -399,6 +409,7 @@
         "labels": {
           "user-information": "Användarinformation",
           "is-administrator": "Är administratör",
+          "not-manageable": "Du kan inte ändra det här kontot:",
           "account-type": "Kontotyp",
           "login": "Inloggning",
           "account-state": "Kontostatus",
@@ -1123,10 +1134,16 @@
     "platform:dynamic_properties:update": "Ändra dynamiska egenskaper",
     "platform:dynamic_properties:delete": "Radera dynamiska egenskaper",
     "platform:security:read": "Visa användar- och rolldetaljer",
-    "platform:security:create": "Skapa nya användare och roller",
+    "platform:security:create": "Skapa nya användare",
     "platform:security:access": "Visa säkerhet i huvudmenyn",
-    "platform:security:update": "Ändra användare och roller",
-    "platform:security:delete": "Radera användare och roller",
+    "platform:security:update": "Ändra användare (att ändra en användares roller eller kontotyp, eller ett administratörskonto, kräver en separat behörighet)",
+    "platform:security:delete": "Radera användare",
+    "platform:security:roles:create": "Skapa roller",
+    "platform:security:roles:update": "Ändra roller och deras behörigheter",
+    "platform:security:roles:delete": "Radera roller",
+    "platform:security:update:role": "Tilldela och ta bort användares roller (kan begränsas till roller och kontotyper)",
+    "platform:security:update:accounttype": "Ändra användares kontotyp",
+    "platform:security:update:administrator": "Ge eller återkalla administratörsrättigheter och ändra administratörskonton",
     "platform:security:verifyEmail": "Ändra verifierat tillstånd och skicka verifieringsmail",
     "background_jobs:manage": "Tillgång till Hangfire-konsolen",
     "platform:security:loginOnBehalf": "Logga in å kundens vägnar"
