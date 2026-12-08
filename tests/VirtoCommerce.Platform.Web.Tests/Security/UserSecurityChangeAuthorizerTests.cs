@@ -139,6 +139,41 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 .Which.Should().Contain("'Operator'").And.Contain("changes from Customer to Manager").And.Contain("both account types");
         }
 
+        // Review 4: the roles a user keeps must be allowed for its new account type
+        [Fact]
+        public void AccountTypeChange_KeptRoleNotAllowedForTheNewType_IsRefused()
+        {
+            var principal = Principal(
+                Permissions.SecurityUpdateAccountType,
+                Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Manager role"), (nameof(AccountTypeScope), "Manager")),
+                Scoped(Permissions.SecurityUpdateRole, (nameof(RoleScope), "Customer role"), (nameof(AccountTypeScope), "Customer")));
+
+            var change = new UserSecurityChange { StoredAccountType = "Manager", NewAccountType = "Customer", KeptRoles = Roles("Manager role") };
+
+            CreateAuthorizer().GetDenialReasons(principal, change).Should().ContainSingle()
+                .Which.Should().Contain("'Manager role'").And.Contain("changes from Manager to Customer");
+        }
+
+        [Fact]
+        public void AccountTypeChange_KeptRoleAllowedForBothTypes_IsAllowed()
+        {
+            var principal = Principal(
+                Permissions.SecurityUpdateAccountType,
+                Scoped(Permissions.SecurityUpdateRole, (nameof(AccountTypeScope), "Manager"), (nameof(AccountTypeScope), "Customer")));
+
+            var change = new UserSecurityChange { StoredAccountType = "Manager", NewAccountType = "Customer", KeptRoles = Roles("Manager role") };
+
+            CreateAuthorizer().GetDenialReasons(principal, change).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void KeptRoles_WithoutAccountTypeChange_AreNotChecked()
+        {
+            var change = new UserSecurityChange { StoredAccountType = "Manager", NewAccountType = "manager", KeptRoles = Roles("Store admin") };
+
+            CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), change).Should().BeEmpty();
+        }
+
         // QA: a support user with unscoped update:role gave itself a role carrying update:administrator
         [Fact]
         public void RolesChange_RoleWithAPermissionThePrincipalLacks_IsRefused()
@@ -234,6 +269,17 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 
             CreateAuthorizer().GetRolePermissionsChangeDenialReasons(editor, stored, changed)
                 .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateAdministrator).And.Contain(Permissions.SecurityUpdate);
+        }
+
+        // Review 4: PUT roles without permissions keeps the stored ones, so it changes none
+        [Fact]
+        public void RolePermissionsChange_PermissionsNull_IsNoChange()
+        {
+            var editor = Principal(Permissions.SecurityRolesUpdate);
+            var stored = Role("Support", Permission(Permissions.SecurityUpdateAdministrator));
+
+            CreateAuthorizer().GetRolePermissionsChangeDenialReasons(editor, stored, new Role { Name = "Support", Permissions = null })
+                .Should().BeEmpty();
         }
 
         [Fact]

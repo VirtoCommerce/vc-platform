@@ -1995,14 +1995,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             // Roles = null keeps the stored roles. Role names are compared case-insensitively, the way
             // CustomUserManager.UpdateUserRolesAsync applies them: a change of case only is no change.
-            if (user.Roles != null)
-            {
-                var storedRoleNames = await UserManager.GetRolesAsync(storedUser) ?? [];
-                var newRoleNames = user.Roles.Where(x => x?.Name != null).Select(x => x.Name).ToList();
+            var storedRoleNames = await UserManager.GetRolesAsync(storedUser) ?? [];
+            var newRoleNames = user.Roles?.Where(x => x?.Name != null).Select(x => x.Name).ToList() ?? storedRoleNames;
 
-                change.AddedRoles = await LoadRolesAsync(newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase));
-                change.RemovedRoles = await LoadRolesAsync(storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase));
-            }
+            change.AddedRoles = await LoadRolesAsync(newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase));
+            change.RemovedRoles = await LoadRolesAsync(storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase));
+            change.KeptRoles = await LoadRolesAsync(storedRoleNames.Intersect(newRoleNames, StringComparer.OrdinalIgnoreCase));
 
             return _userSecurityChangeAuthorizer.GetDenialReasons(User, change);
         }

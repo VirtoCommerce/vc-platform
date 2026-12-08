@@ -2035,6 +2035,62 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             result.Result.Should().BeOfType<OkObjectResult>();
         }
 
+        // Review 4: Manager roles for Manager accounts and Customer roles for Customer accounts must not let a Manager role
+        // stay with a user whose account type becomes Customer
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task UpdateUser_AccountTypeChange_KeptRoleNotAllowedForTheNewType_IsForbiddenAndNotSaved(bool rolesNull)
+        {
+            var stored = SetupStoredUser("Manager", false, "Operator");
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityUpdate,
+                PlatformConstants.Security.Permissions.SecurityUpdateAccountType,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager")),
+                ScopedRoleAssignment((nameof(RoleScope), "Catalog viewer"), (nameof(AccountTypeScope), "Customer")));
+
+            var request = Request(stored, userType: "Customer", roleNames: "Operator");
+            if (rolesNull)
+            {
+                request.Roles = null;
+            }
+
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, "Operator");
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_AccountTypeChange_KeptRoleAllowedForBothTypes_IsSaved()
+        {
+            var stored = SetupStoredUser("Manager", false, "Operator");
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityUpdate,
+                PlatformConstants.Security.Permissions.SecurityUpdateAccountType,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager"), (nameof(AccountTypeScope), "Customer")));
+
+            var result = await _controller.Update(Request(stored, userType: "Customer", roleNames: "Operator"));
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task UpdateUser_KeptRoles_AreTheStoredRolesTheUserKeeps()
+        {
+            var change = CaptureSecurityChange();
+            var stored = SetupStoredUser("Manager", false, "Operator", "Store admin");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            await _controller.Update(Request(stored, roleNames: ["operator", "Catalog viewer"]));
+            change().KeptRoles.Select(x => x.Name).Should().BeEquivalentTo("Operator");
+
+            var request = Request(stored);
+            request.Roles = null;
+            await _controller.Update(request);
+            change().KeptRoles.Select(x => x.Name).Should().BeEquivalentTo("Operator", "Store admin");
+        }
+
         [Fact]
         public async Task UpdateUser_GrantAdministrator_WithoutPermission_IsForbidden()
         {

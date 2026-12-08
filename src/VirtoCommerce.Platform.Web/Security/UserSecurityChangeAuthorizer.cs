@@ -125,7 +125,10 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
 
     protected virtual IEnumerable<string> GetRoleChangeDenialReasons(ClaimsPrincipal principal, UserSecurityChange change, string storedAccountType, string newAccountType)
     {
-        return GetDistinctRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []))
+        // The roles the user keeps change with the account type too: they must be allowed for the new one
+        IEnumerable<Role> keptRoles = storedAccountType.EqualsIgnoreCase(newAccountType) ? [] : change.KeptRoles ?? [];
+
+        return GetDistinctRoles((change.AddedRoles ?? []).Concat(change.RemovedRoles ?? []).Concat(keptRoles))
             .SelectMany(role => GetRoleDenialReasons(principal, role, storedAccountType, newAccountType))
             .Distinct()
             .ToList();
@@ -155,13 +158,14 @@ public class UserSecurityChangeAuthorizer(IOptions<MvcNewtonsoftJsonOptions> jso
     /// <summary>
     /// The user management permissions a role gets or loses (a permission with other scopes counts as both) must be the
     /// principal's own at least as widely: otherwise a role editor could give a role, its own included, more than it has.
+    /// A role sent without permissions (null) keeps the stored ones, as the role manager saves it.
     /// </summary>
     public virtual IList<string> GetRolePermissionsChangeDenialReasons(ClaimsPrincipal principal, Role storedRole, Role newRole)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(newRole);
 
-        if (IsAdministrator(principal))
+        if (IsAdministrator(principal) || newRole.Permissions == null)
         {
             return [];
         }

@@ -35,4 +35,10 @@ public class UserSecurityChange
     /// The roles the change removes from the user, with their permissions as stored.
     /// </summary>
     public IList<Role> RemovedRoles { get; set; } = [];
+
+    /// <summary>
+    /// The roles the user has and keeps, with their permissions as stored. When the account type changes, they must be
+    /// allowed for the new account type too.
+    /// </summary>
+    public IList<Role> KeptRoles { get; set; } = [];
 }
