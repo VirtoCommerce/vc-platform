@@ -49,7 +49,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
         {
             if (!_platformUIOptions.Enable)
             {
-                return Forbid();
+                return NotFound();
             }
 
             var envBannerOptions = _platformUIOptions.EnvironmentBanner ?? new EnvironmentBannerOptions();
