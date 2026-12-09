@@ -196,6 +196,38 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
+    public async Task AppPath_PlatformUIDisabled_StaticAdminUIIsNotServed()
+    {
+        using var host = await CreateHostAsync([AdminShellModule], enable: false);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync("/apps/admin-shell/", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AppPath_PlatformUIDisabled_EndpointAdminUIIsNotServed()
+    {
+        using var host = await CreateHostAsync([AngularJsModule], enable: false);
+        using var client = host.GetTestClient();
+
+        using var withSlash = await client.GetAsync("/apps/platform/", TestContext.Current.CancellationToken);
+        using var withoutSlash = await client.GetAsync("/apps/platform", TestContext.Current.CancellationToken);
+
+        withSlash.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        withoutSlash.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AppPath_PlatformUIDisabled_AppWithoutAdminUIIsStillServed()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], enable: false);
+
+        (await GetAsync(host, "/apps/system-operations/")).Should().Be("system-operations index");
+    }
+
+    [Fact]
     public async Task Root_RootAppNoneWithAdminUIsInstalled_SaysNoAdminUIIsServedAtTheRoot()
     {
         using var host = await CreateHostAsync([AngularJsModule], rootApp: "none");
