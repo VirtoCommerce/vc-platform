@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
 
@@ -16,8 +17,11 @@ namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 /// the address stays <c>/</c>); for an <see cref="AdminUIHosting.Endpoint"/> one, or none, <see cref="AdminUIMatcherPolicy"/>
 /// picks the page.</item>
 /// </list>
+/// While <see cref="PlatformUIOptions.Enable"/> is false, everything under the path of any admin UI answers 404, whatever
+/// hosts it: the static files of an <see cref="AdminUIHosting.App"/> one are served by middleware after this one, and the
+/// modules do not all check the flag themselves.
 /// </summary>
-public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIAppService)
+public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIAppService, IOptionsMonitor<PlatformUIOptions> options)
 {
     public Task InvokeAsync(HttpContext context)
     {
@@ -25,6 +29,12 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
 
         foreach (var adminUI in adminUIAppService.GetAdminUIs())
         {
+            if (!options.CurrentValue.Enable && request.Path.StartsWithSegments(adminUI.Path))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            }
+
             if (adminUI.Hosting == AdminUIHosting.Endpoint &&
                 request.Path.StartsWithSegments(adminUI.Path, out _, out var remaining))
             {
