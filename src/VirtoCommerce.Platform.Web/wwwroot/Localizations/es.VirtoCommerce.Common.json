@@ -189,6 +189,7 @@
       "400": "Solicitud incorrecta",
       "401": "No autorizado",
       "403": "Prohibido",
+      "403-no-permission": "No tiene permiso para esta acción.",
       "404": "No encontrado",
       "405": "Método no permitido",
       "406": "No aceptable",

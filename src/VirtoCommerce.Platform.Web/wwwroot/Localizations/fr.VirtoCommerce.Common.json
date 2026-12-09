@@ -189,6 +189,7 @@
       "400": "Mauvaise requête",
       "401": "Non autorisé",
       "403": "Interdit",
+      "403-no-permission": "Vous n'avez pas l'autorisation d'effectuer cette action.",
       "404": "Non trouvé",
       "405": "Méthode non autorisée",
       "406": "Non acceptable",

@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Vain nämä roolit",
+        "subtitle": "Valitse roolit"
+      },
+      "account-type-scope": {
+        "title": "Vain näiden tilityyppien käyttäjille",
+        "subtitle": "Valitse tilityypit"
+      }
+    },
     "dashboard": {
       "subtitle": "Kauppasi yhdellä silmäyksellä"
     },
@@ -399,6 +409,7 @@
         "labels": {
           "user-information": "Käyttäjätiedot",
           "is-administrator": "On järjestelmänvalvoja",
+          "not-manageable": "Et voi muuttaa tätä tiliä:",
           "account-type": "Tilin tyyppi",
           "login": "Kirjautuminen",
           "account-state": "Tilin tila",
@@ -1123,10 +1134,16 @@
     "platform:dynamic_properties:update": "Muokkaa dynaamisia ominaisuuksia",
     "platform:dynamic_properties:delete": "Poista dynaamiset ominaisuudet",
     "platform:security:read": "Näytä käyttäjä- ja roolitiedot",
-    "platform:security:create": "Luo uusia käyttäjiä ja rooleja",
+    "platform:security:create": "Luo uusia käyttäjiä",
     "platform:security:access": "Näytä turvallisuus päävalikossa",
-    "platform:security:update": "Muokkaa käyttäjiä ja rooleja",
-    "platform:security:delete": "Poista käyttäjiä ja rooleja",
+    "platform:security:update": "Muokkaa käyttäjiä (käyttäjän roolien tai tilityypin taikka ylläpitäjän tilin muuttaminen vaatii erillisen oikeuden)",
+    "platform:security:delete": "Poista käyttäjiä",
+    "platform:security:roles:create": "Luo rooleja",
+    "platform:security:roles:update": "Muokkaa rooleja ja niiden oikeuksia",
+    "platform:security:roles:delete": "Poista rooleja",
+    "platform:security:update:role": "Määritä ja poista käyttäjien rooleja (voidaan rajata rooleihin ja tilityyppeihin)",
+    "platform:security:update:accounttype": "Muuta käyttäjien tilityyppiä",
+    "platform:security:update:administrator": "Myönnä tai peru ylläpitäjän oikeudet ja muokkaa ylläpitäjätilejä",
     "platform:security:verifyEmail": "Muuta vahvistettu tila ja lähetä vahvistussähköposti",
     "background_jobs:manage": "Pääsy Hangfire-konsoliin",
     "platform:security:loginOnBehalf": "Kirjaudu sisään asiakkaan puolesta"

@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Solo estos roles",
+        "subtitle": "Seleccionar roles"
+      },
+      "account-type-scope": {
+        "title": "Solo para usuarios de estos tipos de cuenta",
+        "subtitle": "Seleccionar tipos de cuenta"
+      }
+    },
     "dashboard": {
       "subtitle": "Tu tienda de un vistazo"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "Información del usuario",
           "is-administrator": "Es administrador",
+          "not-manageable": "No puede cambiar esta cuenta:",
           "account-type": "Tipo de cuenta",
           "login": "Nombre de usuario",
           "account-state": "Estado de la cuenta",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "Cambiar propiedades dinámicas",
     "platform:dynamic_properties:delete": "Eliminar propiedades dinámicas",
     "platform:security:read": "Ver detalles de usuarios y roles",
-    "platform:security:create": "Crear nuevos usuarios y roles",
+    "platform:security:create": "Crear nuevos usuarios",
     "platform:security:access": "Ver seguridad en el menú principal",
-    "platform:security:update": "Cambiar usuarios y roles",
-    "platform:security:delete": "Eliminar usuarios y roles",
+    "platform:security:update": "Cambiar usuarios (cambiar los roles o el tipo de cuenta de un usuario, o una cuenta de administrador, requiere un permiso aparte)",
+    "platform:security:delete": "Eliminar usuarios",
+    "platform:security:roles:create": "Crear roles",
+    "platform:security:roles:update": "Cambiar roles y sus permisos",
+    "platform:security:roles:delete": "Eliminar roles",
+    "platform:security:update:role": "Asignar y quitar roles de usuarios (se puede limitar a roles y tipos de cuenta)",
+    "platform:security:update:accounttype": "Cambiar el tipo de cuenta de los usuarios",
+    "platform:security:update:administrator": "Conceder o retirar derechos de administrador y cambiar cuentas de administrador",
     "platform:security:verifyEmail": "Cambiar estado verificado y enviar correo electrónico de verificación",
     "background_jobs:manage": "Acceso a la consola de Hangfire",
     "platform:security:loginOnBehalf": "Iniciar sesión en nombre de un cliente"

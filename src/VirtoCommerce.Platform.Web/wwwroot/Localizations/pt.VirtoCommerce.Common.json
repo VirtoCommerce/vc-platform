@@ -189,6 +189,7 @@
       "400": "Requisição inválida",
       "401": "Não autorizado",
       "403": "Proibido",
+      "403-no-permission": "Você não tem permissão para esta ação.",
       "404": "Não encontrado",
       "405": "Método não permitido",
       "406": "Não aceitável",

@@ -693,6 +693,12 @@ angular.module('platformWebApp')
                         blade.error = response.status && response.statusText ? response.status + ': ' + response.statusText : response;
                         var errorBody = response.data ? getErrorBody(response.data) : undefined;
                         blade.errorBody = errorBody !== undefined ? errorBody : blade.errorBody || blade.error;
+                        if (response.status === 403) {
+                            // A refusal says why in the banner itself; without a reason, that a permission is missing
+                            blade.error = '403: ' + (errorBody !== undefined
+                                ? errorBody.replace(/<br>/g, ' ')
+                                : $translate.instant('platform.errors.403-no-permission'));
+                        }
                     }
                     else {
                         clearError(blade);

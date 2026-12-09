@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Bare disse rollene",
+        "subtitle": "Velg roller"
+      },
+      "account-type-scope": {
+        "title": "Bare for brukere med disse kontotypene",
+        "subtitle": "Velg kontotyper"
+      }
+    },
     "dashboard": {
       "subtitle": "Butikken din på et øyeblikk"
     },
@@ -399,6 +409,7 @@
         "labels": {
           "user-information": "Brukerinformasjon",
           "is-administrator": "Er administrator",
+          "not-manageable": "Du kan ikke endre denne kontoen:",
           "account-type": "Kontotype",
           "login": "Innlogging",
           "account-state": "Kontostatus",
@@ -1123,10 +1134,16 @@
     "platform:dynamic_properties:update": "Endre dynamiske egenskaper",
     "platform:dynamic_properties:delete": "Slett dynamiske egenskaper",
     "platform:security:read": "Vis bruker- og rolledetaljer",
-    "platform:security:create": "Opprett nye brukere og roller",
+    "platform:security:create": "Opprett nye brukere",
     "platform:security:access": "Vis sikkerhet i hovedmenyen",
-    "platform:security:update": "Endre brukere og roller",
-    "platform:security:delete": "Slett brukere og roller",
+    "platform:security:update": "Endre brukere (å endre en brukers roller eller kontotype, eller en administratorkonto, krever en egen tillatelse)",
+    "platform:security:delete": "Slett brukere",
+    "platform:security:roles:create": "Opprett roller",
+    "platform:security:roles:update": "Endre roller og tillatelsene deres",
+    "platform:security:roles:delete": "Slett roller",
+    "platform:security:update:role": "Tildel og fjern roller for brukere (kan begrenses til roller og kontotyper)",
+    "platform:security:update:accounttype": "Endre kontotypen til brukere",
+    "platform:security:update:administrator": "Gi eller fjern administratorrettigheter og endre administratorkontoer",
     "platform:security:verifyEmail": "Endre verifisert tilstand og send verifiserings-e-post",
     "background_jobs:manage": "Tilgang til Hangfire-konsollen",
     "platform:security:loginOnBehalf": "Logg inn på vegne av kunden"

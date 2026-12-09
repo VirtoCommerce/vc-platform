@@ -5,7 +5,12 @@
         <fieldset>
           <legend>{{ 'platform.blades.account-detail.labels.user-information' | translate }}</legend>
         </fieldset>
-        <va-metaform registered-inputs="blade.metaFields" blade="blade" column-count="1" ng-init="setForm(formScope)"></va-metaform>
+        <div class="note" ng-if="blade.managementDenialReasons.length">
+          {{ 'platform.blades.account-detail.labels.not-manageable' | translate }} {{ blade.managementDenialReasons.join(' ') }}
+        </div>
+        <fieldset ng-disabled="blade.canManage === false">
+          <va-metaform registered-inputs="blade.metaFields" blade="blade" column-count="1" ng-init="setForm(formScope)"></va-metaform>
+        </fieldset>
       </form>
       <va-widget-container group="accountDetail" blade="blade" gridster-opts="{columns: 3}"></va-widget-container>
     </div>
@@ -13,21 +18,20 @@
 </div>
 
 <script type="text/ng-template" id="statusSelector.html">
-  <va-setting-value-select blade="blade"
-                           label="'platform.blades.account-detail.labels.status' | translate"
-                           placeholder="'platform.blades.account-detail.placeholders.status' | translate"
-                           setting="'VirtoCommerce.Other.AccountStatuses'"
-                           ng-model="blade.currentEntity.status"
-                           allow-clear></va-setting-value-select>
+  <va-account-option-select items="blade.accountStatusItems"
+                             label="'platform.blades.account-detail.labels.status' | translate"
+                             placeholder="'platform.blades.account-detail.placeholders.status' | translate"
+                             ng-model="blade.currentEntity.status"
+                             disabled="blade.canManage === false"
+                             allow-clear="true"></va-account-option-select>
 </script>
 
 <script type="text/ng-template" id="accountTypeSelector.html">
-  <va-setting-value-select blade="blade"
-                           label="'platform.blades.account-detail.labels.account-type' | translate"
-                           placeholder="'platform.blades.account-detail.placeholders.account-type' | translate"
-                           setting="'VirtoCommerce.Platform.Security.AccountTypes'"
-                           ng-model="blade.currentEntity.userType"
-                           allow-clear></va-setting-value-select>
+  <va-account-option-select items="blade.accountTypeItems"
+                             label="'platform.blades.account-detail.labels.account-type' | translate"
+                             placeholder="'platform.blades.account-detail.placeholders.account-type' | translate"
+                             ng-model="blade.currentEntity.userType"
+                             disabled="blade.accountTypeReadOnly"></va-account-option-select>
 </script>
 
 <script type="text/ng-template" id="accountInfo.html">

@@ -1,5 +1,15 @@
 {
   "platform": {
+    "permission-scopes": {
+      "role-scope": {
+        "title": "Solo questi ruoli",
+        "subtitle": "Seleziona ruoli"
+      },
+      "account-type-scope": {
+        "title": "Solo per utenti di questi tipi di account",
+        "subtitle": "Seleziona tipi di account"
+      }
+    },
     "dashboard": {
       "subtitle": "Il tuo negozio in sintesi"
     },
@@ -398,6 +408,7 @@
         "labels": {
           "user-information": "Informazioni utente",
           "is-administrator": "È amministratore",
+          "not-manageable": "Non puoi modificare questo account:",
           "account-type": "Tipo di account",
           "login": "Login",
           "account-state": "Stato account",
@@ -1122,10 +1133,16 @@
     "platform:dynamic_properties:update": "Modifica proprietà dinamiche",
     "platform:dynamic_properties:delete": "Elimina proprietà dinamiche",
     "platform:security:read": "Visualizza dettagli di utenti e ruoli",
-    "platform:security:create": "Crea nuovi utenti e ruoli",
+    "platform:security:create": "Crea nuovi utenti",
     "platform:security:access": "Visualizza sicurezza nel menu principale",
-    "platform:security:update": "Modifica utenti e ruoli",
-    "platform:security:delete": "Elimina utenti e ruoli",
+    "platform:security:update": "Modifica utenti (modificare i ruoli o il tipo di account di un utente, o un account amministratore, richiede un'autorizzazione separata)",
+    "platform:security:delete": "Elimina utenti",
+    "platform:security:roles:create": "Crea ruoli",
+    "platform:security:roles:update": "Modifica ruoli e relative autorizzazioni",
+    "platform:security:roles:delete": "Elimina ruoli",
+    "platform:security:update:role": "Assegna e rimuovi ruoli degli utenti (limitabile a ruoli e tipi di account)",
+    "platform:security:update:accounttype": "Modifica il tipo di account degli utenti",
+    "platform:security:update:administrator": "Concedi o revoca i diritti di amministratore e modifica gli account amministratore",
     "platform:security:verifyEmail": "Modifica lo stato di verifica e invia email di verifica",
     "background_jobs:manage": "Accesso alla console Hangfire",
     "platform:security:loginOnBehalf": "Accedi per conto di un cliente"

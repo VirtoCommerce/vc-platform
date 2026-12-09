@@ -189,6 +189,7 @@
       "400": "Ungültige Anfrage",
       "401": "Nicht autorisiert",
       "403": "Verboten",
+      "403-no-permission": "Sie haben keine Berechtigung für diese Aktion.",
       "404": "Nicht gefunden",
       "405": "Methode nicht erlaubt",
       "406": "Nicht akzeptabel",
