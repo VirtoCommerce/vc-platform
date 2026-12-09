@@ -232,7 +232,8 @@ namespace VirtoCommerce.Platform.Web.Security
                 userRoles = providerConfig.Provider.GetUserRoles();
             }
 
-            return userRoles;
+            // Role names are case-insensitive: "Operator" and "operator" are one role, and adding it twice fails
+            return userRoles?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         private bool TryGetUserInfo(ExternalLoginInfo externalLoginInfo, out string userName, out string userEmail)
