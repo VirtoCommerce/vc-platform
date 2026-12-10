@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
+using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Web.Controllers;
 using VirtoCommerce.Platform.Web.Extensions;
 using VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
@@ -196,27 +197,43 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
-    public async Task AppPath_PlatformUIDisabled_StaticAdminUIIsNotServed()
+    public async Task Root_PlatformUIDisabled_DoesNotSuggestInstallingAnAdminUIModule()
     {
-        using var host = await CreateHostAsync([AdminShellModule], enable: false);
-        using var client = host.GetTestClient();
+        using var host = await CreateHostAsync([AngularJsModule], enable: false);
 
-        using var response = await client.GetAsync("/apps/admin-shell/", TestContext.Current.CancellationToken);
-
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync(host, "/")).Should().NotContain("install an admin UI module");
     }
 
     [Fact]
-    public async Task AppPath_PlatformUIDisabled_EndpointAdminUIIsNotServed()
+    public async Task AppPath_PlatformUIDisabled_StaticAdminUIRootShowsPlatformPage()
+    {
+        using var host = await CreateHostAsync([AdminShellModule], enable: false);
+
+        (await GetAsync(host, "/apps/admin-shell/")).Should().Contain("The admin UI is turned off on this instance.");
+    }
+
+    [Fact]
+    public async Task AppPath_PlatformUIDisabled_EndpointAdminUIRootShowsPlatformPageWithoutRedirect()
     {
         using var host = await CreateHostAsync([AngularJsModule], enable: false);
+
+        (await GetAsync(host, "/apps/platform/")).Should().Contain("The admin UI is turned off on this instance.");
+        (await GetAsync(host, "/apps/platform")).Should().Contain("The admin UI is turned off on this instance.");
+    }
+
+    [Theory]
+    [InlineData("/apps/admin-shell/index.html")]
+    [InlineData("/apps/admin-shell/assets/app.js")]
+    [InlineData("/apps/platform/api/ping")]
+    [InlineData("/apps/platform/swagger")]
+    public async Task AppPath_PlatformUIDisabled_PathBelowTheAppRootIsNotServed(string path)
+    {
+        using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);
         using var client = host.GetTestClient();
 
-        using var withSlash = await client.GetAsync("/apps/platform/", TestContext.Current.CancellationToken);
-        using var withoutSlash = await client.GetAsync("/apps/platform", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
-        withSlash.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        withoutSlash.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -225,6 +242,25 @@ public class AdminUIRoutingTests
         using var host = await CreateHostAsync([SystemOperationsModule], enable: false);
 
         (await GetAsync(host, "/apps/system-operations/")).Should().Be("system-operations index");
+    }
+
+    [Fact]
+    public async Task Root_SwaggerDisabled_PlatformPageHasNoLinkToTheApiDocumentation()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: false);
+
+        var body = await GetAsync(host, "/");
+
+        body.Should().NotContain("/docs");
+        body.Should().Contain("/health");
+    }
+
+    [Fact]
+    public async Task Root_SwaggerEnabled_PlatformPageLinksToTheApiDocumentation()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: true);
+
+        (await GetAsync(host, "/")).Should().Contain("/docs");
     }
 
     [Fact]
@@ -297,7 +333,7 @@ public class AdminUIRoutingTests
         return new AdminUIAppService(moduleService.Object, options.Object, NullLogger<AdminUIAppService>.Instance);
     }
 
-    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false)
+    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true)
     {
         var service = CreateService(manifests, rootApp, enable);
 
@@ -308,6 +344,7 @@ public class AdminUIRoutingTests
                 {
                     services.AddSingleton<IAdminUIAppService>(service);
                     services.Configure<PlatformUIOptions>(options => options.Enable = enable);
+                    services.Configure<SwaggerPlatformOptions>(options => options.Enable = swaggerEnable);
                     services.AddSingleton<MatcherPolicy, AdminUIMatcherPolicy>();
                     services.AddControllersWithViews()
                         .ConfigureApplicationPartManager(manager => manager.ApplicationParts.Clear())
