@@ -53,7 +53,21 @@ public class HomeControllerTests
         content.Content.Should().Contain("""<a href="/docs">API documentation</a>""");
     }
 
-    private static HomeController CreateController(PlatformUIOptions platformUIOptions, SwaggerPlatformOptions swaggerPlatformOptions)
+    [Fact]
+    public async Task Index_PlatformUIDisabledPathBaseNeedsEncoding_HtmlEncodesLinks()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.PathBase = "/a\"b";
+        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = true }, httpContext);
+
+        var result = await controller.Index();
+
+        var content = result.Should().BeOfType<ContentResult>().Subject;
+        content.Content.Should().Contain("&quot;");
+        content.Content.Should().NotContain("/a\"b/");
+    }
+
+    private static HomeController CreateController(PlatformUIOptions platformUIOptions, SwaggerPlatformOptions swaggerPlatformOptions, HttpContext httpContext = null)
     {
         var licenseProvider = new LicenseProvider(Options.Create(new PlatformOptions()), () => null);
 
@@ -67,7 +81,7 @@ public class HomeControllerTests
             licenseProvider,
             new Mock<ISettingsManager>().Object)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = httpContext ?? new DefaultHttpContext() },
         };
     }
 }
