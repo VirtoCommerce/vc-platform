@@ -1,17 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Options;
-using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
-using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Modularity.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Modules;
@@ -20,11 +14,8 @@ using static VirtoCommerce.Platform.Core.PlatformConstants.Settings;
 
 namespace VirtoCommerce.Platform.Web.Extensions
 {
-    public static partial class ApplicationBuilderExtensions
+    public static class ApplicationBuilderExtensions
     {
-        [GeneratedRegex("/{2,}")]
-        private static partial Regex RepeatedSlashesRegex();
-
         public static IApplicationBuilder UsePlatformSettings(this IApplicationBuilder appBuilder)
         {
             var settingsRegistrar = appBuilder.ApplicationServices.GetRequiredService<ISettingsRegistrar>();
@@ -98,39 +89,10 @@ namespace VirtoCommerce.Platform.Web.Extensions
 
         public static IApplicationBuilder UseModulesAndAppsFiles(this IApplicationBuilder app)
         {
-            return app.UseModulesAndAppsFiles(ModuleBootstrapper.Instance.GetInstalledModules());
-        }
+            var localModules = ModuleBootstrapper.Instance.GetInstalledModules();
 
-        public static IApplicationBuilder UseModulesAndAppsFiles(this IApplicationBuilder app, IEnumerable<ManifestModuleInfo> modules)
-        {
-            var uiOptions = app.ApplicationServices.GetRequiredService<IOptionsMonitor<PlatformUIOptions>>();
-
-            foreach (var module in modules)
+            foreach (var module in localModules)
             {
-                // While the admin UI is turned off the content of its apps answers 404 under /modules/$(ModuleName)/ (Step 1
-                // serves the module's whole folder) and under /apps/{appId}/ (Step 2). The latter is also reached through an
-                // Endpoint admin UI's mount, which rewrites /apps/platform/apps/{appId}/... to /apps/{appId}/... after
-                // AdminUIMiddleware has decided, so this guard sees the rewritten path.
-                var adminUIContentPaths = module.Apps
-                    .Where(x => x.AdminUI != null)
-                    .SelectMany(x => new[]
-                    {
-                        new PathString($"/modules/$({module.ModuleName})/{GetAppContentRelativePath(x)}"),
-                        new PathString($"/apps/{x.Id}"),
-                    })
-                    .ToList();
-
-                if (adminUIContentPaths.Count > 0)
-                {
-                    app.UseWhen(
-                        context => !uiOptions.CurrentValue.Enable && IsAdminUIContentPath(context.Request.Path, adminUIContentPaths),
-                        branch => branch.Run(context =>
-                        {
-                            context.Response.StatusCode = StatusCodes.Status404NotFound;
-                            return Task.CompletedTask;
-                        }));
-                }
-
                 // Step 1. Enables static file serving for module
                 // Disable FileSystemWatcher to prevent directory handle lock (allows module update/uninstall at runtime)
                 app.UseStaticFiles(new StaticFileOptions()
@@ -167,21 +129,6 @@ namespace VirtoCommerce.Platform.Web.Extensions
             }
 
             return app;
-        }
-
-        private static bool IsAdminUIContentPath(PathString path, List<PathString> adminUIContentPaths)
-        {
-            // The static file provider resolves "a//b" as "a/b", so the guard compares the same normalised form
-            var normalizedPath = path.HasValue && path.Value.Contains("//", StringComparison.Ordinal)
-                ? new PathString(RepeatedSlashesRegex().Replace(path.Value, "/"))
-                : path;
-
-            return adminUIContentPaths.Any(x => normalizedPath.StartsWithSegments(x));
-        }
-
-        private static string GetAppContentRelativePath(ManifestAppInfo app)
-        {
-            return string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath.Replace('\\', '/').Trim('/');
         }
     }
 

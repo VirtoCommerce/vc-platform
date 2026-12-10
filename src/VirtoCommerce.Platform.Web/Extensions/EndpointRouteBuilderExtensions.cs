@@ -16,9 +16,8 @@ public static class EndpointRouteBuilderExtensions
     /// picks the one served at "/". <see cref="Infrastructure.AdminUI.AdminUIMatcherPolicy"/> chooses between this
     /// page and the admin UI pages mapped at "/"; its order (int.MaxValue, the lowest precedence) lets any other
     /// endpoint a module maps at "/" win over it. HEAD is answered too: load balancers probe "/" with it.
-    /// <see cref="Infrastructure.AdminUI.AdminUIMiddleware"/> sends the root of every admin UI app mount here too while
-    /// <see cref="PlatformUIOptions.Enable"/> is false, so those addresses answer 200 with this page instead of 404 or a redirect,
-    /// and as at "/" an endpoint a module maps at "/" wins over this page there too.
+    /// While <see cref="PlatformUIOptions.Enable"/> is false, <see cref="Infrastructure.AdminUI.PlatformUIDisabledMiddleware"/>
+    /// sends the root of every app here too, and as at "/" an endpoint a module maps at "/" wins over this page there too.
     /// The link to the API documentation is shown only when Swagger is enabled.
     /// </summary>
     public static IEndpointConventionBuilder MapPlatformLandingPage(this IEndpointRouteBuilder endpoints)

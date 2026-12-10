@@ -5,11 +5,10 @@ namespace VirtoCommerce.Platform.Core
     public class PlatformUIOptions
     {
         /// <summary>
-        /// False turns the admin UI off: the site root and the root of every app that declares an admin UI (AngularJS
-        /// admin, Admin Shell: /apps/{appId}/) show the platform's own page instead of any admin UI, and the files of an
-        /// admin UI app the platform serves answer 404 (under /apps/{appId}/ for an app-hosted one, and under
-        /// /modules/$(ModuleId)/ for any). Apps without an admin UI declaration are not affected. The API is not
-        /// affected, under any of its addresses.
+        /// False marks an instance that answers machines only, such as the backend of a storefront or of integrations, and
+        /// has no interactive user: the site root and the root of every app (/apps/{appId}/) show the platform's own page,
+        /// and the files of apps (/apps/{appId}/...) and modules (/modules/$(ModuleId)/...) answer 404. The plugins modules
+        /// ship for a storefront stay available, and so does the API, under any of its addresses.
         /// </summary>
         public bool Enable { get; set; } = true;
 

@@ -68,9 +68,24 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 * `AdminUIMatcherPolicy`: several pages map `/` — each `Endpoint` admin UI's and the platform's own notice. The policy keeps the page of the admin UI chosen for the request, or the notice when that admin UI has none.
 * `GET api/platform/apps` reports each admin UI's link where it opens: `/` for the root one, `/apps/{appId}` for the others.
 * The notice page and the AngularJS admin answer `HEAD /`, as load balancers probe the site root with it. The notice ranks last, so any other endpoint a module maps at `/` wins over it.
-* `VirtoCommerce:PlatformUI:Enable = false` turns the admin UI off: `/` shows the notice whatever `RootApp` says, and so does the root of every app that declares `<adminUI>` (`/apps/{appId}/`, with or without the trailing slash: the AngularJS admin, Admin Shell), with `200` and no redirect. The root of such an app shows what `/` shows, so a module's own page at `/` wins there too. The files of an `App` admin UI answer `404`, under `/apps/{appId}/` and under `/modules/$(ModuleId)/`, also when the path is reached through an `Endpoint` admin UI's mount (`/apps/platform/apps/admin-shell/...`). Under an `Endpoint` admin UI's mount the site's own routes keep answering (`/apps/platform/api/...`). Apps without `<adminUI>` are not affected. The notice links to `/docs` only when Swagger is enabled (`VirtoCommerce:Swagger:Enable`).
+* `PlatformUIDisabledMiddleware`, ahead of `AdminUIMiddleware`, works while `VirtoCommerce:PlatformUI:Enable` is `false`. See [Instances without a UI](#instances-without-a-ui).
 
 > **Reverse proxies and WAFs:** Under `/apps/{appId}/` of an `Endpoint` admin UI the whole platform is reachable (`/apps/platform/api/...`, `/apps/platform/docs`). Authorization is the same as at the root; rules that allow or block paths by prefix need to cover the `/apps/{appId}/` form too.
+
+## Instances without a UI
+
+`VirtoCommerce:PlatformUI:Enable = false` marks an instance that answers machines only and has no interactive user, such as the backend of a storefront or of integrations. The value is read on every request, so a change of configuration takes effect without a restart.
+
+| Path | Answer |
+|---|---|
+| `/` | The notice, whatever `RootApp` says. A module's own page at `/` wins over it |
+| `/apps/{appId}`, `/apps/{appId}/` | The same as `/`, with `200` and no redirect, for every app an installed module declares, with or without `<adminUI>` |
+| Anything else under `/apps/` | `404`, also for files a module serves there itself |
+| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it are `404` as at the root |
+| `/modules/$(ModuleId)/...` | `404`, except the storefront plugins below |
+| `/modules/$(ModuleId)/{pluginsDiscoveryFolder}/{appId}/...`, where `{appId}` is an app with `<placement>Hidden</placement>` and no `<adminUI>` | Served: these are the plugins of an app whose UI lives elsewhere, such as `vc-frontend`; the storefront loads them from the platform's address |
+
+The API and `/health` are not affected. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
 
 ## What the platform provides to an admin UI
 
