@@ -68,7 +68,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 * `AdminUIMatcherPolicy`: several pages map `/` — each `Endpoint` admin UI's and the platform's own notice. The policy keeps the page of the admin UI chosen for the request, or the notice when that admin UI has none.
 * `GET api/platform/apps` reports each admin UI's link where it opens: `/` for the root one, `/apps/{appId}` for the others.
 * The notice page and the AngularJS admin answer `HEAD /`, as load balancers probe the site root with it. The notice ranks last, so any other endpoint a module maps at `/` wins over it.
-* `VirtoCommerce:PlatformUI:Enable = false` turns the admin UI off: `/` shows the notice whatever `RootApp` says, and everything under `/apps/{appId}/` of every app that declares `<adminUI>` (the AngularJS admin, Admin Shell) answers `404`. Apps without `<adminUI>` are not affected.
+* `VirtoCommerce:PlatformUI:Enable = false` turns the admin UI off: `/` shows the notice whatever `RootApp` says, and so does the root of every app that declares `<adminUI>` (`/apps/{appId}/`, with or without the trailing slash: the AngularJS admin, Admin Shell), with `200` and no redirect. Any deeper path under those apps answers `404`. Apps without `<adminUI>` are not affected. The notice links to `/docs` only when Swagger is enabled (`VirtoCommerce:Swagger:Enable`).
 
 > **Reverse proxies and WAFs:** while the admin UI is on, under `/apps/{appId}/` of an `Endpoint` admin UI the whole platform is reachable (`/apps/platform/api/...`, `/apps/platform/docs`). Authorization is the same as at the root; rules that allow or block paths by prefix need to cover the `/apps/{appId}/` form too.
 
