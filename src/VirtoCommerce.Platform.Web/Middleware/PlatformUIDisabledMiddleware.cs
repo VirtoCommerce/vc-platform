@@ -66,13 +66,25 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private bool IsUIPath(PathString path)
     {
-        // Web root files are found at "//css/..." too, and on Windows at "/\css/..."
-        var folder = path.Value?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        // Web root files are found at "//css/..." too. On Windows '\' is a separator as well, and a folder name loses its
+        // trailing dots and spaces, so "/x\..\css/..." and "/css./..." lead to the same file.
+        var segments = (path.Value ?? string.Empty)
+            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(x => x != ".")
+            .ToList();
 
-        if (folder is null)
+        if (segments.Count == 0)
         {
             return false;
         }
+
+        // The server resolves ".." between '/', so one that is left came with a '\'
+        if (segments.Contains(".."))
+        {
+            return true;
+        }
+
+        var folder = segments[0].TrimEnd('.', ' ');
 
         return folder.EqualsIgnoreCase(ModulesFolder)
             ? !IsHiddenAppPlugin(path)
@@ -81,12 +93,6 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private bool IsHiddenAppPlugin(PathString path)
     {
-        // Windows takes '\' for a separator, so "..\" would lead out of the plugin folder
-        if (path.Value.Contains('\\'))
-        {
-            return false;
-        }
-
         // "/modules/$(ModuleName)/{discoveryFolder}/{appId}/..."
         var segments = path.Value.Split('/', 4);
 
