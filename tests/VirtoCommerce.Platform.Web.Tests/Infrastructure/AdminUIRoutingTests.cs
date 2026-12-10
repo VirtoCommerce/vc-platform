@@ -57,13 +57,14 @@ public class AdminUIRoutingTests
         """;
 
     [Fact]
-    public async Task Root_NoAdminUI_ReturnsPlatformPage()
+    public async Task Root_NoAdminUI_ReturnsPlatformPageSuggestingAnInstall()
     {
         using var host = await CreateHostAsync([SystemOperationsModule]);
 
         var body = await GetAsync(host, "/");
 
         body.Should().Contain("No admin UI is installed");
+        body.Should().Contain("install an admin UI module");
     }
 
     [Fact]
@@ -253,12 +254,12 @@ public class AdminUIRoutingTests
     [Fact]
     public async Task Root_PlatformUIDisabledPathBaseNeedsEncoding_PlatformPageHtmlEncodesTheLinks()
     {
-        using var host = await CreateHostAsync([SystemOperationsModule], enable: false, pathBase: "/a\"b");
+        using var host = await CreateHostAsync([SystemOperationsModule], enable: false, pathBase: "/a&b");
 
         var body = await GetAsync(host, "/");
 
-        body.Should().Contain("&quot;");
-        body.Should().NotContain("/a\"b/");
+        body.Should().Contain("/a&amp;b/health");
+        body.Should().NotContain("/a&b/");
     }
 
     [Fact]
@@ -290,11 +291,24 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
-    public async Task Root_RootAppNoneWithAdminUIsInstalled_SaysNoAdminUIIsServedAtTheRoot()
+    public async Task Root_RootAppNoneWithAdminUIsInstalled_SaysNoneIsServedAtTheRootAndDoesNotSuggestInstalling()
     {
         using var host = await CreateHostAsync([AngularJsModule], rootApp: "none");
 
-        (await GetAsync(host, "/")).Should().Contain("No admin UI is served at the site root");
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("No admin UI is served at the site root");
+        body.Should().NotContain("install an admin UI module");
+    }
+
+    [Fact]
+    public async Task Root_PathBaseWithAReservedCharacter_LinksKeepItEscaped()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], pathBase: "/a#b");
+
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("href=\"/a%23b/health\"");
     }
 
     [Theory]

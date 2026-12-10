@@ -18,7 +18,8 @@ public static class EndpointRouteBuilderExtensions
     /// page and the admin UI pages mapped at "/"; its order (int.MaxValue, the lowest precedence) lets any other
     /// endpoint a module maps at "/" win over it. HEAD is answered too: load balancers probe "/" with it.
     /// <see cref="Infrastructure.AdminUI.AdminUIMiddleware"/> sends the root of every admin UI app mount here too while
-    /// <see cref="PlatformUIOptions.Enable"/> is false, so those addresses answer 200 with this page instead of 404 or a redirect.
+    /// <see cref="PlatformUIOptions.Enable"/> is false, so those addresses answer 200 with this page instead of 404 or a redirect,
+    /// and as at "/" an endpoint a module maps at "/" wins over this page there too.
     /// The link to the API documentation is shown only when Swagger is enabled.
     /// </summary>
     public static IEndpointConventionBuilder MapPlatformLandingPage(this IEndpointRouteBuilder endpoints)
@@ -27,9 +28,9 @@ public static class EndpointRouteBuilderExtensions
             .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptionsMonitor<PlatformUIOptions> options, IOptions<SwaggerPlatformOptions> swaggerOptions, IAdminUIAppService adminUIAppService) =>
             {
                 var uiOptions = options.CurrentValue;
-                var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.Value);
+                var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.ToUriComponent());
                 var reason = GetNoAdminUIReason(uiOptions, adminUIAppService);
-                var installHint = uiOptions.Enable ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
+                var installHint = uiOptions.Enable && !adminUIAppService.GetAdminUIs().Any() ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
                 var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""
