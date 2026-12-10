@@ -70,6 +70,29 @@ public class ApiCookieRedirectHandlerTests
         context.Response.Headers.Location.ToString().Should().Be(LoginUri);
     }
 
+    [Fact]
+    public async Task ForbidAsync_ApiPath_SetsForbiddenAndDoesNotRedirect()
+    {
+        var context = CreateContext("/api/platform/security/users/search");
+
+        await ApiCookieRedirectHandler.ForbidAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.Headers.Location.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ForbidAsync_NonApiPath_SetsForbiddenAndDoesNotRedirect()
+    {
+        // There is no access-denied page, a redirect would end in a 404.
+        var context = CreateContext("/");
+
+        await ApiCookieRedirectHandler.ForbidAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.Headers.Location.Should().BeEmpty();
+    }
+
     private static RedirectContext<CookieAuthenticationOptions> CreateContext(string path, bool isAjax = false)
     {
         var httpContext = new DefaultHttpContext();
