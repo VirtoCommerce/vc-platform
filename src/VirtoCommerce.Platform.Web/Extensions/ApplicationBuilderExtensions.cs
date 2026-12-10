@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
+using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Modularity.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Modules;
@@ -89,10 +94,33 @@ namespace VirtoCommerce.Platform.Web.Extensions
 
         public static IApplicationBuilder UseModulesAndAppsFiles(this IApplicationBuilder app)
         {
-            var localModules = ModuleBootstrapper.Instance.GetInstalledModules();
+            return app.UseModulesAndAppsFiles(ModuleBootstrapper.Instance.GetInstalledModules());
+        }
 
-            foreach (var module in localModules)
+        public static IApplicationBuilder UseModulesAndAppsFiles(this IApplicationBuilder app, IEnumerable<ManifestModuleInfo> modules)
+        {
+            var uiOptions = app.ApplicationServices.GetRequiredService<IOptionsMonitor<PlatformUIOptions>>();
+
+            foreach (var module in modules)
             {
+                // Step 1 serves the module's whole folder, the content of its admin UI apps included: while the admin UI
+                // is turned off that content answers 404 here as well as under /apps/{appId}/
+                var adminUIContentPaths = module.Apps
+                    .Where(x => x.AdminUI != null)
+                    .Select(x => new PathString($"/modules/$({module.ModuleName})/{GetAppContentRelativePath(x)}"))
+                    .ToList();
+
+                if (adminUIContentPaths.Count > 0)
+                {
+                    app.UseWhen(
+                        context => !uiOptions.CurrentValue.Enable && adminUIContentPaths.Any(x => context.Request.Path.StartsWithSegments(x)),
+                        branch => branch.Run(context =>
+                        {
+                            context.Response.StatusCode = StatusCodes.Status404NotFound;
+                            return Task.CompletedTask;
+                        }));
+                }
+
                 // Step 1. Enables static file serving for module
                 // Disable FileSystemWatcher to prevent directory handle lock (allows module update/uninstall at runtime)
                 app.UseStaticFiles(new StaticFileOptions()
@@ -129,6 +157,11 @@ namespace VirtoCommerce.Platform.Web.Extensions
             }
 
             return app;
+        }
+
+        private static string GetAppContentRelativePath(ManifestAppInfo app)
+        {
+            return string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath.Replace('\\', '/').Trim('/');
         }
     }
 

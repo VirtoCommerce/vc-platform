@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -28,7 +27,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Infrastructure;
 
 /// <summary>
 /// An <see cref="AdminUIHosting.App"/> admin UI at the site root, through the static-file middlewares the platform
-/// registers for an app (the UseDefaultFiles + UseStaticFiles pair of UseModulesAndAppsFiles) rather than stand-in endpoints.
+/// registers for a module and its apps (UseModulesAndAppsFiles itself) rather than stand-in endpoints.
 /// </summary>
 public sealed class AdminUIStaticAppTests : IDisposable
 {
@@ -40,13 +39,14 @@ public sealed class AdminUIStaticAppTests : IDisposable
 
     private const string IndexHtml = "<html><script type=\"module\" src=\"/apps/admin-shell/index123.js\"></script></html>";
 
-    private readonly string _appFolder;
+    private readonly string _moduleFolder;
 
     public AdminUIStaticAppTests()
     {
-        _appFolder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "admin-shell-app-" + Guid.NewGuid().ToString("N"))).FullName;
-        File.WriteAllText(Path.Combine(_appFolder, "index.html"), IndexHtml);
-        File.WriteAllText(Path.Combine(_appFolder, "index123.js"), "console.log('shell')");
+        _moduleFolder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "admin-shell-module-" + Guid.NewGuid().ToString("N"))).FullName;
+        var appFolder = Directory.CreateDirectory(Path.Combine(_moduleFolder, "Content", "admin-shell")).FullName;
+        File.WriteAllText(Path.Combine(appFolder, "index.html"), IndexHtml);
+        File.WriteAllText(Path.Combine(appFolder, "index123.js"), "console.log('shell')");
     }
 
     [Theory]
@@ -97,17 +97,40 @@ public sealed class AdminUIStaticAppTests : IDisposable
         html.Should().Contain("The admin UI is turned off");
     }
 
+    [Fact]
+    public async Task Get_AppFileWithAdminUIOff_IsNotServed()
+    {
+        using var host = await CreateHostAsync(enable: false);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync("/apps/admin-shell/index123.js", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.NotFound)]
+    public async Task Get_AppFileThroughTheModuleFolder_IsServedOnlyWhileTheAdminUIIsOn(bool enable, HttpStatusCode expected)
+    {
+        using var host = await CreateHostAsync(enable);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync("/modules/$(VirtoCommerce.AdminShell)/Content/admin-shell/index123.js", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(expected);
+    }
+
     public void Dispose()
     {
-        Directory.Delete(_appFolder, recursive: true);
+        Directory.Delete(_moduleFolder, recursive: true);
     }
 
     private Task<IHost> CreateHostAsync(bool enable = true)
     {
-        var modules = new List<ManifestModuleInfo>
-        {
-            new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(AdminShellModule)))),
-        };
+        var module = new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(AdminShellModule))));
+        module.FullPhysicalPath = _moduleFolder;
+        var modules = new List<ManifestModuleInfo> { module };
         var moduleService = new Mock<IModuleService>();
         moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
@@ -129,10 +152,7 @@ public sealed class AdminUIStaticAppTests : IDisposable
                     // The order of Startup.ConfigureRequestPipeline: admin UI routing, routing, then the apps' static files
                     app.UseMiddleware<AdminUIMiddleware>();
                     app.UseRouting();
-
-                    var appPath = new PathString("/apps/admin-shell");
-                    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = new PhysicalFileProvider(_appFolder), RequestPath = appPath });
-                    app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(_appFolder), RequestPath = appPath });
+                    app.UseModulesAndAppsFiles(modules);
 
                     app.UseEndpoints(endpoints => endpoints.MapPlatformLandingPage());
                 }))
