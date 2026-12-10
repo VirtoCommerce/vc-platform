@@ -17,13 +17,15 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers;
 public class HomeControllerTests
 {
     [Fact]
-    public async Task Index_PlatformUIDisabled_ReturnsNotFound()
+    public async Task Index_PlatformUIDisabled_ReturnsAdminUITurnedOffPage()
     {
         var controller = CreateController(new PlatformUIOptions { Enable = false });
 
         var result = await controller.Index();
 
-        result.Should().BeOfType<NotFoundResult>();
+        var content = result.Should().BeOfType<ContentResult>().Subject;
+        content.ContentType.Should().Be("text/html; charset=utf-8");
+        content.Content.Should().Contain("The admin UI is turned off on this instance.");
     }
 
     private static HomeController CreateController(PlatformUIOptions platformUIOptions)
