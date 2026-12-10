@@ -96,6 +96,21 @@ public class AdminUIApiTests
     }
 
     [Fact]
+    public async Task GetAdminUIContext_PlatformUIOptionsChangeAtRuntime_FollowsTheCurrentValue()
+    {
+        var current = new PlatformUIOptions { Enable = true };
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(() => current);
+
+        var enabledResult = await CommonController(new AdminUIContext(), options.Object).GetAdminUIContext();
+        current = new PlatformUIOptions { Enable = false };
+        var disabledResult = await CommonController(new AdminUIContext(), options.Object).GetAdminUIContext();
+
+        enabledResult.Result.Should().BeOfType<OkObjectResult>();
+        disabledResult.Result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
     public async Task GetAdminUIContext_Enabled_ReturnsTheContext()
     {
         var context = new AdminUIContext { PlatformVersion = "3.1093.0" };
@@ -176,13 +191,18 @@ public class AdminUIApiTests
 
     private static CommonController CommonController(AdminUIContext context, bool enable)
     {
+        return CommonController(context, PlatformUIOptionsMonitor(new PlatformUIOptions { Enable = enable }));
+    }
+
+    private static CommonController CommonController(AdminUIContext context, IOptionsMonitor<PlatformUIOptions> platformUIOptions)
+    {
         var provider = new Mock<IAdminUIContextProvider>();
         provider.Setup(x => x.GetContextAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(context);
 
         return new CommonController(
             Mock.Of<ICountriesService>(),
             Options.Create(new LoginPageUIOptions()),
-            Options.Create(new PlatformUIOptions { Enable = enable }),
+            platformUIOptions,
             provider.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
@@ -198,9 +218,17 @@ public class AdminUIApiTests
             Options.Create(platformOptions),
             Options.Create(new LocalStorageModuleCatalogOptions { RefreshProbingFolderOnStart = refreshProbingFolder }),
             Options.Create(new PushNotificationOptions { ForceWebSockets = forceWebSockets }),
-            Options.Create(new PlatformUIOptions()),
+            PlatformUIOptionsMonitor(new PlatformUIOptions()),
             new LicenseProvider(Options.Create(platformOptions), () => repository.Object),
             Mock.Of<ISettingsManager>(),
             Service(modules));
+    }
+
+    private static IOptionsMonitor<PlatformUIOptions> PlatformUIOptionsMonitor(PlatformUIOptions value)
+    {
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(value);
+
+        return options.Object;
     }
 }
