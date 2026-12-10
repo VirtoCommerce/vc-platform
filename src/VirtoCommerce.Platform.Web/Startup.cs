@@ -768,6 +768,9 @@ namespace VirtoCommerce.Platform.Web
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env, ILogger<Startup> logger)
         {
+            // While the UI is disabled, stops requests for UI files. First, so nothing can serve them ahead of it.
+            app.UseMiddleware<PlatformUIDisabledMiddleware>();
+
             // Let IPlatformStartup implementations add early middleware (e.g., config refresh)
             ModuleBootstrapper.Instance.RunConfigure(app, Configuration);
 
