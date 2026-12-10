@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -194,32 +193,21 @@ public class AdminUIRoutingTests
     {
         using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);
 
-        (await GetAsync(host, "/")).Should().Contain("The admin UI is turned off");
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("The admin UI is turned off");
+        body.Should().NotContain("install an admin UI module");
     }
 
-    [Fact]
-    public async Task Root_PlatformUIDisabled_DoesNotSuggestInstallingAnAdminUIModule()
+    [Theory]
+    [InlineData(AdminShellModule, "/apps/admin-shell/")]
+    [InlineData(AngularJsModule, "/apps/platform/")]
+    [InlineData(AngularJsModule, "/apps/platform")]
+    public async Task AppPath_PlatformUIDisabled_AdminUIRootShowsPlatformPageWithoutRedirect(string manifest, string path)
     {
-        using var host = await CreateHostAsync([AngularJsModule], enable: false);
+        using var host = await CreateHostAsync([manifest], enable: false);
 
-        (await GetAsync(host, "/")).Should().NotContain("install an admin UI module");
-    }
-
-    [Fact]
-    public async Task AppPath_PlatformUIDisabled_StaticAdminUIRootShowsPlatformPage()
-    {
-        using var host = await CreateHostAsync([AdminShellModule], enable: false);
-
-        (await GetAsync(host, "/apps/admin-shell/")).Should().Contain("The admin UI is turned off on this instance.");
-    }
-
-    [Fact]
-    public async Task AppPath_PlatformUIDisabled_EndpointAdminUIRootShowsPlatformPageWithoutRedirect()
-    {
-        using var host = await CreateHostAsync([AngularJsModule], enable: false);
-
-        (await GetAsync(host, "/apps/platform/")).Should().Contain("The admin UI is turned off on this instance.");
-        (await GetAsync(host, "/apps/platform")).Should().Contain("The admin UI is turned off on this instance.");
+        (await GetAsync(host, path)).Should().Contain("The admin UI is turned off on this instance.");
     }
 
     [Theory]
@@ -282,23 +270,17 @@ public class AdminUIRoutingTests
         (await GetAsync(host, "/")).Should().Contain("The admin UI is turned off on this instance.");
     }
 
-    [Fact]
-    public async Task Root_SwaggerDisabled_PlatformPageHasNoLinkToTheApiDocumentation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Root_SwaggerEnable_PlatformPageLinksToTheApiDocumentationOnlyWhenSwaggerIsOn(bool swaggerEnable)
     {
-        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: false);
+        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: swaggerEnable);
 
         var body = await GetAsync(host, "/");
 
-        body.Should().NotContain("/docs");
+        body.Contains("/docs").Should().Be(swaggerEnable);
         body.Should().Contain("/health");
-    }
-
-    [Fact]
-    public async Task Root_SwaggerEnabled_PlatformPageLinksToTheApiDocumentation()
-    {
-        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: true);
-
-        (await GetAsync(host, "/")).Should().Contain("/docs");
     }
 
     [Fact]
@@ -358,6 +340,11 @@ public class AdminUIRoutingTests
 
     private static AdminUIAppService CreateService(IEnumerable<string> manifests, string rootApp = null, bool enable = true)
     {
+        return CreateService(manifests, CreateOptionsMonitor(rootApp, enable));
+    }
+
+    private static AdminUIAppService CreateService(IEnumerable<string> manifests, IOptionsMonitor<PlatformUIOptions> optionsMonitor)
+    {
         var modules = manifests
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
@@ -365,16 +352,23 @@ public class AdminUIRoutingTests
         var moduleService = new Mock<IModuleService>();
         moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
 
+        return new AdminUIAppService(moduleService.Object, optionsMonitor, NullLogger<AdminUIAppService>.Instance);
+    }
+
+    private static IOptionsMonitor<PlatformUIOptions> CreateOptionsMonitor(string rootApp, bool enable)
+    {
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
         options.Setup(x => x.CurrentValue).Returns(new PlatformUIOptions { RootApp = rootApp, Enable = enable });
 
-        return new AdminUIAppService(moduleService.Object, options.Object, NullLogger<AdminUIAppService>.Instance);
+        return options.Object;
     }
 
     private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true,
-        string pathBase = null, ICollection<string> pathsAfterRequest = null, IOptionsMonitor<PlatformUIOptions> optionsMonitor = null)
+        string pathBase = null, List<string> pathsAfterRequest = null, IOptionsMonitor<PlatformUIOptions> optionsMonitor = null)
     {
-        var service = CreateService(manifests, rootApp, enable);
+        // One monitor for the service and for everything resolved from DI, so a runtime change reaches all of them
+        optionsMonitor ??= CreateOptionsMonitor(rootApp, enable);
+        var service = CreateService(manifests, optionsMonitor);
 
         return new HostBuilder()
             .ConfigureWebHost(webBuilder => webBuilder
@@ -384,11 +378,7 @@ public class AdminUIRoutingTests
                     services.AddSingleton<IAdminUIAppService>(service);
                     services.Configure<PlatformUIOptions>(options => options.Enable = enable);
                     services.Configure<SwaggerPlatformOptions>(options => options.Enable = swaggerEnable);
-                    if (optionsMonitor != null)
-                    {
-                        // The monitor a test controls, while IOptions keeps the startup value
-                        services.Replace(ServiceDescriptor.Singleton(optionsMonitor));
-                    }
+                    services.AddSingleton(optionsMonitor);
                     services.AddSingleton<MatcherPolicy, AdminUIMatcherPolicy>();
                     services.AddControllersWithViews()
                         .ConfigureApplicationPartManager(manager => manager.ApplicationParts.Clear())

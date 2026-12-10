@@ -30,35 +30,13 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
 
         foreach (var adminUI in adminUIAppService.GetAdminUIs())
         {
-            if (!options.CurrentValue.Enable && request.Path.StartsWithSegments(adminUI.Path, out var offRemaining))
+            if (TryHandleAdminUIPath(context, adminUI, out var handled))
             {
-                if (!offRemaining.HasValue || offRemaining == "/")
-                {
-                    // The root of the mount answers like the site root: the platform's own page, 200, no redirect.
-                    return InvokeDisabledMountRootAsync(context);
-                }
-
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return Task.CompletedTask;
-            }
-
-            if (adminUI.Hosting == AdminUIHosting.Endpoint &&
-                request.Path.StartsWithSegments(adminUI.Path, out _, out var remaining))
-            {
-                if (!remaining.HasValue)
-                {
-                    // Relative URLs of the page resolve against /apps/{appId}/ only with the trailing slash.
-                    // The Location is relative ("platform/", resolved against /apps/platform) and built from the
-                    // manifest's app id only: nothing from the request (path casing, query, forwarded prefix) goes in it.
-                    context.Response.Redirect($"{adminUI.Id}/");
-                    return Task.CompletedTask;
-                }
-
-                return InvokeMountedAsync(context, remaining, adminUI.Id, adminUI.Path);
+                return handled;
             }
         }
 
-        if (request.Path == "/" || !request.Path.HasValue)
+        if (IsRoot(request.Path))
         {
             var root = adminUIAppService.GetRootAdminUI();
 
@@ -75,25 +53,51 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
         return next(context);
     }
 
-    // The original path is restored afterwards, so request telemetry records /apps/{appId}/ and not /
-    private async Task InvokeDisabledMountRootAsync(HttpContext context)
+    private bool TryHandleAdminUIPath(HttpContext context, AdminUIApp adminUI, out Task handled)
     {
-        var request = context.Request;
-        var originalPath = request.Path;
+        handled = null;
 
-        request.Path = "/";
-        context.Features.Set(new AdminUIRequestFeature(null, mountPath: null));
+        if (!context.Request.Path.StartsWithSegments(adminUI.Path, out var remaining))
+        {
+            return false;
+        }
 
-        try
+        if (!options.CurrentValue.Enable)
         {
-            await next(context);
+            if (IsRoot(remaining))
+            {
+                // The root of the mount answers like the site root: the platform's own page, 200, no redirect
+                handled = InvokeMountedAsync(context, "/", appId: null, mountPath: null);
+                return true;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            handled = Task.CompletedTask;
+            return true;
         }
-        finally
+
+        if (adminUI.Hosting != AdminUIHosting.Endpoint)
         {
-            request.Path = originalPath;
+            return false;
         }
+
+        if (!remaining.HasValue)
+        {
+            // Relative URLs of the page resolve against /apps/{appId}/ only with the trailing slash.
+            // The Location is relative ("platform/", resolved against /apps/platform) and built from the
+            // manifest's app id only: nothing from the request (path casing, query, forwarded prefix) goes in it.
+            context.Response.Redirect($"{adminUI.Id}/");
+            handled = Task.CompletedTask;
+            return true;
+        }
+
+        handled = InvokeMountedAsync(context, remaining, adminUI.Id, adminUI.Path);
+        return true;
     }
 
+    private static bool IsRoot(PathString path) => !path.HasValue || path == "/";
+
+    // The original path is restored afterwards, so request telemetry records the address that came in
     private async Task InvokeMountedAsync(HttpContext context, PathString remaining, string appId, string mountPath)
     {
         var request = context.Request;
