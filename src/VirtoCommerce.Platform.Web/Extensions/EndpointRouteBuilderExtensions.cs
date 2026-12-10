@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
+using VirtoCommerce.Platform.Core.Swagger;
 
 namespace VirtoCommerce.Platform.Web.Extensions;
 
@@ -16,14 +17,19 @@ public static class EndpointRouteBuilderExtensions
     /// picks the one served at "/". <see cref="Infrastructure.AdminUI.AdminUIMatcherPolicy"/> chooses between this
     /// page and the admin UI pages mapped at "/"; its order (int.MaxValue, the lowest precedence) lets any other
     /// endpoint a module maps at "/" win over it. HEAD is answered too: load balancers probe "/" with it.
+    /// <see cref="Infrastructure.AdminUI.AdminUIMiddleware"/> sends the root of every admin UI app mount here too while
+    /// <see cref="PlatformUIOptions.Enable"/> is false, so those addresses answer 200 with this page instead of 404 or a redirect.
+    /// The link to the API documentation is shown only when Swagger is enabled.
     /// </summary>
     public static IEndpointConventionBuilder MapPlatformLandingPage(this IEndpointRouteBuilder endpoints)
     {
         return endpoints
-            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptions<PlatformUIOptions> options, IAdminUIAppService adminUIAppService) =>
+            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptions<PlatformUIOptions> options, IOptions<SwaggerPlatformOptions> swaggerOptions, IAdminUIAppService adminUIAppService) =>
             {
                 var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.Value);
                 var reason = GetNoAdminUIReason(options.Value, adminUIAppService);
+                var installHint = options.Value.Enable ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
+                var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""
                     <!DOCTYPE html>
@@ -39,9 +45,9 @@ public static class EndpointRouteBuilderExtensions
                     <body>
                         <h1>Virto Commerce Platform</h1>
                         <p>The platform is running. {{reason}}</p>
-                        <p>To use the back office, install an admin UI module.</p>
+                        {{installHint}}
                         <ul>
-                            <li><a href="{{pathBase}}/docs">API documentation</a></li>
+                            {{docsLink}}
                             <li><a href="{{pathBase}}/health">Health</a></li>
                         </ul>
                     </body>

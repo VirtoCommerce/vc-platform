@@ -17,9 +17,10 @@ namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 /// the address stays <c>/</c>); for an <see cref="AdminUIHosting.Endpoint"/> one, or none, <see cref="AdminUIMatcherPolicy"/>
 /// picks the page.</item>
 /// </list>
-/// While <see cref="PlatformUIOptions.Enable"/> is false, everything under the path of any admin UI answers 404, whatever
-/// hosts it: the static files of an <see cref="AdminUIHosting.App"/> one are served by middleware after this one, and the
-/// modules do not all check the flag themselves.
+/// While <see cref="PlatformUIOptions.Enable"/> is false, the path of any admin UI itself (<c>/apps/{appId}</c> with or
+/// without the trailing slash) is handled as the site root, which shows the platform's own page with 200, and everything
+/// below it answers 404, whatever hosts it: the static files of an <see cref="AdminUIHosting.App"/> one are served by
+/// middleware after this one, and the modules do not all check the flag themselves.
 /// </summary>
 public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIAppService, IOptionsMonitor<PlatformUIOptions> options)
 {
@@ -29,8 +30,17 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
 
         foreach (var adminUI in adminUIAppService.GetAdminUIs())
         {
-            if (!options.CurrentValue.Enable && request.Path.StartsWithSegments(adminUI.Path))
+            if (!options.CurrentValue.Enable && request.Path.StartsWithSegments(adminUI.Path, out var offRemaining))
             {
+                if (!offRemaining.HasValue || offRemaining == "/")
+                {
+                    // The root of the mount answers like the site root: the platform's own page, 200, no redirect.
+                    request.Path = "/";
+                    context.Features.Set(new AdminUIRequestFeature(null, mountPath: null));
+
+                    return next(context);
+                }
+
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return Task.CompletedTask;
             }
