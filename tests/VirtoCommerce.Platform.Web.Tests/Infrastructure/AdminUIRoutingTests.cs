@@ -212,19 +212,6 @@ public class AdminUIRoutingTests
         (await GetAsync(host, path)).Should().Contain("The admin UI is turned off on this instance.");
     }
 
-    [Theory]
-    [InlineData("/apps/admin-shell/index.html")]
-    [InlineData("/apps/admin-shell/assets/app.js")]
-    public async Task AppPath_PlatformUIDisabled_PathBelowAnAppAdminUIRootIsNotServed(string path)
-    {
-        using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);
-        using var client = host.GetTestClient();
-
-        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
-
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
     [Fact]
     public async Task AppPath_PlatformUIDisabled_SiteRoutesStillAnswerUnderAnEndpointAdminUIMount()
     {

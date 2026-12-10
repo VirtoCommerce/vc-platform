@@ -62,7 +62,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 
 ## How the platform routes
 
-* `AdminUIMiddleware`, first in the request pipeline (so module hooks, the API no-cache headers, error handling, static files and routing all see the rewritten path):
+* `AdminUIMiddleware`, early in the request pipeline (so module hooks, the API no-cache headers, error handling, static files and routing all see the rewritten path):
     * a request under `/apps/{appId}/` of an `Endpoint` admin UI is handled as if it came to the site root (`/apps/platform/api/...` as `/api/...`); the path base is unchanged, so cookies, token issuers and generated URLs stay those of the site root, and `AdminUIRequestFeature` tells the page its mount path. `/apps/{appId}` without the slash redirects to it;
     * `/` goes to the root admin UI: for an `App` one the path becomes `/apps/{appId}/`; otherwise the choice is left to the next step.
 * `AdminUIMatcherPolicy`: several pages map `/` — each `Endpoint` admin UI's and the platform's own notice. The policy keeps the page of the admin UI chosen for the request, or the notice when that admin UI has none.
@@ -85,7 +85,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 | `/modules/$(ModuleId)/...` | `404`, except the storefront plugins below |
 | `/modules/$(ModuleId)/{pluginsDiscoveryFolder}/{appId}/...`, where `{appId}` is an app with `<placement>Hidden</placement>` and no `<adminUI>` | Served: these are the plugins of an app whose UI lives elsewhere, such as `vc-frontend`; the storefront loads them from the platform's address |
 
-The API and `/health` are not affected. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
+The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
 
 ## What the platform provides to an admin UI
 

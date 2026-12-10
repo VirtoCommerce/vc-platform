@@ -16,11 +16,11 @@ namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 /// </list>
 /// Two things under those paths are not UI of this instance and stay available: the site's own routes under the mount of an
 /// <see cref="AdminUIHosting.Endpoint"/> admin UI (<c>/apps/platform/api/...</c>, see <see cref="AdminUIMiddleware"/>), and the
-/// plugins of <see cref="AppPlacement.Hidden"/> apps, which a storefront loads from the platform's address.
+/// plugins of <see cref="AppPlacement.Hidden"/> apps that are no admin UI, which a storefront loads from the platform's address.
 /// </summary>
 /// <remarks>
-/// Runs first in the pipeline, and not where the platform serves these files, because modules also serve files of their own
-/// under <c>/apps/</c>.
+/// Runs ahead of module hooks and static files, and not where the platform serves these files, because modules also serve
+/// files of their own under <c>/apps/</c>.
 /// </remarks>
 public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IOptionsMonitor<PlatformUIOptions> options)
 {
