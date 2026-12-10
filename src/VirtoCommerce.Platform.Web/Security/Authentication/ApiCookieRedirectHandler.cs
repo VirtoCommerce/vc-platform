@@ -33,6 +33,17 @@ public static class ApiCookieRedirectHandler
     }
 
     /// <summary>
+    /// Answers 403 to every request the cookie handler forbids. The platform has no access-denied page, so a redirect
+    /// to the default AccessDeniedPath would only end in a 404.
+    /// </summary>
+    public static Task ForbidAsync(RedirectContext<CookieAuthenticationOptions> context)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// A request is treated as an API request when it targets the API path prefix, or when the client marks it
     /// as an AJAX request. The latter preserves the behavior of the replaced built-in handler, which SignalR
     /// hub negotiation depends on.

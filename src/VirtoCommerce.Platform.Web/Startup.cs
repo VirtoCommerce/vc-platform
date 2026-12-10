@@ -598,13 +598,14 @@ namespace VirtoCommerce.Platform.Web
                 options.SlidingExpiration = authorizationOptions?.CookieSlidingExpiration ?? true;
                 options.LoginPath = "/";
 
-                // Return 401/403 for API requests instead of redirecting them to the login page.
+                // API requests get 401 instead of a redirect to the login page; a forbidden request gets 403 whatever
+                // it is, as there is no access-denied page to redirect to.
                 // The mixed authentication scheme forwards anonymous requests to the cookie handler, so without this
                 // an expired session makes the API answer with a 302 to the login page instead of a status code.
                 // Assign the delegates instead of replacing options.Events: the instance created by AddIdentity
                 // carries OnValidatePrincipal, which runs the security stamp validation.
                 options.Events.OnRedirectToLogin = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status401Unauthorized);
-                options.Events.OnRedirectToAccessDenied = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status403Forbidden);
+                options.Events.OnRedirectToAccessDenied = ApiCookieRedirectHandler.ForbidAsync;
             });
 
             services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);

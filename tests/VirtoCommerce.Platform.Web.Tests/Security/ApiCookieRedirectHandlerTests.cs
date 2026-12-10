@@ -70,6 +70,22 @@ public class ApiCookieRedirectHandlerTests
         context.Response.Headers.Location.ToString().Should().Be(LoginUri);
     }
 
+    [Theory]
+    // The platform has no access-denied page: the default AccessDeniedPath would end in a 404, so no request is redirected.
+    [InlineData("/api/platform/security/users/search", false)]
+    [InlineData("/", false)]
+    [InlineData("/connect/authorize", false)]
+    [InlineData("/pushNotificationHub/negotiate", true)]
+    public async Task ForbidAsync_AnyRequest_SetsForbiddenAndDoesNotRedirect(string path, bool isAjax)
+    {
+        var context = CreateContext(path, isAjax);
+
+        await ApiCookieRedirectHandler.ForbidAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.Headers.Location.Should().BeEmpty();
+    }
+
     private static RedirectContext<CookieAuthenticationOptions> CreateContext(string path, bool isAjax = false)
     {
         var httpContext = new DefaultHttpContext();
