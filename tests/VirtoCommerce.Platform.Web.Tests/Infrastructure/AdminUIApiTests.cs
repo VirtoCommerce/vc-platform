@@ -122,6 +122,22 @@ public class AdminUIApiTests
     }
 
     [Fact]
+    public async Task GetContextAsync_PlatformUIOptionsChangeAtRuntime_ReportsTheCurrentEnvironmentBanner()
+    {
+        var current = new PlatformUIOptions { EnvironmentBanner = new EnvironmentBannerOptions { Name = "before" } };
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(() => current);
+        var provider = ContextProvider(Modules(AngularJsModule), new PlatformOptions(), platformUIOptions: options.Object);
+
+        var before = await provider.GetContextAsync(TestContext.Current.CancellationToken);
+        current = new PlatformUIOptions { EnvironmentBanner = new EnvironmentBannerOptions { Name = "after" } };
+        var after = await provider.GetContextAsync(TestContext.Current.CancellationToken);
+
+        before.EnvironmentBanner.Name.Should().Be("before");
+        after.EnvironmentBanner.Name.Should().Be("after");
+    }
+
+    [Fact]
     public async Task GetContextAsync_NoLicense_ReportsOptionsAndAdminUIs()
     {
         var modules = Modules(AngularJsModule, AdminShellModule);
@@ -209,7 +225,8 @@ public class AdminUIApiTests
         };
     }
 
-    private static AdminUIContextProvider ContextProvider(List<ManifestModuleInfo> modules, PlatformOptions platformOptions, bool refreshProbingFolder = true, bool forceWebSockets = false)
+    private static AdminUIContextProvider ContextProvider(List<ManifestModuleInfo> modules, PlatformOptions platformOptions, bool refreshProbingFolder = true, bool forceWebSockets = false,
+        IOptionsMonitor<PlatformUIOptions> platformUIOptions = null)
     {
         var repository = new Mock<IPlatformRepository>();
         repository.Setup(x => x.RawLicenses).Returns(new List<RawLicenseEntity>().AsQueryable());
@@ -218,7 +235,7 @@ public class AdminUIApiTests
             Options.Create(platformOptions),
             Options.Create(new LocalStorageModuleCatalogOptions { RefreshProbingFolderOnStart = refreshProbingFolder }),
             Options.Create(new PushNotificationOptions { ForceWebSockets = forceWebSockets }),
-            PlatformUIOptionsMonitor(new PlatformUIOptions()),
+            platformUIOptions ?? PlatformUIOptionsMonitor(new PlatformUIOptions()),
             new LicenseProvider(Options.Create(platformOptions), () => repository.Object),
             Mock.Of<ISettingsManager>(),
             Service(modules));
