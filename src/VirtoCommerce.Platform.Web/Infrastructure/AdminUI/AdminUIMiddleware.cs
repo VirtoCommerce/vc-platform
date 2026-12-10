@@ -17,10 +17,12 @@ namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 /// the address stays <c>/</c>); for an <see cref="AdminUIHosting.Endpoint"/> one, or none, <see cref="AdminUIMatcherPolicy"/>
 /// picks the page.</item>
 /// </list>
-/// While <see cref="PlatformUIOptions.Enable"/> is false, the path of any admin UI itself (<c>/apps/{appId}</c> with or
-/// without the trailing slash) is handled as the site root, which shows the platform's own page with 200, and everything
-/// below it answers 404, whatever hosts it: the static files of an <see cref="AdminUIHosting.App"/> one are served by
-/// middleware after this one, and the modules do not all check the flag themselves.
+/// While <see cref="PlatformUIOptions.Enable"/> is false, the root of any admin UI (<c>/apps/{appId}</c> with or without the
+/// trailing slash) is handled as the site root, so it shows what <c>/</c> shows: the platform's own page with 200, unless a
+/// module maps its own page at <c>/</c>. Below the root of an <see cref="AdminUIHosting.App"/> admin UI everything answers
+/// 404, as its static files are served by middleware after this one and do not check the flag. Below the root of an
+/// <see cref="AdminUIHosting.Endpoint"/> admin UI the request goes on as when the admin UI is on: those paths are the site's
+/// own routes (<c>/apps/platform/api/...</c> is <c>/api/...</c>), reachable at the root anyway.
 /// </summary>
 public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIAppService, IOptionsMonitor<PlatformUIOptions> options)
 {
@@ -71,9 +73,13 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
                 return true;
             }
 
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            handled = Task.CompletedTask;
-            return true;
+            if (adminUI.Hosting == AdminUIHosting.App)
+            {
+                // The app's static files are served by middleware after this one, which does not check the flag
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                handled = Task.CompletedTask;
+                return true;
+            }
         }
 
         if (adminUI.Hosting != AdminUIHosting.Endpoint)

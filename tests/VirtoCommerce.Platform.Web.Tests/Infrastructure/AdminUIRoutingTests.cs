@@ -213,9 +213,7 @@ public class AdminUIRoutingTests
     [Theory]
     [InlineData("/apps/admin-shell/index.html")]
     [InlineData("/apps/admin-shell/assets/app.js")]
-    [InlineData("/apps/platform/api/ping")]
-    [InlineData("/apps/platform/swagger")]
-    public async Task AppPath_PlatformUIDisabled_PathBelowTheAppRootIsNotServed(string path)
+    public async Task AppPath_PlatformUIDisabled_PathBelowAnAppAdminUIRootIsNotServed(string path)
     {
         using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);
         using var client = host.GetTestClient();
@@ -223,6 +221,14 @@ public class AdminUIRoutingTests
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AppPath_PlatformUIDisabled_SiteRoutesStillAnswerUnderAnEndpointAdminUIMount()
+    {
+        using var host = await CreateHostAsync([AngularJsModule], enable: false);
+
+        (await GetAsync(host, "/apps/platform/api/ping")).Should().Be("pong path=/api/ping base=");
     }
 
     [Fact]
