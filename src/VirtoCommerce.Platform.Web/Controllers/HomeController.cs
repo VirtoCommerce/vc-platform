@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
 using System.Threading.Tasks;
@@ -55,7 +54,8 @@ namespace VirtoCommerce.Platform.Web.Controllers
         {
             if (!_platformUIOptions.Enable)
             {
-                var pathBase = WebUtility.HtmlEncode(Request.PathBase.Value);
+                // Escape for a URL first (a '#', '?' or '%' in the path base would otherwise cut the link), then for HTML.
+                var pathBase = WebUtility.HtmlEncode(Request.PathBase.ToUriComponent());
 
                 return Content(BuildAdminUITurnedOffPage(pathBase, _swaggerPlatformOptions.Enable), "text/html; charset=utf-8");
             }
@@ -111,16 +111,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
 
         private static string BuildAdminUITurnedOffPage(string pathBase, bool showApiDocumentationLink)
         {
-            var links = new List<string>();
-
-            if (showApiDocumentationLink)
-            {
-                links.Add($"""<li><a href="{pathBase}/docs">API documentation</a></li>""");
-            }
-
-            links.Add($"""<li><a href="{pathBase}/health">Health</a></li>""");
-
-            var linkList = string.Join(Environment.NewLine + "        ", links);
+            var docsLink = showApiDocumentationLink ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
             return $$"""
                 <!DOCTYPE html>
@@ -137,7 +128,8 @@ namespace VirtoCommerce.Platform.Web.Controllers
                     <h1>Virto Commerce Platform</h1>
                     <p>The platform is running. The admin UI is turned off on this instance.</p>
                     <ul>
-                        {{linkList}}
+                        {{docsLink}}
+                        <li><a href="{{pathBase}}/health">Health</a></li>
                     </ul>
                 </body>
                 </html>

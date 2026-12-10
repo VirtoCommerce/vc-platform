@@ -21,7 +21,7 @@ public class HomeControllerTests
     [Fact]
     public async Task Index_PlatformUIDisabled_ReturnsAdminUITurnedOffPage()
     {
-        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions());
+        var controller = CreateController(swaggerEnable: false);
 
         var result = await controller.Index();
 
@@ -30,44 +30,48 @@ public class HomeControllerTests
         content.Content.Should().Contain("The admin UI is turned off on this instance.");
     }
 
-    [Fact]
-    public async Task Index_PlatformUIDisabledSwaggerDisabled_OmitsApiDocumentationLink()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Index_PlatformUIDisabled_ShowsApiDocumentationLinkOnlyWhenSwaggerEnabled(bool swaggerEnable)
     {
-        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = false });
+        var controller = CreateController(swaggerEnable);
 
         var result = await controller.Index();
 
         var content = result.Should().BeOfType<ContentResult>().Subject;
-        content.Content.Should().NotContain("/docs");
+        content.Content.Contains("/docs").Should().Be(swaggerEnable);
         content.Content.Should().Contain("/health");
-    }
-
-    [Fact]
-    public async Task Index_PlatformUIDisabledSwaggerEnabled_ShowsApiDocumentationLink()
-    {
-        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = true });
-
-        var result = await controller.Index();
-
-        var content = result.Should().BeOfType<ContentResult>().Subject;
-        content.Content.Should().Contain("""<a href="/docs">API documentation</a>""");
     }
 
     [Fact]
     public async Task Index_PlatformUIDisabledPathBaseNeedsEncoding_HtmlEncodesLinks()
     {
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.PathBase = "/a\"b";
-        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = true }, httpContext);
+        httpContext.Request.PathBase = "/a&b";
+        var controller = CreateController(swaggerEnable: true, httpContext);
 
         var result = await controller.Index();
 
         var content = result.Should().BeOfType<ContentResult>().Subject;
-        content.Content.Should().Contain("&quot;");
-        content.Content.Should().NotContain("/a\"b/");
+        content.Content.Should().Contain("/a&amp;b/health");
+        content.Content.Should().NotContain("/a&b/");
     }
 
-    private static HomeController CreateController(PlatformUIOptions platformUIOptions, SwaggerPlatformOptions swaggerPlatformOptions, HttpContext httpContext = null)
+    [Fact]
+    public async Task Index_PathBaseWithAReservedCharacter_LinksKeepItEscaped()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.PathBase = "/a#b";
+        var controller = CreateController(swaggerEnable: true, httpContext);
+
+        var result = await controller.Index();
+
+        var content = result.Should().BeOfType<ContentResult>().Subject;
+        content.Content.Should().Contain("href=\"/a%23b/health\"");
+    }
+
+    private static HomeController CreateController(bool swaggerEnable, HttpContext httpContext = null)
     {
         var licenseProvider = new LicenseProvider(Options.Create(new PlatformOptions()), () => null);
 
@@ -76,8 +80,8 @@ public class HomeControllerTests
             Options.Create(new WebAnalyticsOptions()),
             Options.Create(new LocalStorageModuleCatalogOptions()),
             Options.Create(new PushNotificationOptions()),
-            Options.Create(platformUIOptions),
-            Options.Create(swaggerPlatformOptions),
+            Options.Create(new PlatformUIOptions { Enable = false }),
+            Options.Create(new SwaggerPlatformOptions { Enable = swaggerEnable }),
             licenseProvider,
             new Mock<ISettingsManager>().Object)
         {
