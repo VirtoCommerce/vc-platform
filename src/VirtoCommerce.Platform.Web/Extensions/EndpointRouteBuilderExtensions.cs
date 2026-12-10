@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -30,7 +29,7 @@ public static class EndpointRouteBuilderExtensions
                 var uiOptions = options.CurrentValue;
                 var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.ToUriComponent());
                 var reason = GetNoAdminUIReason(uiOptions, adminUIAppService);
-                var installHint = uiOptions.Enable && !adminUIAppService.GetAdminUIs().Any() ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
+                var installHint = uiOptions.Enable && adminUIAppService.GetAdminUIs().Count == 0 ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
                 var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""
@@ -69,7 +68,7 @@ public static class EndpointRouteBuilderExtensions
             return "The admin UI is turned off on this instance.";
         }
 
-        return adminUIAppService.GetAdminUIs().Any()
+        return adminUIAppService.GetAdminUIs().Count > 0
             ? "No admin UI is served at the site root of this instance."
             : "No admin UI is installed on this instance.";
     }

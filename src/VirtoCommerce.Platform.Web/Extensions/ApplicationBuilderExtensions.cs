@@ -20,9 +20,10 @@ using static VirtoCommerce.Platform.Core.PlatformConstants.Settings;
 
 namespace VirtoCommerce.Platform.Web.Extensions
 {
-    public static class ApplicationBuilderExtensions
+    public static partial class ApplicationBuilderExtensions
     {
-        private static readonly Regex _repeatedSlashes = new("/{2,}", RegexOptions.Compiled);
+        [GeneratedRegex("/{2,}")]
+        private static partial Regex RepeatedSlashesRegex();
 
         public static IApplicationBuilder UsePlatformSettings(this IApplicationBuilder appBuilder)
         {
@@ -172,7 +173,7 @@ namespace VirtoCommerce.Platform.Web.Extensions
         {
             // The static file provider resolves "a//b" as "a/b", so the guard compares the same normalised form
             var normalizedPath = path.HasValue && path.Value.Contains("//", StringComparison.Ordinal)
-                ? new PathString(_repeatedSlashes.Replace(path.Value, "/"))
+                ? new PathString(RepeatedSlashesRegex().Replace(path.Value, "/"))
                 : path;
 
             return adminUIContentPaths.Any(x => normalizedPath.StartsWithSegments(x));
