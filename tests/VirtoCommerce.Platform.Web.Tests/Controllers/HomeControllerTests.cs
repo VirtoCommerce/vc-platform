@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -7,6 +8,7 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.PushNotifications;
 using VirtoCommerce.Platform.Core.Settings;
+using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Web.Controllers;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Licensing;
@@ -19,7 +21,7 @@ public class HomeControllerTests
     [Fact]
     public async Task Index_PlatformUIDisabled_ReturnsAdminUITurnedOffPage()
     {
-        var controller = CreateController(new PlatformUIOptions { Enable = false });
+        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions());
 
         var result = await controller.Index();
 
@@ -28,7 +30,30 @@ public class HomeControllerTests
         content.Content.Should().Contain("The admin UI is turned off on this instance.");
     }
 
-    private static HomeController CreateController(PlatformUIOptions platformUIOptions)
+    [Fact]
+    public async Task Index_PlatformUIDisabledSwaggerDisabled_OmitsApiDocumentationLink()
+    {
+        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = false });
+
+        var result = await controller.Index();
+
+        var content = result.Should().BeOfType<ContentResult>().Subject;
+        content.Content.Should().NotContain("/docs");
+        content.Content.Should().Contain("/health");
+    }
+
+    [Fact]
+    public async Task Index_PlatformUIDisabledSwaggerEnabled_ShowsApiDocumentationLink()
+    {
+        var controller = CreateController(new PlatformUIOptions { Enable = false }, new SwaggerPlatformOptions { Enable = true });
+
+        var result = await controller.Index();
+
+        var content = result.Should().BeOfType<ContentResult>().Subject;
+        content.Content.Should().Contain("""<a href="/docs">API documentation</a>""");
+    }
+
+    private static HomeController CreateController(PlatformUIOptions platformUIOptions, SwaggerPlatformOptions swaggerPlatformOptions)
     {
         var licenseProvider = new LicenseProvider(Options.Create(new PlatformOptions()), () => null);
 
@@ -38,7 +63,11 @@ public class HomeControllerTests
             Options.Create(new LocalStorageModuleCatalogOptions()),
             Options.Create(new PushNotificationOptions()),
             Options.Create(platformUIOptions),
+            Options.Create(swaggerPlatformOptions),
             licenseProvider,
-            new Mock<ISettingsManager>().Object);
+            new Mock<ISettingsManager>().Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
     }
 }

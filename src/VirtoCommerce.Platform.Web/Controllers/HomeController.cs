@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +12,7 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.PushNotifications;
 using VirtoCommerce.Platform.Core.Settings;
+using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Licensing;
 using VirtoCommerce.Platform.Web.Model.Home;
@@ -25,6 +28,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
         private readonly LocalStorageModuleCatalogOptions _localStorageModuleCatalogOptions;
         private readonly LicenseProvider _licenseProvider;
         private readonly PlatformUIOptions _platformUIOptions;
+        private readonly SwaggerPlatformOptions _swaggerPlatformOptions;
         private readonly ISettingsManager _settingsManager;
 
         public HomeController(
@@ -33,6 +37,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
             IOptions<LocalStorageModuleCatalogOptions> localStorageModuleCatalogOptions,
             IOptions<PushNotificationOptions> pushNotificationOptions,
             IOptions<PlatformUIOptions> platformUIOptions,
+            IOptions<SwaggerPlatformOptions> swaggerPlatformOptions,
             LicenseProvider licenseProvider,
             ISettingsManager settingsManager)
         {
@@ -41,6 +46,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
             _localStorageModuleCatalogOptions = localStorageModuleCatalogOptions.Value;
             _pushNotificationOptions = pushNotificationOptions.Value;
             _platformUIOptions = platformUIOptions.Value;
+            _swaggerPlatformOptions = swaggerPlatformOptions.Value;
             _licenseProvider = licenseProvider;
             _settingsManager = settingsManager;
         }
@@ -49,7 +55,9 @@ namespace VirtoCommerce.Platform.Web.Controllers
         {
             if (!_platformUIOptions.Enable)
             {
-                return NotFound();
+                var pathBase = WebUtility.HtmlEncode(Request.PathBase.Value);
+
+                return Content(BuildAdminUITurnedOffPage(pathBase, _swaggerPlatformOptions.Enable), "text/html; charset=utf-8");
             }
 
             var envBannerOptions = _platformUIOptions.EnvironmentBanner ?? new EnvironmentBannerOptions();
@@ -99,6 +107,41 @@ namespace VirtoCommerce.Platform.Web.Controllers
         public ActionResult Error()
         {
             return View(new ErrorModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
+        }
+
+        private static string BuildAdminUITurnedOffPage(string pathBase, bool showApiDocumentationLink)
+        {
+            var links = new List<string>();
+
+            if (showApiDocumentationLink)
+            {
+                links.Add($"""<li><a href="{pathBase}/docs">API documentation</a></li>""");
+            }
+
+            links.Add($"""<li><a href="{pathBase}/health">Health</a></li>""");
+
+            var linkList = string.Join(Environment.NewLine + "        ", links);
+
+            return $$"""
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                    <meta charset="utf-8" />
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <title>Virto Commerce Platform</title>
+                    <style>
+                        body { font-family: system-ui, sans-serif; margin: 2rem; color: #262626; }
+                    </style>
+                </head>
+                <body>
+                    <h1>Virto Commerce Platform</h1>
+                    <p>The platform is running. The admin UI is turned off on this instance.</p>
+                    <ul>
+                        {{linkList}}
+                    </ul>
+                </body>
+                </html>
+                """;
         }
     }
 }
