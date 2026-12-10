@@ -7,8 +7,9 @@ namespace VirtoCommerce.Platform.Core
         /// <summary>
         /// False turns the admin UI off: the site root and the root of every app that declares an admin UI (AngularJS
         /// admin, Admin Shell: /apps/{appId}/) show the platform's own page instead of any admin UI, and the files of an
-        /// admin UI app the platform serves answer 404 (under /apps/{appId}/ and /modules/$(ModuleId)/). Apps without an
-        /// admin UI declaration are not affected. The API is not affected, under any of its addresses.
+        /// admin UI app the platform serves answer 404 (under /apps/{appId}/ for an app-hosted one, and under
+        /// /modules/$(ModuleId)/ for any). Apps without an admin UI declaration are not affected. The API is not
+        /// affected, under any of its addresses.
         /// </summary>
         public bool Enable { get; set; } = true;
 

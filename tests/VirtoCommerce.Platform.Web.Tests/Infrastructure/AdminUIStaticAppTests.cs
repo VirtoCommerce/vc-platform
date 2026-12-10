@@ -37,9 +37,17 @@ public sealed class AdminUIStaticAppTests : IDisposable
         </module>
         """;
 
+    // An Endpoint-hosted AngularJS admin: its mount rewrites /apps/platform/... to the site's own routes
+    private const string AngularJsModule = """
+        <module><id>VirtoCommerce.AdminAngularJs</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
+          <apps><app id="platform"><title>Commerce Manager</title><adminUI priority="100" hosting="Endpoint" /></app></apps>
+        </module>
+        """;
+
     private const string IndexHtml = "<html><script type=\"module\" src=\"/apps/admin-shell/index123.js\"></script></html>";
 
     private readonly string _moduleFolder;
+    private readonly string _angularJsModuleFolder;
 
     public AdminUIStaticAppTests()
     {
@@ -47,6 +55,10 @@ public sealed class AdminUIStaticAppTests : IDisposable
         var appFolder = Directory.CreateDirectory(Path.Combine(_moduleFolder, "Content", "admin-shell")).FullName;
         File.WriteAllText(Path.Combine(appFolder, "index.html"), IndexHtml);
         File.WriteAllText(Path.Combine(appFolder, "index123.js"), "console.log('shell')");
+
+        _angularJsModuleFolder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "angularjs-module-" + Guid.NewGuid().ToString("N"))).FullName;
+        var angularJsAppFolder = Directory.CreateDirectory(Path.Combine(_angularJsModuleFolder, "Content", "platform")).FullName;
+        File.WriteAllText(Path.Combine(angularJsAppFolder, "x.js"), "console.log('angularjs')");
     }
 
     [Theory]
@@ -121,16 +133,61 @@ public sealed class AdminUIStaticAppTests : IDisposable
         response.StatusCode.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("/apps/platform/apps/admin-shell/index123.js")]
+    [InlineData("/apps/platform/apps/platform/x.js")]
+    public async Task Get_AppFileThroughAnEndpointAdminUIMount_IsNotServedWhileTheAdminUIIsOff(string url)
+    {
+        using var host = await CreateHostAsync(enable: false, withAngularJs: true);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Get_AppFileThroughAnEndpointAdminUIMount_IsServedWhileTheAdminUIIsOn()
+    {
+        using var host = await CreateHostAsync(enable: true, withAngularJs: true);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync("/apps/platform/apps/admin-shell/index123.js", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData("/modules/$(VirtoCommerce.AdminShell)/Content//admin-shell/index123.js")]
+    [InlineData("/modules/$(VirtoCommerce.AdminShell)//Content/admin-shell/index123.js")]
+    public async Task Get_AppFileThroughTheModuleFolderWithRepeatedSlashes_IsNotServedWhileTheAdminUIIsOff(string url)
+    {
+        using var host = await CreateHostAsync(enable: false);
+        using var client = host.GetTestClient();
+
+        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     public void Dispose()
     {
         Directory.Delete(_moduleFolder, recursive: true);
+        Directory.Delete(_angularJsModuleFolder, recursive: true);
     }
 
-    private Task<IHost> CreateHostAsync(bool enable = true)
+    private Task<IHost> CreateHostAsync(bool enable = true, bool withAngularJs = false)
     {
         var module = new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(AdminShellModule))));
         module.FullPhysicalPath = _moduleFolder;
         var modules = new List<ManifestModuleInfo> { module };
+        if (withAngularJs)
+        {
+            var angularJsModule = new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(AngularJsModule))));
+            angularJsModule.FullPhysicalPath = _angularJsModuleFolder;
+            modules.Add(angularJsModule);
+        }
+
         var moduleService = new Mock<IModuleService>();
         moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();

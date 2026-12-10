@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +22,8 @@ namespace VirtoCommerce.Platform.Web.Extensions
 {
     public static class ApplicationBuilderExtensions
     {
+        private static readonly Regex _repeatedSlashes = new("/{2,}", RegexOptions.Compiled);
+
         public static IApplicationBuilder UsePlatformSettings(this IApplicationBuilder appBuilder)
         {
             var settingsRegistrar = appBuilder.ApplicationServices.GetRequiredService<ISettingsRegistrar>();
@@ -103,17 +106,23 @@ namespace VirtoCommerce.Platform.Web.Extensions
 
             foreach (var module in modules)
             {
-                // Step 1 serves the module's whole folder, the content of its admin UI apps included: while the admin UI
-                // is turned off that content answers 404 here as well as under /apps/{appId}/
+                // While the admin UI is turned off the content of its apps answers 404 under /modules/$(ModuleName)/ (Step 1
+                // serves the module's whole folder) and under /apps/{appId}/ (Step 2). The latter is also reached through an
+                // Endpoint admin UI's mount, which rewrites /apps/platform/apps/{appId}/... to /apps/{appId}/... after
+                // AdminUIMiddleware has decided, so this guard sees the rewritten path.
                 var adminUIContentPaths = module.Apps
                     .Where(x => x.AdminUI != null)
-                    .Select(x => new PathString($"/modules/$({module.ModuleName})/{GetAppContentRelativePath(x)}"))
+                    .SelectMany(x => new[]
+                    {
+                        new PathString($"/modules/$({module.ModuleName})/{GetAppContentRelativePath(x)}"),
+                        new PathString($"/apps/{x.Id}"),
+                    })
                     .ToList();
 
                 if (adminUIContentPaths.Count > 0)
                 {
                     app.UseWhen(
-                        context => !uiOptions.CurrentValue.Enable && adminUIContentPaths.Any(x => context.Request.Path.StartsWithSegments(x)),
+                        context => !uiOptions.CurrentValue.Enable && IsAdminUIContentPath(context.Request.Path, adminUIContentPaths),
                         branch => branch.Run(context =>
                         {
                             context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -157,6 +166,16 @@ namespace VirtoCommerce.Platform.Web.Extensions
             }
 
             return app;
+        }
+
+        private static bool IsAdminUIContentPath(PathString path, List<PathString> adminUIContentPaths)
+        {
+            // The static file provider resolves "a//b" as "a/b", so the guard compares the same normalised form
+            var normalizedPath = path.HasValue && path.Value.Contains("//", StringComparison.Ordinal)
+                ? new PathString(_repeatedSlashes.Replace(path.Value, "/"))
+                : path;
+
+            return adminUIContentPaths.Any(x => normalizedPath.StartsWithSegments(x));
         }
 
         private static string GetAppContentRelativePath(ManifestAppInfo app)
