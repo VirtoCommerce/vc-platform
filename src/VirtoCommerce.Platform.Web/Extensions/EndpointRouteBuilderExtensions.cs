@@ -24,11 +24,12 @@ public static class EndpointRouteBuilderExtensions
     public static IEndpointConventionBuilder MapPlatformLandingPage(this IEndpointRouteBuilder endpoints)
     {
         return endpoints
-            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptions<PlatformUIOptions> options, IOptions<SwaggerPlatformOptions> swaggerOptions, IAdminUIAppService adminUIAppService) =>
+            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptionsMonitor<PlatformUIOptions> options, IOptions<SwaggerPlatformOptions> swaggerOptions, IAdminUIAppService adminUIAppService) =>
             {
+                var uiOptions = options.CurrentValue;
                 var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.Value);
-                var reason = GetNoAdminUIReason(options.Value, adminUIAppService);
-                var installHint = options.Value.Enable ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
+                var reason = GetNoAdminUIReason(uiOptions, adminUIAppService);
+                var installHint = uiOptions.Enable ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
                 var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""

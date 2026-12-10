@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -245,6 +246,43 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
+    public async Task AppPath_PlatformUIDisabled_RootOfTheMountKeepsItsOriginalPathForTheOuterMiddleware()
+    {
+        var pathsAfterRequest = new List<string>();
+        using var host = await CreateHostAsync([AngularJsModule], enable: false, pathsAfterRequest: pathsAfterRequest);
+
+        (await GetAsync(host, "/apps/platform/")).Should().Contain("The admin UI is turned off on this instance.");
+
+        pathsAfterRequest.Should().Equal("/apps/platform/");
+    }
+
+    [Fact]
+    public async Task Root_PlatformUIDisabledPathBaseNeedsEncoding_PlatformPageHtmlEncodesTheLinks()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], enable: false, pathBase: "/a\"b");
+
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("&quot;");
+        body.Should().NotContain("/a\"b/");
+    }
+
+    [Fact]
+    public async Task Root_PlatformUIOptionsChangeAtRuntime_PlatformPageFollowsTheCurrentValue()
+    {
+        var current = new PlatformUIOptions { Enable = true };
+        var optionsMonitor = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        optionsMonitor.Setup(x => x.CurrentValue).Returns(() => current);
+        using var host = await CreateHostAsync([SystemOperationsModule], optionsMonitor: optionsMonitor.Object);
+
+        (await GetAsync(host, "/")).Should().Contain("No admin UI is installed");
+
+        current = new PlatformUIOptions { Enable = false };
+
+        (await GetAsync(host, "/")).Should().Contain("The admin UI is turned off on this instance.");
+    }
+
+    [Fact]
     public async Task Root_SwaggerDisabled_PlatformPageHasNoLinkToTheApiDocumentation()
     {
         using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: false);
@@ -333,7 +371,8 @@ public class AdminUIRoutingTests
         return new AdminUIAppService(moduleService.Object, options.Object, NullLogger<AdminUIAppService>.Instance);
     }
 
-    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true)
+    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true,
+        string pathBase = null, ICollection<string> pathsAfterRequest = null, IOptionsMonitor<PlatformUIOptions> optionsMonitor = null)
     {
         var service = CreateService(manifests, rootApp, enable);
 
@@ -345,6 +384,11 @@ public class AdminUIRoutingTests
                     services.AddSingleton<IAdminUIAppService>(service);
                     services.Configure<PlatformUIOptions>(options => options.Enable = enable);
                     services.Configure<SwaggerPlatformOptions>(options => options.Enable = swaggerEnable);
+                    if (optionsMonitor != null)
+                    {
+                        // The monitor a test controls, while IOptions keeps the startup value
+                        services.Replace(ServiceDescriptor.Singleton(optionsMonitor));
+                    }
                     services.AddSingleton<MatcherPolicy, AdminUIMatcherPolicy>();
                     services.AddControllersWithViews()
                         .ConfigureApplicationPartManager(manager => manager.ApplicationParts.Clear())
@@ -353,6 +397,23 @@ public class AdminUIRoutingTests
                 })
                 .Configure(app =>
                 {
+                    if (pathBase != null)
+                    {
+                        app.Use((context, next) =>
+                        {
+                            context.Request.PathBase = pathBase;
+                            return next();
+                        });
+                    }
+                    if (pathsAfterRequest != null)
+                    {
+                        // Stands in for what sits ahead of AdminUIMiddleware, such as request telemetry
+                        app.Use(async (context, next) =>
+                        {
+                            await next();
+                            pathsAfterRequest.Add(context.Request.Path);
+                        });
+                    }
                     app.UseMiddleware<AdminUIMiddleware>();
                     app.UseRouting();
                     app.UseEndpoints(endpoints =>

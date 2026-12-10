@@ -35,10 +35,7 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
                 if (!offRemaining.HasValue || offRemaining == "/")
                 {
                     // The root of the mount answers like the site root: the platform's own page, 200, no redirect.
-                    request.Path = "/";
-                    context.Features.Set(new AdminUIRequestFeature(null, mountPath: null));
-
-                    return next(context);
+                    return InvokeDisabledMountRootAsync(context);
                 }
 
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -76,6 +73,25 @@ public class AdminUIMiddleware(RequestDelegate next, IAdminUIAppService adminUIA
         }
 
         return next(context);
+    }
+
+    // The original path is restored afterwards, so request telemetry records /apps/{appId}/ and not /
+    private async Task InvokeDisabledMountRootAsync(HttpContext context)
+    {
+        var request = context.Request;
+        var originalPath = request.Path;
+
+        request.Path = "/";
+        context.Features.Set(new AdminUIRequestFeature(null, mountPath: null));
+
+        try
+        {
+            await next(context);
+        }
+        finally
+        {
+            request.Path = originalPath;
+        }
     }
 
     private async Task InvokeMountedAsync(HttpContext context, PathString remaining, string appId, string mountPath)
