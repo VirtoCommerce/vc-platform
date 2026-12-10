@@ -35,7 +35,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
             IOptions<WebAnalyticsOptions> webAnalyticsOptions,
             IOptions<LocalStorageModuleCatalogOptions> localStorageModuleCatalogOptions,
             IOptions<PushNotificationOptions> pushNotificationOptions,
-            IOptions<PlatformUIOptions> platformUIOptions,
+            IOptionsMonitor<PlatformUIOptions> platformUIOptions,
             IOptions<SwaggerPlatformOptions> swaggerPlatformOptions,
             LicenseProvider licenseProvider,
             ISettingsManager settingsManager)
@@ -44,7 +44,8 @@ namespace VirtoCommerce.Platform.Web.Controllers
             _webAnalyticsOptions = webAnalyticsOptions.Value;
             _localStorageModuleCatalogOptions = localStorageModuleCatalogOptions.Value;
             _pushNotificationOptions = pushNotificationOptions.Value;
-            _platformUIOptions = platformUIOptions.Value;
+            // The current value, as the admin UI access policy reads it: a controller instance serves one request
+            _platformUIOptions = platformUIOptions.CurrentValue;
             _swaggerPlatformOptions = swaggerPlatformOptions.Value;
             _licenseProvider = licenseProvider;
             _settingsManager = settingsManager;

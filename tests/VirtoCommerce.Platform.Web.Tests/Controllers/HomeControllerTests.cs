@@ -74,13 +74,15 @@ public class HomeControllerTests
     private static HomeController CreateController(bool swaggerEnable, HttpContext httpContext = null)
     {
         var licenseProvider = new LicenseProvider(Options.Create(new PlatformOptions()), () => null);
+        var platformUIOptions = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        platformUIOptions.Setup(x => x.CurrentValue).Returns(new PlatformUIOptions { Enable = false });
 
         return new HomeController(
             Options.Create(new PlatformOptions()),
             Options.Create(new WebAnalyticsOptions()),
             Options.Create(new LocalStorageModuleCatalogOptions()),
             Options.Create(new PushNotificationOptions()),
-            Options.Create(new PlatformUIOptions { Enable = false }),
+            platformUIOptions.Object,
             Options.Create(new SwaggerPlatformOptions { Enable = swaggerEnable }),
             licenseProvider,
             new Mock<ISettingsManager>().Object)
