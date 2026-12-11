@@ -29,6 +29,34 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             Assert.Contains(PlatformConstants.Security.Permissions.ChangesRead, PlatformConstants.Security.Permissions.AllPermissions);
         }
 
+        [Theory]
+        [InlineData(nameof(ChangeLogController.SearchChanges))]
+        [InlineData(nameof(ChangeLogController.SearchChangesV2))]
+        [InlineData(nameof(ChangeLogController.SearchTypeChangeHistory))]
+        public void SearchAction_RequiresChangeLogReadPermission(string actionName)
+        {
+            var method = typeof(ChangeLogController).GetMethod(actionName);
+
+            Assert.Empty(method!.GetCustomAttributes(typeof(AllowAnonymousAttribute), inherit: true));
+            var policies = method.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Cast<AuthorizeAttribute>().Select(x => x.Policy).ToList();
+            Assert.Contains(PlatformConstants.Security.Permissions.ChangeLogRead, policies);
+            // The cache-signal permission given to storefront accounts must not open the operation log.
+            Assert.DoesNotContain(PlatformConstants.Security.Permissions.ChangesRead, policies);
+            Assert.Contains(PlatformConstants.Security.Permissions.ChangeLogRead, PlatformConstants.Security.Permissions.AllPermissions);
+        }
+
+        [Fact]
+        public void EveryPublicAction_RequiresAPermission()
+        {
+            var actions = typeof(ChangeLogController).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+
+            Assert.All(actions, method =>
+            {
+                var policies = method.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Cast<AuthorizeAttribute>().Select(x => x.Policy);
+                Assert.Contains(policies, policy => !string.IsNullOrEmpty(policy));
+            });
+        }
+
         [Fact]
         public void GetChangedEntities_ReturnsNamesModifiedSinceTheGivenDate()
         {
