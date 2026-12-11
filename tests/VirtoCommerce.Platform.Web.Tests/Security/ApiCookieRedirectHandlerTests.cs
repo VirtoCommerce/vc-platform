@@ -12,6 +12,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security;
 public class ApiCookieRedirectHandlerTests
 {
     private const string LoginUri = "https://localhost:5001/?ReturnUrl=%2Fapi%2Fplatform%2Fsettings";
+    private const string AccessDeniedUri = "https://localhost:5001/my-access-denied?ReturnUrl=%2F";
 
     [Theory]
     // The regression: API calls from the admin SPA must not be redirected to the login page.
@@ -93,7 +94,35 @@ public class ApiCookieRedirectHandlerTests
         context.Response.Headers.Location.Should().BeEmpty();
     }
 
-    private static RedirectContext<CookieAuthenticationOptions> CreateContext(string path, bool isAjax = false)
+    [Theory]
+    // A page that a module or a client's solution has set is redirected to, as the framework does.
+    [InlineData("/", false, StatusCodes.Status302Found, AccessDeniedUri)]
+    [InlineData("/connect/authorize", false, StatusCodes.Status302Found, AccessDeniedUri)]
+    [InlineData("/api/platform/security/users/search", false, StatusCodes.Status403Forbidden, "")]
+    [InlineData("/pushNotificationHub/negotiate", true, StatusCodes.Status403Forbidden, "")]
+    public async Task ForbidAsync_AccessDeniedPathIsSet_RedirectsAllButApiRequests(string path, bool isAjax, int expectedStatusCode, string expectedLocation)
+    {
+        var context = CreateContext(path, isAjax, accessDeniedPath: "/my-access-denied", redirectUri: AccessDeniedUri);
+
+        await ApiCookieRedirectHandler.ForbidAsync(context);
+
+        context.Response.StatusCode.Should().Be(expectedStatusCode);
+        context.Response.Headers.Location.ToString().Should().Be(expectedLocation);
+    }
+
+    [Fact]
+    public async Task ForbidAsync_DefaultAccessDeniedPath_SetsForbiddenAndDoesNotRedirect()
+    {
+        // What the framework fills in when nobody has set the path
+        var context = CreateContext("/", accessDeniedPath: CookieAuthenticationDefaults.AccessDeniedPath);
+
+        await ApiCookieRedirectHandler.ForbidAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.Headers.Location.Should().BeEmpty();
+    }
+
+    private static RedirectContext<CookieAuthenticationOptions> CreateContext(string path, bool isAjax = false, string accessDeniedPath = null, string redirectUri = LoginUri)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Path = path;
@@ -105,6 +134,8 @@ public class ApiCookieRedirectHandlerTests
 
         var scheme = new AuthenticationScheme(IdentityConstants.ApplicationScheme, displayName: null, typeof(CookieAuthenticationHandler));
 
-        return new RedirectContext<CookieAuthenticationOptions>(httpContext, scheme, new CookieAuthenticationOptions(), new AuthenticationProperties(), LoginUri);
+        var options = new CookieAuthenticationOptions { AccessDeniedPath = accessDeniedPath };
+
+        return new RedirectContext<CookieAuthenticationOptions>(httpContext, scheme, options, new AuthenticationProperties(), redirectUri);
     }
 }

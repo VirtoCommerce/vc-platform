@@ -14,10 +14,10 @@ namespace VirtoCommerce.Platform.Web.Middleware;
 /// While <see cref="PlatformUIOptions.Enable"/> is false, the instance answers machines only:
 /// <list type="bullet">
 /// <item>the root of an installed app (<c>/apps/{appId}</c>, with or without the trailing slash) is handled as the site root;</item>
-/// <item>everything else under <c>/apps/</c> and <c>/modules/</c>, and the files of the admin UI, are 404.</item>
+/// <item>everything else under <c>/apps/</c>, and the files of the admin UI, are 404;</item>
+/// <item>of the files of a module (<c>/modules/$(ModuleName)/...</c>), those a UI of this instance is made of are 404. Other sites
+/// and API clients load the rest from the platform's address: logos, import templates, GraphiQL, plugins of a storefront.</item>
 /// </list>
-/// The plugins of <see cref="AppPlacement.Hidden"/> apps are not UI of this instance and stay available: a storefront loads
-/// them from the platform's address.
 /// </summary>
 /// <remarks>
 /// Runs first in the pipeline, and not where the platform serves these files, because modules also serve files of their own
@@ -27,7 +27,6 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 {
     private const string AppsFolder = "apps";
     private const string ModulesFolder = "modules";
-    private const string DefaultPluginsDiscoveryFolder = "plugins";
 
     // The admin UI's own folders are listed, and not everything in the web root, because the web root also holds files that
     // are not UI: Swagger's, and the assets of a file system storage
@@ -44,6 +43,9 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         "src",
         "vendor",
     };
+
+    // The bundle and the templates a module adds to the AngularJS admin
+    private static readonly string[][] _angularJsFolders = [["dist"], ["Scripts"]];
 
     public Task InvokeAsync(HttpContext context)
     {
@@ -66,17 +68,8 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private bool IsUIPath(PathString path)
     {
-        // Web root files are found at "//css/..." too. On Windows '\' is a separator as well, and a folder name loses its
-        // trailing dots and spaces, so "/x\..\css/..." and "/css./..." lead to the same file.
-        var segments = (path.Value ?? string.Empty)
-            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(x => x != ".")
-            .ToList();
-
-        if (segments.Count == 0)
-        {
-            return false;
-        }
+        // Web root files are found at "//css/..." too
+        var segments = SplitPath(path.Value ?? string.Empty);
 
         // The server resolves ".." between '/', so one that is left came with a '\'
         if (segments.Contains(".."))
@@ -84,35 +77,58 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             return true;
         }
 
-        var folder = segments[0].TrimEnd('.', ' ');
+        var names = GetFolderNames(segments);
 
-        return folder.EqualsIgnoreCase(ModulesFolder)
-            ? !IsHiddenAppPlugin(path)
-            : _uiFolders.Contains(folder);
-    }
-
-    private bool IsHiddenAppPlugin(PathString path)
-    {
-        // "/modules/$(ModuleName)/{discoveryFolder}/{appId}/..."
-        var segments = path.Value.Split('/', 4);
-
-        if (segments.Length < 4)
+        if (names.Length == 0)
         {
             return false;
         }
 
-        var pathInModule = new PathString($"/{segments[3]}");
-
-        return GetApps().Any(x => x.Placement == AppPlacement.Hidden && pathInModule.StartsWithSegments(GetPluginsPath(x)));
+        return names[0].EqualsIgnoreCase(ModulesFolder)
+            ? IsModuleUIFile(names)
+            : _uiFolders.Contains(names[0]);
     }
 
-    private static PathString GetPluginsPath(ManifestAppInfo app)
+    // "modules", "$(ModuleName)", and the path in the module
+    private bool IsModuleUIFile(string[] names)
     {
-        var folder = string.IsNullOrWhiteSpace(app.PluginsDiscoveryFolder)
-            ? DefaultPluginsDiscoveryFolder
-            : app.PluginsDiscoveryFolder.Replace('\\', '/').Trim('/');
+        return names.Length > 2 && GetUIFolders(names[1]).Any(x => IsInFolder(names[2..], x));
+    }
 
-        return new PathString($"/{folder}/{app.Id}");
+    private IEnumerable<string[]> GetUIFolders(string moduleFolder)
+    {
+        foreach (var folder in _angularJsFolders)
+        {
+            yield return folder;
+        }
+
+        // The files served at /apps/{appId}/
+        var apps = moduleService.GetInstalledModules()
+            .Where(x => moduleFolder.EqualsIgnoreCase($"$({x.ModuleName})"))
+            .SelectMany(x => x.Apps);
+
+        foreach (var app in apps)
+        {
+            var contentFolder = string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath;
+            yield return GetFolderNames(SplitPath(contentFolder));
+        }
+    }
+
+    private static bool IsInFolder(string[] path, string[] folder)
+    {
+        return path.Take(folder.Length).SequenceEqual(folder, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // On Windows '\' is a separator as well
+    private static string[] SplitPath(string path)
+    {
+        return path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    // On Windows a name loses its trailing dots and spaces, so "dist./app.js" leads to "dist/app.js"
+    private static string[] GetFolderNames(string[] segments)
+    {
+        return segments.Select(x => x.TrimEnd('.', ' ')).Where(x => x.Length > 0).ToArray();
     }
 
     private bool IsAppRoot(PathString path)
