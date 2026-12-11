@@ -104,6 +104,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         [HttpPost]
         [Route("changelog/search")]
+        [Authorize(PlatformConstants.Security.Permissions.ChangeLogRead)]
         public async Task<ActionResult<OperationLog[]>> SearchChanges([FromBody] ChangeLogSearchCriteria criteria)
         {
             var result = await _changeLogSearchService.SearchAsync(criteria);
@@ -113,6 +114,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         [HttpPost]
         [Route("changelog/v2/search")]
+        [Authorize(PlatformConstants.Security.Permissions.ChangeLogRead)]
         public async Task<ActionResult<ChangeLogSearchResult>> SearchChangesV2([FromBody] ChangeLogSearchCriteria criteria)
         {
             var result = await _changeLogSearchService.SearchAsync(criteria);
@@ -122,6 +124,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         [HttpGet]
         [Route("changelog/{type}/changes")]
+        [Authorize(PlatformConstants.Security.Permissions.ChangeLogRead)]
         public async Task<ActionResult<OperationLog[]>> SearchTypeChangeHistory(string type, [FromQuery] DateTime? start = null, [FromQuery] DateTime? end = null)
         {
             var criteria = new ChangeLogSearchCriteria
