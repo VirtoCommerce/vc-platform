@@ -33,7 +33,7 @@ public static class ApiCookieRedirectHandler
     }
 
     /// <summary>
-    /// Answers 403, unless somebody has set an AccessDeniedPath: the platform has no page at the default one.
+    /// Answers 403, as the platform has no page at the default AccessDeniedPath. Any other one is followed, API requests aside.
     /// </summary>
     public static Task ForbidAsync(RedirectContext<CookieAuthenticationOptions> context)
     {

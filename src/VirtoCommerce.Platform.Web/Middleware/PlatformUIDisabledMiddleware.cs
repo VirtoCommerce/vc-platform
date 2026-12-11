@@ -90,7 +90,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         }
 
         // The same folder as in UseModulesAndAppsFiles
-        var apps = GetModules()
+        var apps = moduleService.GetModules()
             .Where(x => moduleFolder.EqualsIgnoreCase($"$({x.ModuleName})"))
             .SelectMany(x => x.Apps);
 
@@ -126,12 +126,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private IEnumerable<ManifestAppInfo> GetApps()
     {
-        return GetModules().SelectMany(x => x.Apps);
-    }
-
-    private IEnumerable<ManifestModuleInfo> GetModules()
-    {
-        return moduleService.GetModules().Where(x => x.IsInstalled);
+        return moduleService.GetModules().SelectMany(x => x.Apps);
     }
 
     private async Task InvokeAtSiteRootAsync(HttpContext context)
