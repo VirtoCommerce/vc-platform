@@ -190,6 +190,14 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
+    public void GetAdminUIs_PlatformUIDisabled_ListsOnlyTheEndpointHostedOnes()
+    {
+        var service = CreateService([AdminShellModule, AngularJsModule], rootApp: "admin-shell", enable: false);
+
+        service.GetAdminUIs().Select(x => (x.Id, x.Url, x.IsRoot)).Should().Equal(("platform", "/apps/platform/", false));
+    }
+
+    [Fact]
     public async Task Root_PlatformUIDisabled_ReturnsPlatformPageSayingTheUIIsOff()
     {
         using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);

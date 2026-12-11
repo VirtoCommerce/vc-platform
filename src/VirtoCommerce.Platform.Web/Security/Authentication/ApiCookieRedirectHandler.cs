@@ -33,11 +33,19 @@ public static class ApiCookieRedirectHandler
     }
 
     /// <summary>
-    /// Answers 403 to every request the cookie handler forbids. The platform has no access-denied page, so a redirect
-    /// to the default AccessDeniedPath would only end in a 404.
+    /// Handles a request the cookie handler forbids. The platform has no access-denied page: a redirect to the default
+    /// AccessDeniedPath would only end in a 404, so the answer is 403. Any other AccessDeniedPath is somebody's own page,
+    /// and a browser is redirected to it.
     /// </summary>
     public static Task ForbidAsync(RedirectContext<CookieAuthenticationOptions> context)
     {
+        var accessDeniedPath = context.Options.AccessDeniedPath;
+
+        if (accessDeniedPath.HasValue && accessDeniedPath != CookieAuthenticationDefaults.AccessDeniedPath)
+        {
+            return HandleAsync(context, StatusCodes.Status403Forbidden);
+        }
+
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
 
         return Task.CompletedTask;

@@ -85,15 +85,18 @@ public class PlatformUIDisabledMiddlewareTests
     [InlineData("/apps/platform/apps/import-app/app.js")]
     [InlineData("/apps/platform/apps/platform/api/ping")]
     [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/dist/app.js")]
-    [InlineData("/modules/$(VirtoCommerce.Import)")]
     [InlineData("/modules/$(VirtoCommerce.Import)/dist/app.js")]
-    [InlineData("/Modules/$(VirtoCommerce.Import)/Content/logo.png")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/DIST/style.css")]
+    [InlineData("/modules/$(VirtoCommerce.Import)//dist/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/dist./app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/dist%20/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/x%5C..%5Cdist/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Scripts/blades/import.tpl.html")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content%5Cimport-app/index.html")]
     [InlineData("/modules//$(VirtoCommerce.Import)/dist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/admin-shell/remoteEntry.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/platform/remoteEntry.js")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/plugins/import-app/remoteEntry.js")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/plugins/vc-frontend-other/remoteEntry.js")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/Content/plugins/vc-frontend/remoteEntry.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/..%5C..%5Cdist/app.js")]
     public async Task Get_UIDisabled_UIFileIsNotFound(string url)
     {
@@ -124,9 +127,16 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/modules/$(VirtoCommerce.SalesRep)/plugins/vc-frontend/remoteEntry.js")]
-    [InlineData("/Modules/$(VirtoCommerce.SalesRep)/plugins/vc-frontend/assets/style.css")]
-    public async Task Get_UIDisabled_PluginOfAHiddenAppIsServed(string url)
+    [InlineData("/modules/$(VirtoCommerce.Import)")]
+    [InlineData("/Modules/$(VirtoCommerce.Import)/Content/logo.png")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app-samples/products.csv")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content/dist/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/distribution/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Other)/Content/import-app/index.html")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/plugins/import-app/remoteEntry.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/plugins/no-such-app/remoteEntry.js")]
+    public async Task Get_UIDisabled_ModuleFileThatIsNoUIIsServed(string url)
     {
         using var host = await CreateHostAsync(enable: false);
 
@@ -134,37 +144,57 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
-    [InlineData("", "/modules/$(X)/plugins/vc-frontend/remoteEntry.js")]
-    [InlineData("<pluginsDiscoveryFolder></pluginsDiscoveryFolder>", "/modules/$(X)/plugins/vc-frontend/remoteEntry.js")]
-    [InlineData("<pluginsDiscoveryFolder>/ui/plugins/</pluginsDiscoveryFolder>", "/modules/$(X)/ui/plugins/vc-frontend/remoteEntry.js")]
-    public async Task Get_UIDisabled_PluginsDiscoveryFolderOfTheHiddenAppIsUsed(string folderElement, string url)
+    [InlineData("", "Content/my-app")]
+    [InlineData("<contentPath></contentPath>", "Content/my-app")]
+    [InlineData("<contentPath>Content/wwwroot</contentPath>", "Content/wwwroot")]
+    [InlineData("<contentPath>.\\Content\\wwwroot\\</contentPath>", "Content/wwwroot")]
+    public async Task Get_UIDisabled_OnlyTheFolderAnAppIsServedFromIsClosed(string contentPathElement, string closedFolder)
     {
         var manifest = $"""
             <module><id>X</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
-              <apps><app id="vc-frontend"><placement>Hidden</placement>{folderElement}</app></apps>
+              <apps><app id="my-app">{contentPathElement}</app></apps>
             </module>
             """;
         using var host = await CreateHostAsync(enable: false, manifests: [manifest]);
 
-        (await GetAsync(host, url)).Should().Be(url);
+        foreach (var folder in new[] { "Content/my-app", "Content/wwwroot" })
+        {
+            var expectedStatusCode = folder == closedFolder ? HttpStatusCode.NotFound : HttpStatusCode.OK;
+
+            (await GetStatusCodeAsync(host, $"/modules/$(X)/{folder}/index.html")).Should().Be(expectedStatusCode, folder);
+        }
     }
 
     [Theory]
-    [InlineData("<adminUI priority=\"1\" />")]
-    [InlineData("<adminUI priority=\"1\" hosting=\"Endpoint\" />")]
-    public async Task Get_UIDisabled_PluginOfAHiddenAdminUIIsNotFound(string adminUIElement)
+    [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/Content/logo.png", "/modules/$(VirtoCommerce.Import)/Content/logo.png")]
+    [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js", "/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js")]
+    public async Task Get_UIDisabled_ModuleFileThatIsNoUIIsServedUnderAnEndpointAdminUIMount(string url, string expectedPath)
+    {
+        using var host = await CreateHostAsync(enable: false);
+
+        (await GetAsync(host, url)).Should().Be(expectedPath);
+    }
+
+    [Theory]
+    [InlineData("", "plugins")]
+    [InlineData("<pluginsDiscoveryFolder></pluginsDiscoveryFolder>", "plugins")]
+    [InlineData("<pluginsDiscoveryFolder>/ui/plugins/</pluginsDiscoveryFolder>", "ui/plugins")]
+    public async Task Get_UIDisabled_OnlyThePluginFolderOfAnAdminUIIsClosed(string folderElement, string closedFolder)
     {
         var manifest = $"""
             <module><id>X</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
-              <apps><app id="hidden-admin"><placement>Hidden</placement>{adminUIElement}</app></apps>
+              <apps><app id="my-admin">{folderElement}<adminUI priority="1" /></app></apps>
             </module>
             """;
         using var host = await CreateHostAsync(enable: false, manifests: [manifest]);
-        using var client = host.GetTestClient();
 
-        using var response = await client.GetAsync("/modules/$(X)/plugins/hidden-admin/remoteEntry.js", TestContext.Current.CancellationToken);
+        foreach (var folder in new[] { "plugins", "ui/plugins" })
+        {
+            var expectedStatusCode = folder == closedFolder ? HttpStatusCode.NotFound : HttpStatusCode.OK;
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await GetStatusCodeAsync(host, $"/modules/$(VirtoCommerce.Import)/{folder}/my-admin/remoteEntry.js")).Should().Be(expectedStatusCode, folder);
+            (await GetStatusCodeAsync(host, $"/modules/$(VirtoCommerce.Import)/{folder}/my-admin-2/remoteEntry.js")).Should().Be(HttpStatusCode.OK, folder);
+        }
     }
 
     [Theory]
@@ -206,6 +236,14 @@ public class PlatformUIDisabledMiddlewareTests
         await GetAsync(host, url);
 
         pathsAfterRequest.Should().Equal(url);
+    }
+
+    private static async Task<HttpStatusCode> GetStatusCodeAsync(IHost host, string url)
+    {
+        using var client = host.GetTestClient();
+        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+
+        return response.StatusCode;
     }
 
     private static async Task<string> GetAsync(IHost host, string url)

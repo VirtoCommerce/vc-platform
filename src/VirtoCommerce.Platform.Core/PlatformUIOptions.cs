@@ -7,9 +7,9 @@ namespace VirtoCommerce.Platform.Core
         /// <summary>
         /// False marks an instance that answers machines only, such as the backend of a storefront or of integrations, and
         /// has no interactive user: the site root and the root of every app (/apps/{appId}/) show the platform's own page,
-        /// and the files of apps (/apps/{appId}/...) and modules (/modules/$(ModuleId)/...) answer 404. The plugins modules
-        /// ship for a storefront stay available, and so does the API, under any of its addresses, but for the admin UI's own
-        /// GET api/platform/common/ui/context.
+        /// and the files of apps (/apps/{appId}/...) and those of modules that a UI is made of (/modules/$(ModuleId)/dist/...)
+        /// answer 404. Other files of modules stay available, and so does the API, under any of its addresses, but for the
+        /// admin UI's own GET api/platform/common/ui/context.
         /// </summary>
         public bool Enable { get; set; } = true;
 

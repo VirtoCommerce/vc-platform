@@ -64,8 +64,9 @@ public class AdminUIAppService : IAdminUIAppService
     {
         var root = enable ? SelectRoot(rootAppId) : null;
 
+        // While the UI is off, an app's page doesn't open; AdminUIMiddleware still needs the mounts of the endpoint-hosted ones
         var adminUIs = _apps.Value
-            .Where(x => x.App.AdminUI != null)
+            .Where(x => x.App.AdminUI != null && (enable || x.App.AdminUI.Hosting == AdminUIHosting.Endpoint))
             .Select(x => CreateAdminUI(x.App, x.ModuleId, root?.Id))
             .ToList();
 
@@ -136,5 +137,5 @@ public class AdminUIAppService : IAdminUIAppService
         IsRoot = app.IsRoot,
     };
 
-        private sealed record Snapshot(bool Enable, string RootAppId, AdminUIApp[] AdminUIs, AdminUIApp Root);
+    private sealed record Snapshot(bool Enable, string RootAppId, AdminUIApp[] AdminUIs, AdminUIApp Root);
 }
