@@ -56,6 +56,12 @@ namespace VirtoCommerce.Platform.Core
 
                 public const string ChangesRead = "platform:changes:read";
 
+                /// <summary>
+                /// Read the operation log (changelog search). Not the same as <see cref="ChangesRead"/>, which only
+                /// gives the cache-change signals that storefront and integration accounts poll.
+                /// </summary>
+                public const string ChangeLogRead = "platform:changelog:read";
+
                 public const string AssetAccess = "platform:asset:access";
                 public const string AssetDelete = "platform:asset:delete";
                 public const string AssetUpdate = "platform:asset:update";
@@ -107,6 +113,7 @@ namespace VirtoCommerce.Platform.Core
                 [
                     ResetCache,
                     ChangesRead,
+                    ChangeLogRead,
                     AssetAccess, AssetDelete, AssetUpdate, AssetCreate, AssetRead,
                     ModuleQuery, ModuleAccess, ModuleManage,
                     SettingQuery, SettingAccess, SettingUpdate,
