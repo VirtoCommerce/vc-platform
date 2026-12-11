@@ -142,14 +142,38 @@ public class PlatformUIDisabledMiddlewareTests
         (await GetAsync(host, url)).Should().Be(url);
     }
 
-    [Fact]
-    public async Task Get_UIDisabled_FilesOfAModuleThatFailedToStartAreNotFound()
+    [Theory]
+    [InlineData(true, "Failed to start")]
+    [InlineData(false, null)]
+    public async Task Get_UIDisabled_FilesOfAModuleThatFailedOrWasUpdatedAreNotFound(bool isInstalled, string error)
     {
-        // The platform mounts the files of modules before it starts them
-        using var host = await CreateHostAsync(enable: false, failedModuleId: "VirtoCommerce.Import");
+        // The files of both stay mounted until the platform restarts
+        using var host = await CreateHostAsync(enable: false, changeModules: modules =>
+            ChangeModule(modules, "VirtoCommerce.Import", isInstalled, error));
 
         (await GetStatusCodeAsync(host, "/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")).Should().Be(HttpStatusCode.NotFound);
         (await GetAsync(host, "/apps/import-app/")).Should().Be("/");
+    }
+
+    [Fact]
+    public async Task Get_UIDisabled_FilesOfAnEndpointAdminUIThatFailedAreNotFound()
+    {
+        using var host = await CreateHostAsync(enable: false, changeModules: modules =>
+            ChangeModule(modules, "VirtoCommerce.AdminAngularJs", isInstalled: true, "Failed to start"));
+
+        (await GetStatusCodeAsync(host, "/apps/platform/dist/app.js")).Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Get_UIDisabled_ApiUnderTheMountOfAnEndpointAdminUIThatWasUpdatedIsServed()
+    {
+        List<ManifestModuleInfo> modules = null;
+        using var host = await CreateHostAsync(enable: false, changeModules: x => modules = x);
+        (await GetAsync(host, "/apps/platform/api/ping")).Should().Be("/api/ping");
+
+        ChangeModule(modules, "VirtoCommerce.AdminAngularJs", isInstalled: false, error: null);
+
+        (await GetAsync(host, "/apps/platform/api/ping")).Should().Be("/api/ping");
     }
 
     [Theory]
@@ -247,6 +271,17 @@ public class PlatformUIDisabledMiddlewareTests
         pathsAfterRequest.Should().Equal(url);
     }
 
+    private static void ChangeModule(List<ManifestModuleInfo> modules, string moduleId, bool isInstalled, string error)
+    {
+        var module = modules.First(x => x.Id == moduleId);
+        module.IsInstalled = isInstalled;
+
+        if (error != null)
+        {
+            module.Errors.Add(error);
+        }
+    }
+
     private static async Task<HttpStatusCode> GetStatusCodeAsync(IHost host, string url)
     {
         using var client = host.GetTestClient();
@@ -264,31 +299,24 @@ public class PlatformUIDisabledMiddlewareTests
         return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
     }
 
-    private static Task<IHost> CreateHostAsync(bool enable, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, string failedModuleId = null)
+    private static Task<IHost> CreateHostAsync(bool enable, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, Action<List<ManifestModuleInfo>> changeModules = null)
     {
-        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable }, manifests, pathsAfterRequest, failedModuleId);
+        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable }, manifests, pathsAfterRequest, changeModules);
     }
 
-    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, string failedModuleId = null)
+    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, Action<List<ManifestModuleInfo>> changeModules = null)
     {
         var modules = (manifests ?? [AngularJsModule, AdminShellModule, ImportModule, XFrontendModule])
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
 
-        foreach (var module in modules)
-        {
-            module.IsInstalled = true;
-
-            if (module.Id == failedModuleId)
-            {
-                module.Errors.Add("Failed to start");
-            }
-        }
+        modules.ForEach(x => x.IsInstalled = true);
+        changeModules?.Invoke(modules);
 
         // As in ModuleBootstrapper
         var moduleService = new Mock<IModuleService>();
         moduleService.Setup(x => x.GetModules()).Returns(modules);
-        moduleService.Setup(x => x.GetInstalledModules()).Returns(modules.Where(x => x.Errors.Count == 0).ToList());
+        moduleService.Setup(x => x.GetInstalledModules()).Returns(() => modules.Where(x => x.IsInstalled && x.Errors.Count == 0).ToList());
 
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
         options.Setup(x => x.CurrentValue).Returns(getOptions);

@@ -14,7 +14,7 @@ namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 /// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for UI files and handles the root of an app
 /// (<c>/apps/{appId}/</c>) as the site root.
 /// </summary>
-public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IOptionsMonitor<PlatformUIOptions> options)
+public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IAdminUIAppService adminUIAppService, IOptionsMonitor<PlatformUIOptions> options)
 {
     private static readonly string[][] _angularJsFolders = [["dist"], ["Scripts"]];
 
@@ -27,17 +27,14 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             return next(context);
         }
 
-        if (TryGetApp(path, out var app, out var remaining))
+        if (IsAppRoot(path))
         {
-            if (!remaining.HasValue || remaining == "/")
-            {
-                return InvokeAtSiteRootAsync(context);
-            }
+            return InvokeAtSiteRootAsync(context);
+        }
 
-            if (app.AdminUI?.Hosting == AdminUIHosting.Endpoint && !IsUIPath(remaining))
-            {
-                return next(context);
-            }
+        if (IsSiteRouteUnderAdminUIMount(path))
+        {
+            return next(context);
         }
 
         context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -74,7 +71,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             yield return folder;
         }
 
-        foreach (var module in GetModules())
+        foreach (var module in moduleService.GetModules())
         {
             var isRequestedModule = moduleFolder.EqualsIgnoreCase($"$({module.ModuleName})");
 
@@ -113,31 +110,25 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         return segments.Select(x => x.TrimEnd('.', ' ')).Where(x => x.Length > 0).ToArray();
     }
 
-    private bool TryGetApp(PathString path, out ManifestAppInfo app, out PathString remaining)
+    private bool IsAppRoot(PathString path)
     {
-        foreach (var candidate in GetApps())
-        {
-            if (path.StartsWithSegments($"/apps/{candidate.Id}", out remaining))
-            {
-                app = candidate;
-                return true;
-            }
-        }
+        return GetApps().Any(x =>
+            path.StartsWithSegments($"/apps/{x.Id}", out var remaining) &&
+            (!remaining.HasValue || remaining == "/"));
+    }
 
-        app = null;
-        remaining = default;
-
-        return false;
+    // The same mounts as in AdminUIMiddleware: a path it does not rewrite would reach the files of the app
+    private bool IsSiteRouteUnderAdminUIMount(PathString path)
+    {
+        return adminUIAppService.GetAdminUIs().Any(x =>
+            x.Hosting == AdminUIHosting.Endpoint &&
+            path.StartsWithSegments(x.Path, out var remaining) &&
+            !IsUIPath(remaining));
     }
 
     private IEnumerable<ManifestAppInfo> GetApps()
     {
-        return GetModules().SelectMany(x => x.Apps);
-    }
-
-    private IEnumerable<ManifestModuleInfo> GetModules()
-    {
-        return moduleService.GetModules().Where(x => x.IsInstalled);
+        return moduleService.GetModules().SelectMany(x => x.Apps);
     }
 
     private async Task InvokeAtSiteRootAsync(HttpContext context)
