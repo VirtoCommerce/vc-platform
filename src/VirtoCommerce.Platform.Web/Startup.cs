@@ -599,8 +599,7 @@ namespace VirtoCommerce.Platform.Web
                 options.SlidingExpiration = authorizationOptions?.CookieSlidingExpiration ?? true;
                 options.LoginPath = "/";
 
-                // API requests get 401 instead of a redirect to the login page; a forbidden request gets 403 whatever it is,
-                // unless AccessDeniedPath names a page to redirect to: the platform has none of its own.
+                // Return 401/403 for API requests instead of redirecting them to the login page.
                 // The mixed authentication scheme forwards anonymous requests to the cookie handler, so without this
                 // an expired session makes the API answer with a 302 to the login page instead of a status code.
                 // Assign the delegates instead of replacing options.Events: the instance created by AddIdentity
@@ -768,7 +767,7 @@ namespace VirtoCommerce.Platform.Web
         // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env, ILogger<Startup> logger)
         {
-            // While the UI is disabled, stops requests for UI files. First, so nothing can serve them ahead of it.
+            // Ahead of module hooks, which can serve UI files too
             app.UseMiddleware<PlatformUIDisabledMiddleware>();
 
             // Let IPlatformStartup implementations add early middleware (e.g., config refresh)

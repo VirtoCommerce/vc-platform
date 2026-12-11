@@ -44,7 +44,6 @@ namespace VirtoCommerce.Platform.Web.Controllers
             _webAnalyticsOptions = webAnalyticsOptions.Value;
             _localStorageModuleCatalogOptions = localStorageModuleCatalogOptions.Value;
             _pushNotificationOptions = pushNotificationOptions.Value;
-            // The current value, as the admin UI access policy reads it: a controller instance serves one request
             _platformUIOptions = platformUIOptions.CurrentValue;
             _swaggerPlatformOptions = swaggerPlatformOptions.Value;
             _licenseProvider = licenseProvider;
@@ -55,7 +54,6 @@ namespace VirtoCommerce.Platform.Web.Controllers
         {
             if (!_platformUIOptions.Enable)
             {
-                // Escape for a URL first (a '#', '?' or '%' in the path base would otherwise cut the link), then for HTML.
                 var pathBase = WebUtility.HtmlEncode(Request.PathBase.ToUriComponent());
 
                 return Content(BuildAdminUITurnedOffPage(pathBase, _swaggerPlatformOptions.Enable), "text/html; charset=utf-8");

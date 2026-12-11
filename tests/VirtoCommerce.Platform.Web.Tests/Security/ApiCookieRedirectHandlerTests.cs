@@ -1,9 +1,15 @@
+using System.Net;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using VirtoCommerce.Platform.Web.Security.Authentication;
 using Xunit;
 
@@ -85,7 +91,6 @@ public class ApiCookieRedirectHandlerTests
     [Fact]
     public async Task ForbidAsync_NonApiPath_SetsForbiddenAndDoesNotRedirect()
     {
-        // There is no access-denied page, a redirect would end in a 404.
         var context = CreateContext("/");
 
         await ApiCookieRedirectHandler.ForbidAsync(context);
@@ -95,7 +100,6 @@ public class ApiCookieRedirectHandlerTests
     }
 
     [Theory]
-    // A page that a module or a client's solution has set is redirected to, as the framework does.
     [InlineData("/", false, StatusCodes.Status302Found, AccessDeniedUri)]
     [InlineData("/connect/authorize", false, StatusCodes.Status302Found, AccessDeniedUri)]
     [InlineData("/api/platform/security/users/search", false, StatusCodes.Status403Forbidden, "")]
@@ -110,16 +114,30 @@ public class ApiCookieRedirectHandlerTests
         context.Response.Headers.Location.ToString().Should().Be(expectedLocation);
     }
 
-    [Fact]
-    public async Task ForbidAsync_DefaultAccessDeniedPath_SetsForbiddenAndDoesNotRedirect()
+    [Theory]
+    [InlineData(null, HttpStatusCode.Forbidden, null)]
+    [InlineData("/my-access-denied", HttpStatusCode.Redirect, "/my-access-denied")]
+    public async Task ForbidAsync_CalledByTheCookieHandler_RedirectsOnlyToAPathThatWasSet(string accessDeniedPath, HttpStatusCode expectedStatusCode, string expectedLocationPath)
     {
-        // What the framework fills in when nobody has set the path
-        var context = CreateContext("/", accessDeniedPath: CookieAuthenticationDefaults.AccessDeniedPath);
+        // The cookie handler fills in the default path when nobody has set one
+        using var host = await new HostBuilder()
+            .ConfigureWebHost(webBuilder => webBuilder
+                .UseTestServer()
+                .ConfigureServices(services => services
+                    .AddAuthentication()
+                    .AddCookie(options =>
+                    {
+                        options.AccessDeniedPath = accessDeniedPath;
+                        options.Events.OnRedirectToAccessDenied = ApiCookieRedirectHandler.ForbidAsync;
+                    }))
+                .Configure(app => app.Run(context => context.ForbidAsync(CookieAuthenticationDefaults.AuthenticationScheme))))
+            .StartAsync(TestContext.Current.CancellationToken);
+        using var client = host.GetTestClient();
 
-        await ApiCookieRedirectHandler.ForbidAsync(context);
+        using var response = await client.GetAsync("/page", TestContext.Current.CancellationToken);
 
-        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        context.Response.Headers.Location.Should().BeEmpty();
+        response.StatusCode.Should().Be(expectedStatusCode);
+        (response.Headers.Location?.AbsolutePath).Should().Be(expectedLocationPath);
     }
 
     private static RedirectContext<CookieAuthenticationOptions> CreateContext(string path, bool isAjax = false, string accessDeniedPath = null, string redirectUri = LoginUri)
