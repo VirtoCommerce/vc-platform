@@ -66,32 +66,29 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private IEnumerable<string[]> GetUIFolders(string moduleFolder)
     {
-        foreach (var folder in _angularJsFolders)
-        {
-            yield return folder;
-        }
+        var appsOfModule = moduleService.GetModules()
+            .Where(x => moduleFolder.EqualsIgnoreCase($"$({x.ModuleName})"))
+            .SelectMany(x => x.Apps);
 
-        foreach (var module in moduleService.GetModules())
-        {
-            var isRequestedModule = moduleFolder.EqualsIgnoreCase($"$({module.ModuleName})");
+        return _angularJsFolders
+            .Concat(appsOfModule.Select(GetContentFolder))
+            .Concat(GetApps().Where(x => x.AdminUI is not null).Select(GetPluginsFolder));
+    }
 
-            foreach (var app in module.Apps)
-            {
-                if (isRequestedModule)
-                {
-                    // The same folder as in UseModulesAndAppsFiles
-                    var contentFolder = string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath;
-                    yield return GetFolderNames(SplitPath(contentFolder));
-                }
+    // The same folder as in UseModulesAndAppsFiles
+    private static string[] GetContentFolder(ManifestAppInfo app)
+    {
+        var folder = string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath;
 
-                if (app.AdminUI is not null)
-                {
-                    // The same folder as in AppManifestService
-                    var pluginsFolder = string.IsNullOrWhiteSpace(app.PluginsDiscoveryFolder) ? "plugins" : app.PluginsDiscoveryFolder;
-                    yield return GetFolderNames(SplitPath($"{pluginsFolder}/{app.Id}"));
-                }
-            }
-        }
+        return GetFolderNames(SplitPath(folder));
+    }
+
+    // The same folder as in AppManifestService
+    private static string[] GetPluginsFolder(ManifestAppInfo app)
+    {
+        var folder = string.IsNullOrWhiteSpace(app.PluginsDiscoveryFolder) ? "plugins" : app.PluginsDiscoveryFolder;
+
+        return GetFolderNames(SplitPath($"{folder}/{app.Id}"));
     }
 
     private static bool IsInFolder(string[] path, string[] folder)
