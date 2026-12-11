@@ -26,7 +26,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         {
             _countriesService = countriesService;
             _loginPageOptions = loginPageOptions.Value;
-            // The current value, as the admin UI routing reads it: a controller instance serves one request
             _platformUIOptions = platformUIOptions.CurrentValue;
             _adminUIContextProvider = adminUIContextProvider;
         }

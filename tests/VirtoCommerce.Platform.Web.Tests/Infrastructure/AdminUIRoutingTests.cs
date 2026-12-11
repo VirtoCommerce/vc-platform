@@ -190,9 +190,16 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
-    public void GetAdminUIs_PlatformUIDisabled_ListsOnlyTheEndpointHostedOnes()
+    public void GetAdminUIs_PlatformUIDisabledAtRuntime_ListsOnlyTheEndpointHostedOnes()
     {
-        var service = CreateService([AdminShellModule, AngularJsModule], rootApp: "admin-shell", enable: false);
+        var current = new PlatformUIOptions { Enable = true, RootApp = "admin-shell" };
+        var optionsMonitor = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        optionsMonitor.Setup(x => x.CurrentValue).Returns(() => current);
+        var service = CreateService(CreateModuleService([AdminShellModule, AngularJsModule]), optionsMonitor.Object);
+
+        service.GetAdminUIs().Select(x => x.Id).Should().Equal("admin-shell", "platform");
+
+        current = new PlatformUIOptions { Enable = false, RootApp = "admin-shell" };
 
         service.GetAdminUIs().Select(x => (x.Id, x.Url, x.IsRoot)).Should().Equal(("platform", "/apps/platform/", false));
     }
@@ -351,7 +358,10 @@ public class AdminUIRoutingTests
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
 
+        modules.ForEach(x => x.IsInstalled = true);
+
         var moduleService = new Mock<IModuleService>();
+        moduleService.Setup(x => x.GetModules()).Returns(modules);
         moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
 
         return moduleService.Object;
@@ -368,7 +378,6 @@ public class AdminUIRoutingTests
     private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true,
         string pathBase = null, IOptionsMonitor<PlatformUIOptions> optionsMonitor = null)
     {
-        // One monitor for the service and for everything resolved from DI, so a runtime change reaches all of them
         optionsMonitor ??= CreateOptionsMonitor(rootApp, enable);
         var moduleService = CreateModuleService(manifests);
         var service = CreateService(moduleService, optionsMonitor);

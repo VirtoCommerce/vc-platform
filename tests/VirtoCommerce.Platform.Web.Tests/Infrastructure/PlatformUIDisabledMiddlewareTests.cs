@@ -40,14 +40,12 @@ public class PlatformUIDisabledMiddlewareTests
         </module>
         """;
 
-    // An app that doesn't declare itself an admin UI
     private const string ImportModule = """
         <module><id>VirtoCommerce.Import</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
           <apps><app id="import-app"><title>Import</title></app></apps>
         </module>
         """;
 
-    // The host app of the storefront: hidden, as its UI lives outside the platform
     private const string XFrontendModule = """
         <module><id>VirtoCommerce.XFrontend</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
           <apps><app id="vc-frontend"><title>Frontend</title><placement>Hidden</placement><pluginsDiscoveryFolder>plugins</pluginsDiscoveryFolder></app></apps>
@@ -127,6 +125,7 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
+    [InlineData("/modules/reports/dist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)")]
     [InlineData("/Modules/$(VirtoCommerce.Import)/Content/logo.png")]
     [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app-samples/products.csv")]
@@ -136,11 +135,21 @@ public class PlatformUIDisabledMiddlewareTests
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/import-app/remoteEntry.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/no-such-app/remoteEntry.js")]
-    public async Task Get_UIDisabled_ModuleFileThatIsNoUIIsServed(string url)
+    public async Task Get_UIDisabled_OtherModuleFileIsServed(string url)
     {
         using var host = await CreateHostAsync(enable: false);
 
         (await GetAsync(host, url)).Should().Be(url);
+    }
+
+    [Fact]
+    public async Task Get_UIDisabled_FilesOfAModuleThatFailedToStartAreNotFound()
+    {
+        // The platform mounts the files of modules before it starts them
+        using var host = await CreateHostAsync(enable: false, failedModuleId: "VirtoCommerce.Import");
+
+        (await GetStatusCodeAsync(host, "/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")).Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync(host, "/apps/import-app/")).Should().Be("/");
     }
 
     [Theory]
@@ -168,7 +177,7 @@ public class PlatformUIDisabledMiddlewareTests
     [Theory]
     [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/Content/logo.png", "/modules/$(VirtoCommerce.Import)/Content/logo.png")]
     [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js", "/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/remoteEntry.js")]
-    public async Task Get_UIDisabled_ModuleFileThatIsNoUIIsServedUnderAnEndpointAdminUIMount(string url, string expectedPath)
+    public async Task Get_UIDisabled_OtherModuleFileIsServedUnderAnEndpointAdminUIMount(string url, string expectedPath)
     {
         using var host = await CreateHostAsync(enable: false);
 
@@ -255,19 +264,31 @@ public class PlatformUIDisabledMiddlewareTests
         return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
     }
 
-    private static Task<IHost> CreateHostAsync(bool enable, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null)
+    private static Task<IHost> CreateHostAsync(bool enable, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, string failedModuleId = null)
     {
-        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable }, manifests, pathsAfterRequest);
+        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable }, manifests, pathsAfterRequest, failedModuleId);
     }
 
-    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null)
+    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, string failedModuleId = null)
     {
         var modules = (manifests ?? [AngularJsModule, AdminShellModule, ImportModule, XFrontendModule])
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
 
+        foreach (var module in modules)
+        {
+            module.IsInstalled = true;
+
+            if (module.Id == failedModuleId)
+            {
+                module.Errors.Add("Failed to start");
+            }
+        }
+
+        // As in ModuleBootstrapper
         var moduleService = new Mock<IModuleService>();
-        moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
+        moduleService.Setup(x => x.GetModules()).Returns(modules);
+        moduleService.Setup(x => x.GetInstalledModules()).Returns(modules.Where(x => x.Errors.Count == 0).ToList());
 
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
         options.Setup(x => x.CurrentValue).Returns(getOptions);

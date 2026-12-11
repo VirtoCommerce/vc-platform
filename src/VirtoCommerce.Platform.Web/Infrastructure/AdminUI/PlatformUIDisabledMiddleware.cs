@@ -11,22 +11,11 @@ using VirtoCommerce.Platform.Core.Modularity;
 namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 
 /// <summary>
-/// While <see cref="PlatformUIOptions.Enable"/> is false, the instance answers machines only:
-/// <list type="bullet">
-/// <item>the root of an installed app (<c>/apps/{appId}</c>, with or without the trailing slash) is handled as the site root;</item>
-/// <item>everything else under <c>/apps/</c> is 404, but for the site's own routes under the mount of an
-/// <see cref="AdminUIHosting.Endpoint"/> admin UI (<c>/apps/platform/api/...</c>, see <see cref="AdminUIMiddleware"/>);</item>
-/// <item>of the files of a module (<c>/modules/$(ModuleName)/...</c>), those a UI of this instance is made of are 404. Other sites
-/// and API clients load the rest from the platform's address: logos, import templates, GraphiQL, plugins of a storefront.</item>
-/// </list>
+/// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for UI files and handles the root of an app
+/// (<c>/apps/{appId}/</c>) as the site root.
 /// </summary>
-/// <remarks>
-/// Runs ahead of module hooks and static files, and not where the platform serves these files, because modules also serve
-/// files of their own under <c>/apps/</c>.
-/// </remarks>
 public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IOptionsMonitor<PlatformUIOptions> options)
 {
-    // The bundle and the templates a module adds to the AngularJS admin
     private static readonly string[][] _angularJsFolders = [["dist"], ["Scripts"]];
 
     public Task InvokeAsync(HttpContext context)
@@ -45,7 +34,6 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
                 return InvokeAtSiteRootAsync(context);
             }
 
-            // AdminUIMiddleware rewrites the path to the remaining part, so that is what has to be no UI
             if (app.AdminUI?.Hosting == AdminUIHosting.Endpoint && !IsUIPath(remaining))
             {
                 return next(context);
@@ -67,16 +55,16 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
     {
         var segments = SplitPath(path);
 
-        // The server resolves ".." between '/', so one that is left came with a '\'
         if (segments.Contains(".."))
         {
             return true;
         }
 
-        // "modules", "$(ModuleName)", and the path in the module
         var names = GetFolderNames(segments);
 
-        return names.Length > 2 && GetUIFolders(names[1]).Any(x => IsInFolder(names[2..], x));
+        return names is [_, var moduleFolder, .. var pathInModule] &&
+            moduleFolder.StartsWith("$(", StringComparison.Ordinal) &&
+            GetUIFolders(moduleFolder).Any(x => IsInFolder(pathInModule, x));
     }
 
     private IEnumerable<string[]> GetUIFolders(string moduleFolder)
@@ -86,22 +74,22 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             yield return folder;
         }
 
-        foreach (var module in moduleService.GetInstalledModules())
+        foreach (var module in GetModules())
         {
             var isRequestedModule = moduleFolder.EqualsIgnoreCase($"$({module.ModuleName})");
 
             foreach (var app in module.Apps)
             {
-                // The files served at /apps/{appId}/
                 if (isRequestedModule)
                 {
+                    // The same folder as in UseModulesAndAppsFiles
                     var contentFolder = string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath;
                     yield return GetFolderNames(SplitPath(contentFolder));
                 }
 
-                // Any module can ship a plugin for an admin UI
                 if (app.AdminUI is not null)
                 {
+                    // The same folder as in AppManifestService
                     var pluginsFolder = string.IsNullOrWhiteSpace(app.PluginsDiscoveryFolder) ? "plugins" : app.PluginsDiscoveryFolder;
                     yield return GetFolderNames(SplitPath($"{pluginsFolder}/{app.Id}"));
                 }
@@ -114,13 +102,12 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         return path.Take(folder.Length).SequenceEqual(folder, StringComparer.OrdinalIgnoreCase);
     }
 
-    // On Windows '\' is a separator as well
+    // This and GetFolderNames read a path as Windows does: '\' separates too, and a name loses its trailing dots and spaces
     private static string[] SplitPath(string path)
     {
         return path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
     }
 
-    // On Windows a name loses its trailing dots and spaces, so "dist./app.js" leads to "dist/app.js"
     private static string[] GetFolderNames(string[] segments)
     {
         return segments.Select(x => x.TrimEnd('.', ' ')).Where(x => x.Length > 0).ToArray();
@@ -145,10 +132,14 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private IEnumerable<ManifestAppInfo> GetApps()
     {
-        return moduleService.GetInstalledModules().SelectMany(x => x.Apps);
+        return GetModules().SelectMany(x => x.Apps);
     }
 
-    // The original path is restored afterwards, so request telemetry records the address that came in
+    private IEnumerable<ManifestModuleInfo> GetModules()
+    {
+        return moduleService.GetModules().Where(x => x.IsInstalled);
+    }
+
     private async Task InvokeAtSiteRootAsync(HttpContext context)
     {
         var originalPath = context.Request.Path;

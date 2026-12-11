@@ -81,7 +81,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 | `/` | The notice, whatever `RootApp` says. A module's own page at `/` wins over it |
 | `/apps/{appId}`, `/apps/{appId}/` | The same as `/`, with `200` and no redirect, for every app an installed module declares, with or without `<adminUI>` |
 | Anything else under `/apps/` | `404`, also for files a module serves there itself |
-| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it answer as at the root: `404`, or a module's file that is not UI |
+| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it answer as at the root: `404`, or a module's file that stays available |
 | `/modules/$(ModuleId)/dist/...`, `/modules/$(ModuleId)/Scripts/...` | `404`: what a module adds to the AngularJS admin |
 | `/modules/$(ModuleId)/Content/{appId}/...`, or `<contentPath>` in place of `Content/{appId}` | `404` for the apps of that module: the files served at `/apps/{appId}/` |
 | `/modules/$(ModuleId)/{pluginsDiscoveryFolder}/{appId}/...` | `404` when `{appId}` is an admin UI, whichever module ships the plugin |
