@@ -21,12 +21,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         public CommonController(ICountriesService countriesService,
             IOptions<LoginPageUIOptions> loginPageOptions,
-            IOptions<PlatformUIOptions> platformUIOptions,
+            IOptionsMonitor<PlatformUIOptions> platformUIOptions,
             IAdminUIContextProvider adminUIContextProvider)
         {
             _countriesService = countriesService;
             _loginPageOptions = loginPageOptions.Value;
-            _platformUIOptions = platformUIOptions.Value;
+            _platformUIOptions = platformUIOptions.CurrentValue;
             _adminUIContextProvider = adminUIContextProvider;
         }
 

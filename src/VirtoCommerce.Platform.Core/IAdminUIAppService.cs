@@ -8,7 +8,8 @@ namespace VirtoCommerce.Platform.Core;
 public interface IAdminUIAppService
 {
     /// <summary>
-    /// The installed admin UIs; changing what is returned doesn't change the platform's routing.
+    /// The installed admin UIs; changing what is returned doesn't change the platform's routing. While
+    /// <c>VirtoCommerce:PlatformUI:Enable</c> is <c>false</c>, only the <see cref="Modularity.AdminUIHosting.Endpoint"/> ones.
     /// </summary>
     IList<AdminUIApp> GetAdminUIs();
 

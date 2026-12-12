@@ -62,20 +62,37 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 
 ## How the platform routes
 
-* `AdminUIMiddleware`, first in the request pipeline (so module hooks, the API no-cache headers, error handling, static files and routing all see the rewritten path):
+* `AdminUIMiddleware`, early in the request pipeline (so module hooks, the API no-cache headers, error handling, static files and routing all see the rewritten path):
     * a request under `/apps/{appId}/` of an `Endpoint` admin UI is handled as if it came to the site root (`/apps/platform/api/...` as `/api/...`); the path base is unchanged, so cookies, token issuers and generated URLs stay those of the site root, and `AdminUIRequestFeature` tells the page its mount path. `/apps/{appId}` without the slash redirects to it;
     * `/` goes to the root admin UI: for an `App` one the path becomes `/apps/{appId}/`; otherwise the choice is left to the next step.
 * `AdminUIMatcherPolicy`: several pages map `/` — each `Endpoint` admin UI's and the platform's own notice. The policy keeps the page of the admin UI chosen for the request, or the notice when that admin UI has none.
 * `GET api/platform/apps` reports each admin UI's link where it opens: `/` for the root one, `/apps/{appId}` for the others.
 * The notice page and the AngularJS admin answer `HEAD /`, as load balancers probe the site root with it. The notice ranks last, so any other endpoint a module maps at `/` wins over it.
-* `VirtoCommerce:PlatformUI:Enable = false` turns the admin UI off: `/` shows the notice whatever `RootApp` says, and the AngularJS admin refuses its page (also at `/apps/platform/`).
+* `PlatformUIDisabledMiddleware`, ahead of `AdminUIMiddleware`, works while `VirtoCommerce:PlatformUI:Enable` is `false`. See [Instances without a UI](#instances-without-a-ui).
 
-> **Reverse proxies and WAFs:** under `/apps/{appId}/` of an `Endpoint` admin UI the whole platform is reachable (`/apps/platform/api/...`, `/apps/platform/docs`). Authorization is the same as at the root; rules that allow or block paths by prefix need to cover the `/apps/{appId}/` form too.
+> **Reverse proxies and WAFs:** Under `/apps/{appId}/` of an `Endpoint` admin UI the whole platform is reachable (`/apps/platform/api/...`, `/apps/platform/docs`). Authorization is the same as at the root; rules that allow or block paths by prefix need to cover the `/apps/{appId}/` form too.
+
+## Instances without a UI
+
+`VirtoCommerce:PlatformUI:Enable = false` marks an instance that answers machines only and has no interactive user, such as the backend of a storefront or of integrations. The value is read on every request, so a change of configuration takes effect without a restart.
+
+| Path | Answer |
+|---|---|
+| `/` | The notice, whatever `RootApp` says. A module's own page at `/` wins over it |
+| `/apps/{appId}`, `/apps/{appId}/` | The same as `/`, with `200` and no redirect, for every app an installed module declares, with or without `<adminUI>` |
+| Anything else under `/apps/` | `404`, also for files a module serves there itself |
+| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it answer as at the root: `404`, or a module's file that stays available |
+| `/modules/$(ModuleId)/dist/...`, `/modules/$(ModuleId)/Scripts/...` | `404`: what a module adds to the AngularJS admin |
+| `/modules/$(ModuleId)/Content/{appId}/...`, or `<contentPath>` in place of `Content/{appId}` | `404` for the apps of that module: the files served at `/apps/{appId}/` |
+| `/modules/$(ModuleId)/{pluginsDiscoveryFolder}/{appId}/...` | `404` when `{appId}` is an admin UI, whichever module ships the plugin |
+| Anything else under `/modules/$(ModuleId)/` | Served as with the UI on: logos, import templates, the plugins of a storefront or of a standalone app |
+
+The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
 
 ## What the platform provides to an admin UI
 
 * **`GET api/platform/common/ui/context`** (anonymous): the values a UI needs before sign-in — platform version, license, demo credentials, environment banner, whether modules can be installed, whether push notifications must use WebSockets — and `adminUIs`: each installed admin UI with its `url` (`/` or `/apps/{appId}/`) and `isRoot`. Admin Shell finds the AngularJS admin there. Answers `404` when `VirtoCommerce:PlatformUI:Enable` is `false`.
-* **`IAdminUIContextProvider`** and **`IAdminUIAppService`** (`VirtoCommerce.Platform.Core`): the same, for a module that renders its page on the server.
+* **`IAdminUIContextProvider`** and **`IAdminUIAppService`** (`VirtoCommerce.Platform.Core`): the same, for a module that renders its page on the server. While `VirtoCommerce:PlatformUI:Enable` is `false`, `GetAdminUIs()` returns only the `hosting="Endpoint"` admin UIs and `GetRootAdminUI()` returns null.
 * **`GET api/apps/{appId}/manifest`**: which module plugins to load, in dependency order. `platform` lists the modules' AngularJS bundles. See [Backoffice modularity](./backoffice-modularity.md).
 * **`IAdminUIAccessPolicy`**: who may enter the admin UI (`VirtoCommerce:PlatformUI:Access`).
 

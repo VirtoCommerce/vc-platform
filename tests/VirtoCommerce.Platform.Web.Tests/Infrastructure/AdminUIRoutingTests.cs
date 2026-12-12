@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
+using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Web.Controllers;
 using VirtoCommerce.Platform.Web.Extensions;
 using VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
@@ -28,8 +29,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Infrastructure;
 
 /// <summary>
 /// Which admin UI answers "/" and "/apps/{appId}/". The modules are read from module.manifest XML, and the pipeline
-/// mirrors the parts of <see cref="Startup"/> involved: <see cref="AdminUIMiddleware"/> ahead of routing,
-/// <see cref="AdminUIMatcherPolicy"/>, the platform page at "/" and a module controller that maps "/".
+/// mirrors the parts of <see cref="Startup"/> involved: <see cref="PlatformUIDisabledMiddleware"/> and
+/// <see cref="AdminUIMiddleware"/> ahead of routing, <see cref="AdminUIMatcherPolicy"/>, the platform page at "/" and a module controller that maps "/".
 /// </summary>
 public class AdminUIRoutingTests
 {
@@ -56,13 +57,14 @@ public class AdminUIRoutingTests
         """;
 
     [Fact]
-    public async Task Root_NoAdminUI_ReturnsPlatformPage()
+    public async Task Root_NoAdminUI_ReturnsPlatformPageSuggestingAnInstall()
     {
         using var host = await CreateHostAsync([SystemOperationsModule]);
 
         var body = await GetAsync(host, "/");
 
         body.Should().Contain("No admin UI is installed");
+        body.Should().Contain("install an admin UI module");
     }
 
     [Fact]
@@ -188,19 +190,109 @@ public class AdminUIRoutingTests
     }
 
     [Fact]
+    public void GetAdminUIs_PlatformUIDisabledAtRuntime_ListsOnlyTheEndpointHostedOnes()
+    {
+        var current = new PlatformUIOptions { Enable = true, RootApp = "admin-shell" };
+        var optionsMonitor = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        optionsMonitor.Setup(x => x.CurrentValue).Returns(() => current);
+        var service = CreateService(CreateModuleService([AdminShellModule, AngularJsModule]), optionsMonitor.Object);
+
+        service.GetAdminUIs().Select(x => x.Id).Should().Equal("admin-shell", "platform");
+
+        current = new PlatformUIOptions { Enable = false, RootApp = "admin-shell" };
+
+        service.GetAdminUIs().Select(x => (x.Id, x.Url, x.IsRoot)).Should().Equal(("platform", "/apps/platform/", false));
+    }
+
+    [Fact]
     public async Task Root_PlatformUIDisabled_ReturnsPlatformPageSayingTheUIIsOff()
     {
         using var host = await CreateHostAsync([AngularJsModule, AdminShellModule], enable: false);
 
-        (await GetAsync(host, "/")).Should().Contain("The admin UI is turned off");
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("The admin UI is turned off");
+        body.Should().NotContain("install an admin UI module");
+    }
+
+    [Theory]
+    [InlineData(AdminShellModule, "/apps/admin-shell/")]
+    [InlineData(AngularJsModule, "/apps/platform/")]
+    [InlineData(AngularJsModule, "/apps/platform")]
+    [InlineData(SystemOperationsModule, "/apps/system-operations/")]
+    public async Task AppPath_PlatformUIDisabled_AppRootShowsPlatformPageWithoutRedirect(string manifest, string path)
+    {
+        using var host = await CreateHostAsync([manifest], enable: false);
+
+        (await GetAsync(host, path)).Should().Contain("The admin UI is turned off on this instance.");
     }
 
     [Fact]
-    public async Task Root_RootAppNoneWithAdminUIsInstalled_SaysNoAdminUIIsServedAtTheRoot()
+    public async Task AppPath_PlatformUIDisabled_SiteRoutesStillAnswerUnderAnEndpointAdminUIMount()
+    {
+        using var host = await CreateHostAsync([AngularJsModule], enable: false);
+
+        (await GetAsync(host, "/apps/platform/api/ping")).Should().Be("pong path=/api/ping base=");
+    }
+
+    [Fact]
+    public async Task Root_PlatformUIDisabledPathBaseNeedsEncoding_PlatformPageHtmlEncodesTheLinks()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], enable: false, pathBase: "/a&b");
+
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("/a&amp;b/health");
+        body.Should().NotContain("/a&b/");
+    }
+
+    [Fact]
+    public async Task Root_PlatformUIOptionsChangeAtRuntime_PlatformPageFollowsTheCurrentValue()
+    {
+        var current = new PlatformUIOptions { Enable = true };
+        var optionsMonitor = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        optionsMonitor.Setup(x => x.CurrentValue).Returns(() => current);
+        using var host = await CreateHostAsync([SystemOperationsModule], optionsMonitor: optionsMonitor.Object);
+
+        (await GetAsync(host, "/")).Should().Contain("No admin UI is installed");
+
+        current = new PlatformUIOptions { Enable = false };
+
+        (await GetAsync(host, "/")).Should().Contain("The admin UI is turned off on this instance.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Root_SwaggerEnable_PlatformPageLinksToTheApiDocumentationOnlyWhenSwaggerIsOn(bool swaggerEnable)
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], swaggerEnable: swaggerEnable);
+
+        var body = await GetAsync(host, "/");
+
+        body.Contains("/docs").Should().Be(swaggerEnable);
+        body.Should().Contain("/health");
+    }
+
+    [Fact]
+    public async Task Root_RootAppNoneWithAdminUIsInstalled_SaysNoneIsServedAtTheRootAndDoesNotSuggestInstalling()
     {
         using var host = await CreateHostAsync([AngularJsModule], rootApp: "none");
 
-        (await GetAsync(host, "/")).Should().Contain("No admin UI is served at the site root");
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("No admin UI is served at the site root");
+        body.Should().NotContain("install an admin UI module");
+    }
+
+    [Fact]
+    public async Task Root_PathBaseWithAReservedCharacter_LinksKeepItEscaped()
+    {
+        using var host = await CreateHostAsync([SystemOperationsModule], pathBase: "/a#b");
+
+        var body = await GetAsync(host, "/");
+
+        body.Should().Contain("href=\"/a%23b/health\"");
     }
 
     [Theory]
@@ -252,30 +344,54 @@ public class AdminUIRoutingTests
 
     private static AdminUIAppService CreateService(IEnumerable<string> manifests, string rootApp = null, bool enable = true)
     {
+        return CreateService(CreateModuleService(manifests), CreateOptionsMonitor(rootApp, enable));
+    }
+
+    private static AdminUIAppService CreateService(IModuleService moduleService, IOptionsMonitor<PlatformUIOptions> optionsMonitor)
+    {
+        return new AdminUIAppService(moduleService, optionsMonitor, NullLogger<AdminUIAppService>.Instance);
+    }
+
+    private static IModuleService CreateModuleService(IEnumerable<string> manifests)
+    {
         var modules = manifests
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
 
+        modules.ForEach(x => x.IsInstalled = true);
+
         var moduleService = new Mock<IModuleService>();
+        moduleService.Setup(x => x.GetModules()).Returns(modules);
         moduleService.Setup(x => x.GetInstalledModules()).Returns(modules);
 
+        return moduleService.Object;
+    }
+
+    private static IOptionsMonitor<PlatformUIOptions> CreateOptionsMonitor(string rootApp, bool enable)
+    {
         var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
         options.Setup(x => x.CurrentValue).Returns(new PlatformUIOptions { RootApp = rootApp, Enable = enable });
 
-        return new AdminUIAppService(moduleService.Object, options.Object, NullLogger<AdminUIAppService>.Instance);
+        return options.Object;
     }
 
-    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false)
+    private static Task<IHost> CreateHostAsync(IEnumerable<string> manifests, string rootApp = null, bool enable = true, bool otherRootEndpoint = false, bool swaggerEnable = true,
+        string pathBase = null, IOptionsMonitor<PlatformUIOptions> optionsMonitor = null)
     {
-        var service = CreateService(manifests, rootApp, enable);
+        optionsMonitor ??= CreateOptionsMonitor(rootApp, enable);
+        var moduleService = CreateModuleService(manifests);
+        var service = CreateService(moduleService, optionsMonitor);
 
         return new HostBuilder()
             .ConfigureWebHost(webBuilder => webBuilder
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
+                    services.AddSingleton(moduleService);
                     services.AddSingleton<IAdminUIAppService>(service);
                     services.Configure<PlatformUIOptions>(options => options.Enable = enable);
+                    services.Configure<SwaggerPlatformOptions>(options => options.Enable = swaggerEnable);
+                    services.AddSingleton(optionsMonitor);
                     services.AddSingleton<MatcherPolicy, AdminUIMatcherPolicy>();
                     services.AddControllersWithViews()
                         .ConfigureApplicationPartManager(manager => manager.ApplicationParts.Clear())
@@ -284,6 +400,15 @@ public class AdminUIRoutingTests
                 })
                 .Configure(app =>
                 {
+                    if (pathBase != null)
+                    {
+                        app.Use((context, next) =>
+                        {
+                            context.Request.PathBase = pathBase;
+                            return next();
+                        });
+                    }
+                    app.UseMiddleware<PlatformUIDisabledMiddleware>();
                     app.UseMiddleware<AdminUIMiddleware>();
                     app.UseRouting();
                     app.UseEndpoints(endpoints =>
