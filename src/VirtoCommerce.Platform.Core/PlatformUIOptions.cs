@@ -5,8 +5,8 @@ namespace VirtoCommerce.Platform.Core
     public class PlatformUIOptions
     {
         /// <summary>
-        /// False marks an instance that answers machines only: the site root and the root of every app (/apps/{appId}/) show
-        /// the platform's own page, and the files of a UI answer 404. The API and other files of modules stay available.
+        /// False turns the admin UI off: the site root shows the platform's own page, and the files of the admin UI and of what
+        /// modules add to it answer 404. Apps (/apps/{appId}/), the API and other files of modules stay available.
         /// </summary>
         public bool Enable { get; set; } = true;
 

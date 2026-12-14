@@ -6,22 +6,19 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
-using VirtoCommerce.Platform.Core.Modularity;
 
 namespace VirtoCommerce.Platform.Web.Middleware;
 
 /// <summary>
-/// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for UI files and handles the root of an app
-/// (<c>/apps/{appId}/</c>) as the site root.
+/// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for the files of the admin UI and of what modules
+/// add to it. Apps (<c>/apps/{appId}/</c>) are not affected: on this platform line each of them is a standalone UI with users of its own.
 /// </summary>
-public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IOptionsMonitor<PlatformUIOptions> options)
+public class PlatformUIDisabledMiddleware(RequestDelegate next, IOptionsMonitor<PlatformUIOptions> options)
 {
-    private const string AppsFolder = "apps";
     private const string ModulesFolder = "modules";
 
     private static readonly HashSet<string> _uiFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        AppsFolder,
         "$(Platform)",
         "css",
         "dist",
@@ -37,16 +34,9 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     public Task InvokeAsync(HttpContext context)
     {
-        var path = context.Request.Path;
-
-        if (!IsUIPath(path) || options.CurrentValue.Enable)
+        if (!IsUIPath(context.Request.Path) || options.CurrentValue.Enable)
         {
             return next(context);
-        }
-
-        if (IsAppRoot(path))
-        {
-            return InvokeAtSiteRootAsync(context);
         }
 
         context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -54,7 +44,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         return Task.CompletedTask;
     }
 
-    private bool IsUIPath(PathString path)
+    private static bool IsUIPath(PathString path)
     {
         var segments = SplitPath(path.Value ?? string.Empty);
 
@@ -75,30 +65,11 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             : _uiFolders.Contains(names[0]);
     }
 
-    private bool IsModuleUIFile(string[] names)
+    private static bool IsModuleUIFile(string[] names)
     {
         return names is [_, var moduleFolder, .. var pathInModule] &&
             moduleFolder.StartsWith("$(", StringComparison.Ordinal) &&
-            GetUIFolders(moduleFolder).Any(x => IsInFolder(pathInModule, x));
-    }
-
-    private IEnumerable<string[]> GetUIFolders(string moduleFolder)
-    {
-        foreach (var folder in _angularJsFolders)
-        {
-            yield return folder;
-        }
-
-        // The same folder as in UseModulesAndAppsFiles
-        var apps = moduleService.GetModules()
-            .Where(x => moduleFolder.EqualsIgnoreCase($"$({x.ModuleName})"))
-            .SelectMany(x => x.Apps);
-
-        foreach (var app in apps)
-        {
-            var contentFolder = string.IsNullOrEmpty(app.ContentPath) ? $"Content/{app.Id}" : app.ContentPath;
-            yield return GetFolderNames(SplitPath(contentFolder));
-        }
+            _angularJsFolders.Any(x => IsInFolder(pathInModule, x));
     }
 
     private static bool IsInFolder(string[] path, string[] folder)
@@ -115,32 +86,5 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
     private static string[] GetFolderNames(string[] segments)
     {
         return segments.Select(x => x.TrimEnd('.', ' ')).Where(x => x.Length > 0).ToArray();
-    }
-
-    private bool IsAppRoot(PathString path)
-    {
-        return GetApps().Any(x =>
-            path.StartsWithSegments($"/{AppsFolder}/{x.Id}", out var remaining) &&
-            (!remaining.HasValue || remaining == "/"));
-    }
-
-    private IEnumerable<ManifestAppInfo> GetApps()
-    {
-        return moduleService.GetModules().SelectMany(x => x.Apps);
-    }
-
-    private async Task InvokeAtSiteRootAsync(HttpContext context)
-    {
-        var originalPath = context.Request.Path;
-        context.Request.Path = "/";
-
-        try
-        {
-            await next(context);
-        }
-        finally
-        {
-            context.Request.Path = originalPath;
-        }
     }
 }

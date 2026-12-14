@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -39,26 +38,23 @@ public class PlatformUIDisabledMiddlewareTests
         </module>
         """;
 
+    // Every app is standalone on this platform line: the admin UI is the platform's own, and an app has users of its own
     [Theory]
     [InlineData("/apps/import-app")]
     [InlineData("/apps/import-app/")]
     [InlineData("/APPS/Import-App/")]
     [InlineData("/apps/vc-frontend/")]
-    public async Task Get_UIDisabled_RootOfAnAppIsHandledAsTheSiteRoot(string url)
+    [InlineData("/apps/import-app/index.html")]
+    [InlineData("/Apps/Import-App/assets/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")]
+    public async Task Get_UIDisabled_AppIsServed(string url)
     {
         using var host = await CreateHostAsync(enable: false);
 
-        (await GetAsync(host, url)).Should().Be("/");
+        (await GetAsync(host, url)).Should().Be(url);
     }
 
     [Theory]
-    [InlineData("/apps")]
-    [InlineData("/apps/")]
-    [InlineData("/apps/no-such-app")]
-    [InlineData("/apps/no-such-app/")]
-    [InlineData("/apps/import-app/index.html")]
-    [InlineData("/Apps/Import-App/assets/app.js")]
-    [InlineData("/apps//import-app/index.html")]
     [InlineData("/css/themes/main/sass/main.sass")]
     [InlineData("/dist/app.js")]
     [InlineData("/Dist/App.js")]
@@ -83,8 +79,6 @@ public class PlatformUIDisabledMiddlewareTests
     [InlineData("/modules/$(VirtoCommerce.Import)/dist%20/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/x%5C..%5Cdist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/Scripts/blades/import.tpl.html")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/Content%5Cimport-app/index.html")]
     [InlineData("/modules//$(VirtoCommerce.Import)/dist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/vc-frontend/..%5C..%5Cdist/app.js")]
     public async Task Get_UIDisabled_UIFileIsNotFound(string url)
@@ -139,41 +133,6 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
-    [InlineData(true, "Failed to start")]
-    [InlineData(false, null)]
-    public async Task Get_UIDisabled_FilesOfAModuleThatFailedOrWasUpdatedAreNotFound(bool isInstalled, string error)
-    {
-        // The files of both stay mounted until the platform restarts
-        using var host = await CreateHostAsync(enable: false, changeModules: modules =>
-            ChangeModule(modules, "VirtoCommerce.Import", isInstalled, error));
-
-        (await GetStatusCodeAsync(host, "/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")).Should().Be(HttpStatusCode.NotFound);
-        (await GetAsync(host, "/apps/import-app/")).Should().Be("/");
-    }
-
-    [Theory]
-    [InlineData("", "Content/my-app")]
-    [InlineData("<contentPath></contentPath>", "Content/my-app")]
-    [InlineData("<contentPath>Content/wwwroot</contentPath>", "Content/wwwroot")]
-    [InlineData("<contentPath>.\\Content\\wwwroot\\</contentPath>", "Content/wwwroot")]
-    public async Task Get_UIDisabled_OnlyTheFolderAnAppIsServedFromIsClosed(string contentPathElement, string closedFolder)
-    {
-        var manifest = $"""
-            <module><id>X</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
-              <apps><app id="my-app">{contentPathElement}</app></apps>
-            </module>
-            """;
-        using var host = await CreateHostAsync(enable: false, manifests: [manifest]);
-
-        foreach (var folder in new[] { "Content/my-app", "Content/wwwroot" })
-        {
-            var expectedStatusCode = folder == closedFolder ? HttpStatusCode.NotFound : HttpStatusCode.OK;
-
-            (await GetStatusCodeAsync(host, $"/modules/$(X)/{folder}/index.html")).Should().Be(expectedStatusCode, folder);
-        }
-    }
-
-    [Theory]
     [InlineData("/apps/import-app/", "/apps/import-app/")]
     [InlineData("/apps/import-app/app.js", "/apps/import-app/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/dist/app.js", "/modules/$(VirtoCommerce.Import)/dist/app.js")]
@@ -200,7 +159,7 @@ public class PlatformUIDisabledMiddlewareTests
         var current = new PlatformUIOptions { Enable = true };
         using var host = await CreateHostAsync(() => current);
         using var client = host.GetTestClient();
-        const string url = "/apps/import-app/app.js";
+        const string url = "/dist/app.js";
 
         (await GetAsync(host, url)).Should().Be(url);
 
@@ -208,37 +167,6 @@ public class PlatformUIDisabledMiddlewareTests
         using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task Get_UIDisabled_RootOfAnAppKeepsItsOriginalPathForTheOuterMiddleware()
-    {
-        const string url = "/apps/import-app/";
-        var pathsAfterRequest = new List<string>();
-        using var host = await CreateHostAsync(enable: false, pathsAfterRequest: pathsAfterRequest);
-
-        await GetAsync(host, url);
-
-        pathsAfterRequest.Should().Equal(url);
-    }
-
-    private static void ChangeModule(List<ManifestModuleInfo> modules, string moduleId, bool isInstalled, string error)
-    {
-        var module = modules.First(x => x.Id == moduleId);
-        module.IsInstalled = isInstalled;
-
-        if (error != null)
-        {
-            module.Errors.Add(error);
-        }
-    }
-
-    private static async Task<HttpStatusCode> GetStatusCodeAsync(IHost host, string url)
-    {
-        using var client = host.GetTestClient();
-        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
-
-        return response.StatusCode;
     }
 
     private static async Task<string> GetAsync(IHost host, string url)
@@ -250,19 +178,18 @@ public class PlatformUIDisabledMiddlewareTests
         return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
     }
 
-    private static Task<IHost> CreateHostAsync(bool enable, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, Action<List<ManifestModuleInfo>> changeModules = null)
+    private static Task<IHost> CreateHostAsync(bool enable)
     {
-        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable }, manifests, pathsAfterRequest, changeModules);
+        return CreateHostAsync(() => new PlatformUIOptions { Enable = enable });
     }
 
-    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions, IEnumerable<string> manifests = null, List<string> pathsAfterRequest = null, Action<List<ManifestModuleInfo>> changeModules = null)
+    private static Task<IHost> CreateHostAsync(Func<PlatformUIOptions> getOptions)
     {
-        var modules = (manifests ?? [ImportModule, XFrontendModule])
+        var modules = new[] { ImportModule, XFrontendModule }
             .Select(xml => new ManifestModuleInfo().LoadFromManifest(ManifestReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml)))))
             .ToList();
 
         modules.ForEach(x => x.IsInstalled = true);
-        changeModules?.Invoke(modules);
 
         // As in ModuleBootstrapper
         var moduleService = new Mock<IModuleService>();
@@ -282,16 +209,6 @@ public class PlatformUIDisabledMiddlewareTests
                 })
                 .Configure(app =>
                 {
-                    if (pathsAfterRequest != null)
-                    {
-                        // Stands in for what sits ahead of the middleware, such as request telemetry
-                        app.Use(async (context, next) =>
-                        {
-                            await next();
-                            pathsAfterRequest.Add(context.Request.Path);
-                        });
-                    }
-
                     app.UseMiddleware<PlatformUIDisabledMiddleware>();
 
                     app.Run(context => context.Response.WriteAsync(context.Request.Path));
