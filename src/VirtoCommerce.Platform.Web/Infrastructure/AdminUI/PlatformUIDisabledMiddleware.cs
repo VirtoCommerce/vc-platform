@@ -11,8 +11,8 @@ using VirtoCommerce.Platform.Core.Modularity;
 namespace VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 
 /// <summary>
-/// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for UI files and handles the root of an app
-/// (<c>/apps/{appId}/</c>) as the site root.
+/// While <see cref="PlatformUIOptions.Enable"/> is false, answers 404 to requests for the files of admin UIs and of what modules
+/// add to them, and handles the root of an admin UI (<c>/apps/{appId}/</c>) as the site root. Standalone apps are not affected.
 /// </summary>
 public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService moduleService, IAdminUIAppService adminUIAppService, IOptionsMonitor<PlatformUIOptions> options)
 {
@@ -27,7 +27,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             return next(context);
         }
 
-        if (IsAppRoot(path))
+        if (IsAdminUIRoot(path))
         {
             return InvokeAtSiteRootAsync(context);
         }
@@ -44,8 +44,23 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private bool IsUIPath(PathString path)
     {
-        return path.StartsWithSegments("/apps") ||
+        return (path.StartsWithSegments("/apps") && IsAdminUIPath(path.Value)) ||
             (path.StartsWithSegments("/modules") && IsModuleUIFile(path.Value));
+    }
+
+    // An app without <adminUI> is a standalone UI with users of its own, such as vendors, so it keeps working
+    private bool IsAdminUIPath(string path)
+    {
+        var segments = SplitPath(path);
+
+        if (segments.Contains(".."))
+        {
+            return true;
+        }
+
+        var names = GetFolderNames(segments);
+
+        return names is [_, var appId, ..] && GetAdminUIApps().Any(x => appId.EqualsIgnoreCase(x.Id));
     }
 
     private bool IsModuleUIFile(string path)
@@ -66,13 +81,14 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
 
     private IEnumerable<string[]> GetUIFolders(string moduleFolder)
     {
-        var appsOfModule = moduleService.GetModules()
+        var adminUIsOfModule = moduleService.GetModules()
             .Where(x => moduleFolder.EqualsIgnoreCase($"$({x.ModuleName})"))
-            .SelectMany(x => x.Apps);
+            .SelectMany(x => x.Apps)
+            .Where(x => x.AdminUI is not null);
 
         return _angularJsFolders
-            .Concat(appsOfModule.Select(GetContentFolder))
-            .Concat(GetApps().Where(x => x.AdminUI is not null).Select(GetPluginsFolder));
+            .Concat(adminUIsOfModule.Select(GetContentFolder))
+            .Concat(GetAdminUIApps().Select(GetPluginsFolder));
     }
 
     // The same folder as in UseModulesAndAppsFiles
@@ -107,9 +123,9 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
         return segments.Select(x => x.TrimEnd('.', ' ')).Where(x => x.Length > 0).ToArray();
     }
 
-    private bool IsAppRoot(PathString path)
+    private bool IsAdminUIRoot(PathString path)
     {
-        return GetApps().Any(x =>
+        return GetAdminUIApps().Any(x =>
             path.StartsWithSegments($"/apps/{x.Id}", out var remaining) &&
             (!remaining.HasValue || remaining == "/"));
     }
@@ -123,9 +139,9 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
             !IsUIPath(remaining));
     }
 
-    private IEnumerable<ManifestAppInfo> GetApps()
+    private IEnumerable<ManifestAppInfo> GetAdminUIApps()
     {
-        return moduleService.GetModules().SelectMany(x => x.Apps);
+        return moduleService.GetModules().SelectMany(x => x.Apps).Where(x => x.AdminUI is not null);
     }
 
     private async Task InvokeAtSiteRootAsync(HttpContext context)

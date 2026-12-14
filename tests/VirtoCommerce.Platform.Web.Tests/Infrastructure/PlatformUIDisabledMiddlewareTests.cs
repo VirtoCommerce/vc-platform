@@ -53,15 +53,12 @@ public class PlatformUIDisabledMiddlewareTests
         """;
 
     [Theory]
-    [InlineData("/apps/import-app")]
-    [InlineData("/apps/import-app/")]
-    [InlineData("/APPS/Import-App/")]
     [InlineData("/apps/admin-shell")]
     [InlineData("/apps/admin-shell/")]
+    [InlineData("/APPS/Admin-Shell/")]
     [InlineData("/apps/platform")]
     [InlineData("/apps/platform/")]
-    [InlineData("/apps/vc-frontend/")]
-    public async Task Get_UIDisabled_RootOfAnAppIsHandledAsTheSiteRoot(string url)
+    public async Task Get_UIDisabled_RootOfAnAdminUIIsHandledAsTheSiteRoot(string url)
     {
         using var host = await CreateHostAsync(enable: false);
 
@@ -69,18 +66,30 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/apps")]
-    [InlineData("/apps/")]
-    [InlineData("/apps/no-such-app")]
-    [InlineData("/apps/no-such-app/")]
-    [InlineData("/apps/import-app/index.html")]
-    [InlineData("/Apps/Import-App/assets/app.js")]
-    [InlineData("/apps//import-app/index.html")]
+    [InlineData("/apps", "/apps")]
+    [InlineData("/apps/", "/apps/")]
+    [InlineData("/apps/no-such-app/", "/apps/no-such-app/")]
+    [InlineData("/apps/import-app", "/apps/import-app")]
+    [InlineData("/apps/import-app/", "/apps/import-app/")]
+    [InlineData("/Apps/Import-App/assets/app.js", "/Apps/Import-App/assets/app.js")]
+    [InlineData("/apps/vc-frontend/", "/apps/vc-frontend/")]
+    [InlineData("/apps/platform/apps/import-app/app.js", "/apps/import-app/app.js")]
+    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app/index.html", "/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")]
+    public async Task Get_UIDisabled_StandaloneAppIsServedAsWithTheUIOn(string url, string expectedPath)
+    {
+        using var host = await CreateHostAsync(enable: false);
+
+        (await GetAsync(host, url)).Should().Be(expectedPath);
+    }
+
+    [Theory]
     [InlineData("/apps/admin-shell/index.html")]
+    [InlineData("/Apps/Admin-Shell/assets/app.js")]
+    [InlineData("/apps//admin-shell/index.html")]
+    [InlineData("/apps/admin-shell./index.html")]
+    [InlineData("/apps/import-app/..%5Cadmin-shell/index.html")]
     [InlineData("/apps/admin-shell/api/ping")]
-    [InlineData("/apps/platform/apps/import-app")]
-    [InlineData("/apps/platform/apps/import-app/")]
-    [InlineData("/apps/platform/apps/import-app/app.js")]
+    [InlineData("/apps/platform/apps/admin-shell/index.html")]
     [InlineData("/apps/platform/apps/platform/api/ping")]
     [InlineData("/apps/platform/modules/$(VirtoCommerce.Import)/dist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/dist/app.js")]
@@ -90,8 +99,8 @@ public class PlatformUIDisabledMiddlewareTests
     [InlineData("/modules/$(VirtoCommerce.Import)/dist%20/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/x%5C..%5Cdist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/Scripts/blades/import.tpl.html")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")]
-    [InlineData("/modules/$(VirtoCommerce.Import)/Content%5Cimport-app/index.html")]
+    [InlineData("/modules/$(VirtoCommerce.AdminShell)/Content/admin-shell/index.html")]
+    [InlineData("/modules/$(VirtoCommerce.AdminShell)/Content%5Cadmin-shell/index.html")]
     [InlineData("/modules//$(VirtoCommerce.Import)/dist/app.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/admin-shell/remoteEntry.js")]
     [InlineData("/modules/$(VirtoCommerce.Import)/plugins/platform/remoteEntry.js")]
@@ -149,10 +158,10 @@ public class PlatformUIDisabledMiddlewareTests
     {
         // The files of both stay mounted until the platform restarts
         using var host = await CreateHostAsync(enable: false, changeModules: modules =>
-            ChangeModule(modules, "VirtoCommerce.Import", isInstalled, error));
+            ChangeModule(modules, "VirtoCommerce.AdminShell", isInstalled, error));
 
-        (await GetStatusCodeAsync(host, "/modules/$(VirtoCommerce.Import)/Content/import-app/index.html")).Should().Be(HttpStatusCode.NotFound);
-        (await GetAsync(host, "/apps/import-app/")).Should().Be("/");
+        (await GetStatusCodeAsync(host, "/modules/$(VirtoCommerce.AdminShell)/Content/admin-shell/index.html")).Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync(host, "/apps/admin-shell/")).Should().Be("/");
     }
 
     [Fact]
@@ -181,11 +190,11 @@ public class PlatformUIDisabledMiddlewareTests
     [InlineData("<contentPath></contentPath>", "Content/my-app")]
     [InlineData("<contentPath>Content/wwwroot</contentPath>", "Content/wwwroot")]
     [InlineData("<contentPath>.\\Content\\wwwroot\\</contentPath>", "Content/wwwroot")]
-    public async Task Get_UIDisabled_OnlyTheFolderAnAppIsServedFromIsClosed(string contentPathElement, string closedFolder)
+    public async Task Get_UIDisabled_OnlyTheFolderAnAdminUIIsServedFromIsClosed(string contentPathElement, string closedFolder)
     {
         var manifest = $"""
             <module><id>X</id><version>3.1000.0</version><platformVersion>3.1000.0</platformVersion>
-              <apps><app id="my-app">{contentPathElement}</app></apps>
+              <apps><app id="my-app">{contentPathElement}<adminUI priority="1" /></app></apps>
             </module>
             """;
         using var host = await CreateHostAsync(enable: false, manifests: [manifest]);
@@ -248,7 +257,7 @@ public class PlatformUIDisabledMiddlewareTests
         var current = new PlatformUIOptions { Enable = true };
         using var host = await CreateHostAsync(() => current);
         using var client = host.GetTestClient();
-        const string url = "/apps/import-app/app.js";
+        const string url = "/modules/$(VirtoCommerce.Import)/dist/app.js";
 
         (await GetAsync(host, url)).Should().Be(url);
 
@@ -259,9 +268,9 @@ public class PlatformUIDisabledMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/apps/import-app/")]
+    [InlineData("/apps/admin-shell/")]
     [InlineData("/apps/platform/")]
-    public async Task Get_UIDisabled_RootOfAnAppKeepsItsOriginalPathForTheOuterMiddleware(string url)
+    public async Task Get_UIDisabled_RootOfAnAdminUIKeepsItsOriginalPathForTheOuterMiddleware(string url)
     {
         var pathsAfterRequest = new List<string>();
         using var host = await CreateHostAsync(enable: false, pathsAfterRequest: pathsAfterRequest);

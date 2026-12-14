@@ -74,18 +74,19 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 
 ## Instances without a UI
 
-`VirtoCommerce:PlatformUI:Enable = false` marks an instance that answers machines only and has no interactive user, such as the backend of a storefront or of integrations. The value is read on every request, so a change of configuration takes effect without a restart.
+`VirtoCommerce:PlatformUI:Enable = false` turns the admin UIs off, for an instance with no back-office user, such as the backend of a storefront or of integrations. Standalone apps (an `<app>` without `<adminUI>`, such as the vendor portal or the import app) are not admin UIs and keep working. The value is read on every request, so a change of configuration takes effect without a restart.
 
 | Path | Answer |
 |---|---|
 | `/` | The notice, whatever `RootApp` says. A module's own page at `/` wins over it |
-| `/apps/{appId}`, `/apps/{appId}/` | The same as `/`, with `200` and no redirect, for every app an installed module declares, with or without `<adminUI>` |
-| Anything else under `/apps/` | `404`, also for files a module serves there itself |
-| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it answer as at the root: `404`, or a module's file that stays available |
+| `/apps/{appId}`, `/apps/{appId}/` of an admin UI | The same as `/`, with `200` and no redirect |
+| Anything else under `/apps/{appId}/` of an admin UI | `404`, also for files a module serves there itself |
+| `/apps/{appId}/...` of an `Endpoint` admin UI | The site's own routes keep answering (`/apps/platform/api/...`, `/apps/platform/health`); `/apps/...` and `/modules/...` under it answer as at the root |
 | `/modules/$(ModuleId)/dist/...`, `/modules/$(ModuleId)/Scripts/...` | `404`: what a module adds to the AngularJS admin |
-| `/modules/$(ModuleId)/Content/{appId}/...`, or `<contentPath>` in place of `Content/{appId}` | `404` for the apps of that module: the files served at `/apps/{appId}/` |
+| `/modules/$(ModuleId)/Content/{appId}/...`, or `<contentPath>` in place of `Content/{appId}` | `404` when `{appId}` is an admin UI of that module: the files served at `/apps/{appId}/` |
 | `/modules/$(ModuleId)/{pluginsDiscoveryFolder}/{appId}/...` | `404` when `{appId}` is an admin UI, whichever module ships the plugin |
-| Anything else under `/modules/$(ModuleId)/` | Served as with the UI on: logos, import templates, the plugins of a storefront or of a standalone app |
+| A standalone app: `/apps/{appId}/...`, its folder and its plugins | Served as with the UI on |
+| Anything else under `/modules/$(ModuleId)/` | Served as with the UI on: logos, import templates, the plugins of a storefront |
 
 The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
 

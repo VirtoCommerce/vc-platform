@@ -219,8 +219,7 @@ public class AdminUIRoutingTests
     [InlineData(AdminShellModule, "/apps/admin-shell/")]
     [InlineData(AngularJsModule, "/apps/platform/")]
     [InlineData(AngularJsModule, "/apps/platform")]
-    [InlineData(SystemOperationsModule, "/apps/system-operations/")]
-    public async Task AppPath_PlatformUIDisabled_AppRootShowsPlatformPageWithoutRedirect(string manifest, string path)
+    public async Task AppPath_PlatformUIDisabled_AdminUIRootShowsPlatformPageWithoutRedirect(string manifest, string path)
     {
         using var host = await CreateHostAsync([manifest], enable: false);
 
