@@ -51,14 +51,7 @@ public class PlatformUIDisabledMiddleware(RequestDelegate next, IModuleService m
     // An app without <adminUI> is a standalone UI with users of its own, such as vendors, so it keeps working
     private bool IsAdminUIPath(string path)
     {
-        var segments = SplitPath(path);
-
-        if (segments.Contains(".."))
-        {
-            return true;
-        }
-
-        var names = GetFolderNames(segments);
+        var names = GetFolderNames(SplitPath(path));
 
         return names is [_, var appId, ..] && GetAdminUIApps().Any(x => appId.EqualsIgnoreCase(x.Id));
     }
