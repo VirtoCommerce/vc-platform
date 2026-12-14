@@ -55,6 +55,12 @@ angular.module('platformWebApp')
             if (isDuplicate) {
                 return;
             }
+            // The shared operations widget opens a blade that reads api/platform/changelog/v2/search,
+            // which needs platform:changelog:read. Modules (orders, quotes, subscriptions) register it
+            // without a permission, so require it here: without it the blade only gets 403s.
+            if (widget.controller === 'platformWebApp.changeLog.operationsWidgetController' && !widget.permission) {
+                widget.permission = 'platform:changelog:read';
+            }
             this.widgetsMap[containerName].push(widget);
         },
         unregisterWidget: function (widget, containerName) {

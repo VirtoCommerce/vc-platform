@@ -364,7 +364,8 @@ angular.module('platformWebApp')
             }, 'accountDetail');
             widgetService.registerWidget({
                 controller: 'platformWebApp.changeLog.operationsWidgetController',
-                template: '$(Platform)/Scripts/app/changeLog/widgets/operations-widget.tpl.html'
+                template: '$(Platform)/Scripts/app/changeLog/widgets/operations-widget.tpl.html',
+                permission: 'platform:changelog:read'
             }, 'accountDetail');
             widgetService.registerWidget({
                 controller: 'platformWebApp.accountApiWidgetController',
