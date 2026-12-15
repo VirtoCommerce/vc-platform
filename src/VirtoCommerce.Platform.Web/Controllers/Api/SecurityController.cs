@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -56,7 +55,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IEventPublisher _eventPublisher;
         private readonly IUserApiKeyService _userApiKeyService;
         private readonly ILogger<SecurityController> _logger;
-        private static int _resetPasswordBaseUrlWarningLogged;
         private readonly IEnumerable<ExternalSignInProviderConfiguration> _externalSigninProviderConfigs;
         private readonly IUserSessionsSearchService _userSessionsSearchService;
         private readonly IUserSessionsService _userSessionsService;
@@ -1899,10 +1897,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 // The request address is protected by the AllowedHosts configuration option
                 // (https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) or by the load balancer.
-                if (Interlocked.Exchange(ref _resetPasswordBaseUrlWarningLogged, 1) == 0)
-                {
-                    _logger.LogWarning("Password reset links are built from the address of the request. Set IdentityOptions:Password:ResetPasswordBaseUrl to the public address of the platform, or AllowedHosts to its host names.");
-                }
+                _logger.LogWarning("Password reset links are built from the address of the request. Set IdentityOptions:Password:ResetPasswordBaseUrl to the public address of the platform, or AllowedHosts to its host names.");
 
                 baseUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
             }
