@@ -604,7 +604,7 @@ namespace VirtoCommerce.Platform.Web
                 // Assign the delegates instead of replacing options.Events: the instance created by AddIdentity
                 // carries OnValidatePrincipal, which runs the security stamp validation.
                 options.Events.OnRedirectToLogin = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status401Unauthorized);
-                options.Events.OnRedirectToAccessDenied = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status403Forbidden);
+                options.Events.OnRedirectToAccessDenied = ApiCookieRedirectHandler.ForbidAsync;
             });
 
             services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
@@ -776,7 +776,10 @@ namespace VirtoCommerce.Platform.Web
             // Wrap module middleware and error handling so all downstream cache lookups belong to this request.
             app.UseMiddleware<CacheMetricsMiddleware>();
 
-            // Picks the admin UI for "/" and serves endpoint-hosted admin UIs at /apps/{appId}/ by rewriting the path. First, so
+            // Ahead of module hooks, which can serve UI files too, and of AdminUIMiddleware, which rewrites the path
+            app.UseMiddleware<PlatformUIDisabledMiddleware>();
+
+            // Picks the admin UI for "/" and serves endpoint-hosted admin UIs at /apps/{appId}/ by rewriting the path. Early, so
             // everything after it - module hooks, no-cache for /api, error handling, static files, routing - sees the rewritten path.
             app.UseMiddleware<AdminUIMiddleware>();
 

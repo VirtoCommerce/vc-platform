@@ -1,10 +1,10 @@
-using System.Linq;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
+using VirtoCommerce.Platform.Core.Swagger;
 
 namespace VirtoCommerce.Platform.Web.Extensions;
 
@@ -20,10 +20,13 @@ public static class EndpointRouteBuilderExtensions
     public static IEndpointConventionBuilder MapPlatformLandingPage(this IEndpointRouteBuilder endpoints)
     {
         return endpoints
-            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptions<PlatformUIOptions> options, IAdminUIAppService adminUIAppService) =>
+            .MapMethods("/", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IOptionsMonitor<PlatformUIOptions> options, IOptions<SwaggerPlatformOptions> swaggerOptions, IAdminUIAppService adminUIAppService) =>
             {
-                var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.Value);
-                var reason = GetNoAdminUIReason(options.Value, adminUIAppService);
+                var uiOptions = options.CurrentValue;
+                var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.ToUriComponent());
+                var reason = GetNoAdminUIReason(uiOptions, adminUIAppService);
+                var installHint = uiOptions.Enable && adminUIAppService.GetAdminUIs().Count == 0 ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
+                var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""
                     <!DOCTYPE html>
@@ -39,9 +42,9 @@ public static class EndpointRouteBuilderExtensions
                     <body>
                         <h1>Virto Commerce Platform</h1>
                         <p>The platform is running. {{reason}}</p>
-                        <p>To use the back office, install an admin UI module.</p>
+                        {{installHint}}
                         <ul>
-                            <li><a href="{{pathBase}}/docs">API documentation</a></li>
+                            {{docsLink}}
                             <li><a href="{{pathBase}}/health">Health</a></li>
                         </ul>
                     </body>
@@ -61,7 +64,7 @@ public static class EndpointRouteBuilderExtensions
             return "The admin UI is turned off on this instance.";
         }
 
-        return adminUIAppService.GetAdminUIs().Any()
+        return adminUIAppService.GetAdminUIs().Count > 0
             ? "No admin UI is served at the site root of this instance."
             : "No admin UI is installed on this instance.";
     }

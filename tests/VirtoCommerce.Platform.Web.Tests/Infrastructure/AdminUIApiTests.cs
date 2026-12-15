@@ -96,6 +96,21 @@ public class AdminUIApiTests
     }
 
     [Fact]
+    public async Task GetAdminUIContext_PlatformUIOptionsChangeAtRuntime_FollowsTheCurrentValue()
+    {
+        var current = new PlatformUIOptions { Enable = true };
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(() => current);
+
+        var enabledResult = await CommonController(new AdminUIContext(), options.Object).GetAdminUIContext();
+        current = new PlatformUIOptions { Enable = false };
+        var disabledResult = await CommonController(new AdminUIContext(), options.Object).GetAdminUIContext();
+
+        enabledResult.Result.Should().BeOfType<OkObjectResult>();
+        disabledResult.Result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
     public async Task GetAdminUIContext_Enabled_ReturnsTheContext()
     {
         var context = new AdminUIContext { PlatformVersion = "3.1093.0" };
@@ -104,6 +119,22 @@ public class AdminUIApiTests
         var result = await controller.GetAdminUIContext();
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(context);
+    }
+
+    [Fact]
+    public async Task GetContextAsync_PlatformUIOptionsChangeAtRuntime_ReportsTheCurrentEnvironmentBanner()
+    {
+        var current = new PlatformUIOptions { EnvironmentBanner = new EnvironmentBannerOptions { Name = "before" } };
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(() => current);
+        var provider = ContextProvider(Modules(AngularJsModule), new PlatformOptions(), platformUIOptions: options.Object);
+
+        var before = await provider.GetContextAsync(TestContext.Current.CancellationToken);
+        current = new PlatformUIOptions { EnvironmentBanner = new EnvironmentBannerOptions { Name = "after" } };
+        var after = await provider.GetContextAsync(TestContext.Current.CancellationToken);
+
+        before.EnvironmentBanner.Name.Should().Be("before");
+        after.EnvironmentBanner.Name.Should().Be("after");
     }
 
     [Fact]
@@ -176,20 +207,26 @@ public class AdminUIApiTests
 
     private static CommonController CommonController(AdminUIContext context, bool enable)
     {
+        return CommonController(context, PlatformUIOptionsMonitor(new PlatformUIOptions { Enable = enable }));
+    }
+
+    private static CommonController CommonController(AdminUIContext context, IOptionsMonitor<PlatformUIOptions> platformUIOptions)
+    {
         var provider = new Mock<IAdminUIContextProvider>();
         provider.Setup(x => x.GetContextAsync(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(context);
 
         return new CommonController(
             Mock.Of<ICountriesService>(),
             Options.Create(new LoginPageUIOptions()),
-            Options.Create(new PlatformUIOptions { Enable = enable }),
+            platformUIOptions,
             provider.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
     }
 
-    private static AdminUIContextProvider ContextProvider(List<ManifestModuleInfo> modules, PlatformOptions platformOptions, bool refreshProbingFolder = true, bool forceWebSockets = false)
+    private static AdminUIContextProvider ContextProvider(List<ManifestModuleInfo> modules, PlatformOptions platformOptions, bool refreshProbingFolder = true, bool forceWebSockets = false,
+        IOptionsMonitor<PlatformUIOptions> platformUIOptions = null)
     {
         var repository = new Mock<IPlatformRepository>();
         repository.Setup(x => x.RawLicenses).Returns(new List<RawLicenseEntity>().AsQueryable());
@@ -198,9 +235,17 @@ public class AdminUIApiTests
             Options.Create(platformOptions),
             Options.Create(new LocalStorageModuleCatalogOptions { RefreshProbingFolderOnStart = refreshProbingFolder }),
             Options.Create(new PushNotificationOptions { ForceWebSockets = forceWebSockets }),
-            Options.Create(new PlatformUIOptions()),
+            platformUIOptions ?? PlatformUIOptionsMonitor(new PlatformUIOptions()),
             new LicenseProvider(Options.Create(platformOptions), () => repository.Object),
             Mock.Of<ISettingsManager>(),
             Service(modules));
+    }
+
+    private static IOptionsMonitor<PlatformUIOptions> PlatformUIOptionsMonitor(PlatformUIOptions value)
+    {
+        var options = new Mock<IOptionsMonitor<PlatformUIOptions>>();
+        options.Setup(x => x.CurrentValue).Returns(value);
+
+        return options.Object;
     }
 }
