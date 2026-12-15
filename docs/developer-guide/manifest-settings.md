@@ -132,6 +132,8 @@ field-for-field.
 | `<isLocalizable>` | bool | no | `IsLocalizable` | The setting **value** itself is localizable (per-locale storage) |
 | `<restartRequired>` | bool | no | `RestartRequired` | Surfaces a "restart required" banner in the settings UI |
 
+> A `SecureString` setting is returned by `GET api/platform/settings/values/{name}` only to callers with the `platform:setting:read` permission; other callers get `403`. Values of other types stay available there to any back-office user, for drop-downs and similar UI.
+
 ### 2.2 Type coercion
 
 XML carries everything as strings. At registration time, the platform
