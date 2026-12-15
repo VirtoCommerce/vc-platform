@@ -129,7 +129,7 @@ namespace VirtoCommerce.Platform.Web
             services.Add(ServiceDescriptor.Singleton(typeof(IOptionalDependency<>), typeof(OptionalDependencyManager<>)));
 
             services.AddCustomSecurityHeaders();
-            services.AddForwardedHeaders();
+            services.AddForwardedHeaders(Configuration);
 
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
@@ -551,7 +551,8 @@ namespace VirtoCommerce.Platform.Web
                 });
 
             services.Configure<IdentityOptions>(Configuration.GetSection("IdentityOptions"));
-            services.Configure<PasswordOptionsExtended>(Configuration.GetSection("IdentityOptions:Password"));
+            services.AddOptions<PasswordOptionsExtended>().Bind(Configuration.GetSection("IdentityOptions:Password")).ValidateOnStart();
+            services.AddSingleton<IValidateOptions<PasswordOptionsExtended>, PasswordOptionsExtendedValidator>();
             services.Configure<LockoutOptionsExtended>(Configuration.GetSection("IdentityOptions:Lockout"));
 
             // Platform recurring maintenance jobs as engine-agnostic message-based recurring jobs: the active
