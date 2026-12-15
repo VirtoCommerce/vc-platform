@@ -23,7 +23,7 @@ public class ForwardedHeadersTrustOptions
     /// </summary>
     public string[] KnownIPNetworks { get; set; } = [];
 
-    public bool HasTrustedProxies => GetValues(KnownProxies).Any() || GetValues(KnownIPNetworks).Any();
+    public bool HasTrustedProxies => GetValues(KnownProxies).Length > 0 || GetValues(KnownIPNetworks).Length > 0;
 
     public bool IsValid()
     {

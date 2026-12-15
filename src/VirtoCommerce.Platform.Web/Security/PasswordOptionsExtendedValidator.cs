@@ -17,11 +17,20 @@ public class PasswordOptionsExtendedValidator : IValidateOptions<PasswordOptions
             return ValidateOptionsResult.Success;
         }
 
-        return Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) &&
-               (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
-               string.IsNullOrEmpty(uri.Query) &&
-               string.IsNullOrEmpty(uri.Fragment)
+        return IsAbsoluteHttpUrl(baseUrl)
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail($"IdentityOptions:Password:ResetPasswordBaseUrl must be an absolute http or https address without query or fragment, but is '{baseUrl}'.");
+    }
+
+    private static bool IsAbsoluteHttpUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var isHttp = uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp;
+
+        return isHttp && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
     }
 }
