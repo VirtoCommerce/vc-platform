@@ -71,17 +71,10 @@ public class AppManifestController : ControllerBase
 
         var isBackOfficeUser = await IsBackOfficeUserAsync();
 
-        if (!string.IsNullOrEmpty(descriptor.AppPermission))
+        var accessDenied = await CheckAppPermissionAsync(descriptor.AppPermission, isBackOfficeUser);
+        if (accessDenied != null)
         {
-            if (User.Identity?.IsAuthenticated != true)
-            {
-                return Unauthorized();
-            }
-
-            if (!isBackOfficeUser || !await HasPermissionAsync(descriptor.AppPermission))
-            {
-                return Forbid();
-            }
+            return accessDenied;
         }
 
         // The service computed `descriptor.Hash` during build (covers AppId,
@@ -136,6 +129,27 @@ public class AppManifestController : ControllerBase
     {
         AppManifestCacheRegion.ExpireRegion();
         return NoContent();
+    }
+
+    // null when the caller may read the app's manifest, else the 401/403 result
+    private async Task<ActionResult> CheckAppPermissionAsync(string appPermission, bool isBackOfficeUser)
+    {
+        if (string.IsNullOrEmpty(appPermission))
+        {
+            return null;
+        }
+
+        if (User.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized();
+        }
+
+        if (!isBackOfficeUser || !await HasPermissionAsync(appPermission))
+        {
+            return Forbid();
+        }
+
+        return null;
     }
 
     private async Task<bool> IsBackOfficeUserAsync()
