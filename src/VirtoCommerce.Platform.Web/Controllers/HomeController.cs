@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,7 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.PushNotifications;
 using VirtoCommerce.Platform.Core.Settings;
+using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Licensing;
 using VirtoCommerce.Platform.Web.Model.Home;
@@ -25,6 +27,7 @@ namespace VirtoCommerce.Platform.Web.Controllers
         private readonly LocalStorageModuleCatalogOptions _localStorageModuleCatalogOptions;
         private readonly LicenseProvider _licenseProvider;
         private readonly PlatformUIOptions _platformUIOptions;
+        private readonly SwaggerPlatformOptions _swaggerPlatformOptions;
         private readonly ISettingsManager _settingsManager;
 
         public HomeController(
@@ -32,7 +35,8 @@ namespace VirtoCommerce.Platform.Web.Controllers
             IOptions<WebAnalyticsOptions> webAnalyticsOptions,
             IOptions<LocalStorageModuleCatalogOptions> localStorageModuleCatalogOptions,
             IOptions<PushNotificationOptions> pushNotificationOptions,
-            IOptions<PlatformUIOptions> platformUIOptions,
+            IOptionsMonitor<PlatformUIOptions> platformUIOptions,
+            IOptions<SwaggerPlatformOptions> swaggerPlatformOptions,
             LicenseProvider licenseProvider,
             ISettingsManager settingsManager)
         {
@@ -40,7 +44,8 @@ namespace VirtoCommerce.Platform.Web.Controllers
             _webAnalyticsOptions = webAnalyticsOptions.Value;
             _localStorageModuleCatalogOptions = localStorageModuleCatalogOptions.Value;
             _pushNotificationOptions = pushNotificationOptions.Value;
-            _platformUIOptions = platformUIOptions.Value;
+            _platformUIOptions = platformUIOptions.CurrentValue;
+            _swaggerPlatformOptions = swaggerPlatformOptions.Value;
             _licenseProvider = licenseProvider;
             _settingsManager = settingsManager;
         }
@@ -49,7 +54,9 @@ namespace VirtoCommerce.Platform.Web.Controllers
         {
             if (!_platformUIOptions.Enable)
             {
-                return Forbid();
+                var pathBase = WebUtility.HtmlEncode(Request.PathBase.ToUriComponent());
+
+                return Content(BuildAdminUITurnedOffPage(pathBase, _swaggerPlatformOptions.Enable), "text/html; charset=utf-8");
             }
 
             var envBannerOptions = _platformUIOptions.EnvironmentBanner ?? new EnvironmentBannerOptions();
@@ -99,6 +106,33 @@ namespace VirtoCommerce.Platform.Web.Controllers
         public ActionResult Error()
         {
             return View(new ErrorModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
+        }
+
+        private static string BuildAdminUITurnedOffPage(string pathBase, bool showApiDocumentationLink)
+        {
+            var docsLink = showApiDocumentationLink ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
+
+            return $$"""
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                    <meta charset="utf-8" />
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <title>Virto Commerce Platform</title>
+                    <style>
+                        body { font-family: system-ui, sans-serif; margin: 2rem; color: #262626; }
+                    </style>
+                </head>
+                <body>
+                    <h1>Virto Commerce Platform</h1>
+                    <p>The platform is running. The admin UI is turned off on this instance.</p>
+                    <ul>
+                        {{docsLink}}
+                        <li><a href="{{pathBase}}/health">Health</a></li>
+                    </ul>
+                </body>
+                </html>
+                """;
         }
     }
 }

@@ -33,6 +33,22 @@ public static class ApiCookieRedirectHandler
     }
 
     /// <summary>
+    /// Answers 403, as the platform has no page at the default AccessDeniedPath. Any other one is followed, API requests aside.
+    /// </summary>
+    public static Task ForbidAsync(RedirectContext<CookieAuthenticationOptions> context)
+    {
+        var accessDeniedPath = context.Options.AccessDeniedPath;
+
+        if (accessDeniedPath.HasValue && accessDeniedPath != CookieAuthenticationDefaults.AccessDeniedPath)
+        {
+            return HandleAsync(context, StatusCodes.Status403Forbidden);
+        }
+
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// A request is treated as an API request when it targets the API path prefix, or when the client marks it
     /// as an AJAX request. The latter preserves the behavior of the replaced built-in handler, which SignalR
     /// hub negotiation depends on.
