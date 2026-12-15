@@ -1,14 +1,17 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Net.Http.Headers;
 using Newtonsoft.Json.Linq;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Modules;
+using VirtoCommerce.Platform.Security.Authorization;
 using VirtoCommerce.Platform.Web.Model.Modularity;
 
 namespace VirtoCommerce.Platform.Web.Controllers.Api;
@@ -49,10 +52,15 @@ public class AppManifestController : ControllerBase
     /// body. This makes <c>yarn build</c> in a plugin folder visible on the
     /// next page reload without restarting the platform.
     /// </para>
+    /// <para>
+    /// The endpoint stays open to anonymous callers, because host apps load their plugins before sign-in.
+    /// A host app that declares a permission answers 401 to anonymous callers and 403 to callers without it.
+    /// Callers that are not signed-in back-office users get the manifest with empty version strings.
+    /// </para>
     /// </summary>
     [HttpGet("api/apps/{appId}/manifest")]
     [AllowAnonymous]
-    public ActionResult<AppManifestResponse> GetManifest(string appId)
+    public async Task<ActionResult<AppManifestResponse>> GetManifest(string appId)
     {
         var descriptor = _service.GetManifest(appId);
 
@@ -61,12 +69,28 @@ public class AppManifestController : ControllerBase
             return NotFound();
         }
 
+        var isBackOfficeUser = await IsBackOfficeUserAsync();
+
+        if (!string.IsNullOrEmpty(descriptor.AppPermission))
+        {
+            if (User.Identity?.IsAuthenticated != true)
+            {
+                return Unauthorized();
+            }
+
+            if (!isBackOfficeUser || !await HasPermissionAsync(descriptor.AppPermission))
+            {
+                return Forbid();
+            }
+        }
+
         // The service computed `descriptor.Hash` during build (covers AppId,
         // Version, the ordered Plugins list with per-file mtime hashes,
         // federation remote coordinates, permission, and declared contributions) — wrap it
         // in quotes per RFC 7232 strong-ETag syntax and let HTTP do the
         // conditional GET.
-        var etag = $"\"{descriptor.Hash}\"";
+        // the anonymous body differs (no versions), so it gets its own tag
+        var etag = isBackOfficeUser ? $"\"{descriptor.Hash}\"" : $"\"{descriptor.Hash}-public\"";
         Response.Headers[HeaderNames.ETag] = etag;
 
         if (_isDevelopment)
@@ -75,7 +99,7 @@ public class AppManifestController : ControllerBase
             // in-memory cache (see AppManifestService), so every request is a
             // fresh round-trip and a plugin rebuild is visible on next reload.
             Response.Headers[HeaderNames.CacheControl] = "no-store";
-            return Ok(MapToResponse(descriptor));
+            return Ok(MapToResponse(descriptor, isBackOfficeUser));
         }
 
         // Production: standard conditional-GET path.
@@ -90,7 +114,7 @@ public class AppManifestController : ControllerBase
             return StatusCode(StatusCodes.Status304NotModified);
         }
 
-        return Ok(MapToResponse(descriptor));
+        return Ok(MapToResponse(descriptor, isBackOfficeUser));
     }
 
     /// <summary>
@@ -114,15 +138,40 @@ public class AppManifestController : ControllerBase
         return NoContent();
     }
 
-    private static AppManifestResponse MapToResponse(AppManifestDescriptor descriptor) => new()
+    private async Task<bool> IsBackOfficeUserAsync()
+    {
+        if (User.Identity?.IsAuthenticated != true)
+        {
+            return false;
+        }
+
+        // the platform's default policy: a signed-in user that is not a storefront customer
+        var policyProvider = HttpContext.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>();
+        var authorizationService = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+        var defaultPolicy = await policyProvider.GetDefaultPolicyAsync();
+        var result = await authorizationService.AuthorizeAsync(User, defaultPolicy);
+
+        return result.Succeeded;
+    }
+
+    private async Task<bool> HasPermissionAsync(string permission)
+    {
+        var authorizationService = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+        var result = await authorizationService.AuthorizeAsync(User, null, new PermissionAuthorizationRequirement(permission));
+
+        return result.Succeeded;
+    }
+
+    private static AppManifestResponse MapToResponse(AppManifestDescriptor descriptor, bool includeVersions) => new()
     {
         AppId = descriptor.AppId,
-        Version = descriptor.Version,
+        // host app loaders require a version string on every plugin, so callers without access get an empty one
+        Version = includeVersions ? descriptor.Version : string.Empty,
         Title = descriptor.Title,
         Plugins = descriptor.Plugins.Select(p => new PluginEntry
         {
             Id = p.Id,
-            Version = p.Version,
+            Version = includeVersions ? p.Version : string.Empty,
             Entry = MapFile(p.Entry),
             ContentFiles = p.ContentFiles.Select(MapFile).ToList(),
             Remote = p.Remote == null ? null : new PluginRemote
