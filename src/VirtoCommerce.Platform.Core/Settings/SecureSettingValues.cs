@@ -36,12 +36,9 @@ namespace VirtoCommerce.Platform.Core.Settings
                 .Select(x => x.Name)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var name in values.Keys.Where(secureNames.Contains).ToList())
+            foreach (var name in values.Keys.Where(name => secureNames.Contains(name) && HasValue(values[name])).ToList())
             {
-                if (HasValue(values[name]))
-                {
-                    values[name] = Mask;
-                }
+                values[name] = Mask;
             }
         }
 

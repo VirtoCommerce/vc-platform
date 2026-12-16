@@ -2,7 +2,6 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Settings;
@@ -21,13 +20,13 @@ namespace VirtoCommerce.Platform.Data.Settings
 
         private readonly SecureSettingsOptions _options;
         private readonly ISettingsManager _settingsManager;
-        private readonly Lazy<Task<byte[]>> _key;
+        private readonly Lazy<byte[]> _key;
 
         public SecureSettingFingerprintProvider(IOptions<SecureSettingsOptions> options, ISettingsManager settingsManager)
         {
             _options = options.Value;
             _settingsManager = settingsManager;
-            _key = new Lazy<Task<byte[]>>(() => Task.Run(LoadKeyAsync), LazyThreadSafetyMode.ExecutionAndPublication);
+            _key = new Lazy<byte[]>(LoadKey, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         public virtual string GetFingerprint(string value)
@@ -38,13 +37,12 @@ namespace VirtoCommerce.Platform.Data.Settings
             }
 
             // JSON value providers are synchronous; the key is loaded once and then served from memory
-            var key = _key.Value.GetAwaiter().GetResult();
-            var hash = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value));
+            var hash = HMACSHA256.HashData(_key.Value, Encoding.UTF8.GetBytes(value));
 
             return Convert.ToHexStringLower(hash, 0, FingerprintBytes);
         }
 
-        protected virtual async Task<byte[]> LoadKeyAsync()
+        protected virtual byte[] LoadKey()
         {
             if (!string.IsNullOrEmpty(_options.FingerprintKey))
             {
@@ -52,14 +50,14 @@ namespace VirtoCommerce.Platform.Data.Settings
             }
 
             var descriptor = PlatformConstants.Settings.Security.SecureSettingsFingerprintKey;
-            var stored = await _settingsManager.GetValueAsync<string>(descriptor);
+            var stored = _settingsManager.GetValue<string>(descriptor);
 
             if (string.IsNullOrEmpty(stored))
             {
-                await _settingsManager.SetValueAsync(descriptor.Name, Convert.ToBase64String(RandomNumberGenerator.GetBytes(GeneratedKeyBytes)));
+                _settingsManager.SetValue(descriptor.Name, Convert.ToBase64String(RandomNumberGenerator.GetBytes(GeneratedKeyBytes)));
 
                 // read back: when instances start together, all of them use the key that was saved last
-                stored = await _settingsManager.GetValueAsync<string>(descriptor);
+                stored = _settingsManager.GetValue<string>(descriptor);
             }
 
             return SHA256.HashData(Encoding.UTF8.GetBytes(stored));
