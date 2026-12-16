@@ -18,8 +18,8 @@ public class StaticContentSecurityHeadersTests
     {
         var context = Prepare(new StaticContentSecurityHeaders(null), path);
 
-        Assert.Equal("nosniff", context.Response.Headers["X-Content-Type-Options"]);
-        Assert.Equal("sandbox", context.Response.Headers["Content-Security-Policy"]);
+        Assert.Equal("nosniff", context.Response.Headers.XContentTypeOptions);
+        Assert.Equal("sandbox", context.Response.Headers.ContentSecurityPolicy);
         // the platform's security headers policy adds the sandbox directive for this request
         Assert.True(context.Items.ContainsKey("Security-Headers-Sandbox"));
     }
@@ -43,8 +43,8 @@ public class StaticContentSecurityHeadersTests
     {
         var headers = new StaticContentSecurityHeaders(["files/", "/uploads"]);
 
-        Assert.Equal("sandbox", Prepare(headers, "/files/a.html").Response.Headers["Content-Security-Policy"]);
-        Assert.Equal("sandbox", Prepare(headers, "/uploads/a.svg").Response.Headers["Content-Security-Policy"]);
+        Assert.Equal("sandbox", Prepare(headers, "/files/a.html").Response.Headers.ContentSecurityPolicy);
+        Assert.Equal("sandbox", Prepare(headers, "/uploads/a.svg").Response.Headers.ContentSecurityPolicy);
         Assert.False(Prepare(headers, "/cms-content/a.html").Response.Headers.ContainsKey("Content-Security-Policy"));
     }
 
@@ -56,7 +56,7 @@ public class StaticContentSecurityHeadersTests
         Assert.False(context.Response.Headers.ContainsKey("Content-Security-Policy"));
     }
 
-    private static HttpContext Prepare(StaticContentSecurityHeaders headers, string path)
+    private static DefaultHttpContext Prepare(StaticContentSecurityHeaders headers, string path)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Path = path;
