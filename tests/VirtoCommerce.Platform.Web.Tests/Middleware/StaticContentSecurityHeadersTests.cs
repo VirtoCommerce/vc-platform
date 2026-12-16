@@ -20,6 +20,8 @@ public class StaticContentSecurityHeadersTests
 
         Assert.Equal("nosniff", context.Response.Headers["X-Content-Type-Options"]);
         Assert.Equal("sandbox", context.Response.Headers["Content-Security-Policy"]);
+        // the platform's security headers policy adds the sandbox directive for this request
+        Assert.True(context.Items.ContainsKey("Security-Headers-Sandbox"));
     }
 
     [Theory]
@@ -33,6 +35,7 @@ public class StaticContentSecurityHeadersTests
 
         Assert.False(context.Response.Headers.ContainsKey("X-Content-Type-Options"));
         Assert.False(context.Response.Headers.ContainsKey("Content-Security-Policy"));
+        Assert.False(context.Items.ContainsKey("Security-Headers-Sandbox"));
     }
 
     [Fact]

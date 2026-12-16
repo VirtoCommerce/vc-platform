@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Net.Http.Headers;
+using VirtoCommerce.Platform.Web.Security;
 
 namespace VirtoCommerce.Platform.Web.Middleware;
 
@@ -33,6 +34,10 @@ public class StaticContentSecurityHeaders
         {
             return;
         }
+
+        // The platform's security headers policy writes the Content-Security-Policy when the response starts:
+        // it adds the sandbox directive to that policy. The headers below stand when that middleware is not used.
+        context.Context.SandboxDocument();
 
         var headers = context.Context.Response.Headers;
         headers[HeaderNames.XContentTypeOptions] = "nosniff";
