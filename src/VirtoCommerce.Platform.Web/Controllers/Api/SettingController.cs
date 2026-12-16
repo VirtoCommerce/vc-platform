@@ -110,6 +110,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     result = new[] { setting.DefaultValue };
                 }
 
+                // the response holds bare values, which the API response settings cannot recognize as secret
+                if (result != null && SecureSettingValues.IsSecure(setting))
+                {
+                    result = new object[] { SecureSettingValues.Mask };
+                }
             }
             return Ok(result);
         }
