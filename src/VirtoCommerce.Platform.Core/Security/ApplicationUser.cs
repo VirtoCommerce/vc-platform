@@ -112,17 +112,31 @@ namespace VirtoCommerce.Platform.Core.Security
                 result.Add(PlatformConstants.Security.Changes.UserPasswordChanged, "Password changed");
             }
 
-            if (newUser.LockoutEnd.IsEmpty() && !oldUser.LockoutEnd.IsEmpty())
+            var now = DateTimeOffset.UtcNow;
+            var wasLockoutActive = oldUser.IsLockoutActive(now);
+            var isLockoutActive = newUser.IsLockoutActive(now);
+
+            if (wasLockoutActive && !isLockoutActive)
             {
                 result.Add(PlatformConstants.Security.Changes.UserUpdated, "User unlocked");
             }
 
-            if (!newUser.LockoutEnd.IsEmpty() && oldUser.LockoutEnd.IsEmpty())
+            if (isLockoutActive && !wasLockoutActive)
             {
                 result.Add(PlatformConstants.Security.Changes.UserUpdated, "User locked");
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Whether the account is locked out at the given moment: lockout is enabled for it and the lockout end date
+        /// lies after <paramref name="now"/>, the same rule as <c>UserSearchCriteria.OnlyLocked</c>. Identity keeps an
+        /// expired lockout end date after the lockout is over, so a past date does not count as a lock.
+        /// </summary>
+        public virtual bool IsLockoutActive(DateTimeOffset now)
+        {
+            return LockoutEnabled && LockoutEnd > now;
         }
 
         #region ICloneable members
