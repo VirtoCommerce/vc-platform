@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using VirtoCommerce.Platform.Core.ChangeLog;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
@@ -25,87 +26,116 @@ public class LockoutChangeDetectionTests
     }
 
     [Theory]
-    // Identity keeps the end date of a lockout that is over: locking such an account again must still count as a lock
-    [InlineData(Lockout.Expired, Lockout.Permanent, "User locked")]
-    [InlineData(Lockout.Expired, Lockout.Temporary, "User locked")]
+    [InlineData(Lockout.Null, Lockout.MinValue, null)]
     [InlineData(Lockout.Null, Lockout.Permanent, "User locked")]
     [InlineData(Lockout.MinValue, Lockout.Temporary, "User locked")]
-    [InlineData(Lockout.Permanent, Lockout.MinValue, "User unlocked")]
-    [InlineData(Lockout.Temporary, Lockout.Null, "User unlocked")]
-    [InlineData(Lockout.Permanent, Lockout.Expired, "User unlocked")]
     [InlineData(Lockout.Expired, Lockout.MinValue, null)]
+    [InlineData(Lockout.Expired, Lockout.Temporary, "User locked")]
+    [InlineData(Lockout.Expired, Lockout.Permanent, "User locked")]
     [InlineData(Lockout.Temporary, Lockout.Permanent, null)]
-    [InlineData(Lockout.Null, Lockout.MinValue, null)]
+    [InlineData(Lockout.Temporary, Lockout.Null, "User unlocked")]
+    [InlineData(Lockout.Permanent, Lockout.MinValue, "User unlocked")]
+    [InlineData(Lockout.Permanent, Lockout.Expired, "User unlocked")]
     public void DetectUserChanges_LockoutEndChanged_ReportsOnlyALockoutThatStartsOrEnds(Lockout oldLockout, Lockout newLockout, string expectedChange)
     {
+        // Arrange
         var oldUser = CreateUser(oldLockout);
         var newUser = CreateUser(newLockout);
 
+        // Act
         var changes = newUser.DetectUserChanges(oldUser);
 
-        var lockoutChanges = changes.Values.Where(x => x is "User locked" or "User unlocked");
+        // Assert
+        AssertLockoutChanges(changes, expectedChange);
+    }
+
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, "User locked")]
+    [InlineData(true, false, "User unlocked")]
+    [InlineData(true, true, null)]
+    public void DetectUserChanges_LockoutEnabledChangedWithFutureEnd_ReportsLockOrUnlock(bool oldLockoutEnabled, bool newLockoutEnabled, string expectedChange)
+    {
+        // Arrange
+        var oldUser = CreateUser(Lockout.Permanent, oldLockoutEnabled);
+        var newUser = CreateUser(Lockout.Permanent, newLockoutEnabled);
+
+        // Act
+        var changes = newUser.DetectUserChanges(oldUser);
+
+        // Assert
+        AssertLockoutChanges(changes, expectedChange);
+    }
+
+    [Theory]
+    // Identity keeps the end date of a lockout that is over: a change of such an account must keep its sessions
+    [InlineData(Lockout.Expired, true, 0)]
+    [InlineData(Lockout.Null, true, 0)]
+    [InlineData(Lockout.Temporary, true, 1)]
+    [InlineData(Lockout.Permanent, true, 1)]
+    // Identity does not lock an account that has lockout disabled
+    [InlineData(Lockout.Permanent, false, 0)]
+    public async Task RevokeHandle_ModifiedUser_TerminatesSessionsOnlyWhileLockoutIsActive(Lockout newLockout, bool lockoutEnabled, int expectedTerminations)
+    {
+        // Arrange
+        var oldUser = CreateUser(Lockout.Expired);
+        var newUser = CreateUser(newLockout, lockoutEnabled);
+        var sessionService = new Mock<IUserSessionsService>();
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
+
+        // Act
+        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, oldUser, EntryState.Modified)]));
+
+        // Assert
+        sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Exactly(expectedTerminations));
+    }
+
+    [Theory]
+    [InlineData(Lockout.Null, false)]
+    [InlineData(Lockout.Expired, false)]
+    [InlineData(Lockout.Permanent, true)]
+    public async Task LogChangesHandle_AddedUser_LogsLockOnlyWhileLockoutIsActive(Lockout lockout, bool expectedLockLogged)
+    {
+        // Arrange
+        var newUser = CreateUser(lockout);
+        var details = new List<string>();
+        var changeLogService = new Mock<IChangeLogService>();
+        changeLogService
+            .Setup(x => x.SaveChangesAsync(It.IsAny<OperationLog[]>()))
+            .Callback<OperationLog[]>(operations => details.AddRange(operations.Select(x => x.Detail)))
+            .Returns(Task.CompletedTask);
+        var handler = new LogChangesUserChangedEventHandler(changeLogService.Object);
+
+        // Act
+        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, EntryState.Added)]));
+
+        // Assert
+        Assert.Contains("Created", details);
+        Assert.Equal(expectedLockLogged, details.Contains("User locked"));
+    }
+
+    private static void AssertLockoutChanges(ListDictionary<string, string> changes, string expectedChange)
+    {
+        var lockoutChanges = changes.Values.Where(x => x is "User locked" or "User unlocked").ToList();
+
         if (expectedChange is null)
         {
-            lockoutChanges.Should().BeEmpty();
+            Assert.Empty(lockoutChanges);
         }
         else
         {
-            lockoutChanges.Should().Equal(expectedChange);
+            Assert.Equal([expectedChange], lockoutChanges);
         }
     }
 
-    [Fact]
-    public void DetectUserChanges_LockoutEnabledWithFutureEnd_ReportsLock()
-    {
-        var oldUser = CreateUser(Lockout.Permanent);
-        oldUser.LockoutEnabled = false;
-        var newUser = CreateUser(Lockout.Permanent);
-
-        var changes = newUser.DetectUserChanges(oldUser);
-
-        changes.Values.Should().Contain("User locked");
-    }
-
-    [Fact]
-    public async Task Handle_ExpiredLockoutEnd_KeepsSessions()
-    {
-        var sessionService = new Mock<IUserSessionsService>();
-        var handler = CreateRevokeHandler(sessionService);
-        var oldUser = CreateUser(Lockout.Expired);
-        var newUser = CreateUser(Lockout.Expired);
-        newUser.Email = "changed@example.com";
-
-        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, oldUser, EntryState.Modified)]));
-
-        sessionService.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Handle_LockoutActive_TerminatesSessions()
-    {
-        var sessionService = new Mock<IUserSessionsService>();
-        var handler = CreateRevokeHandler(sessionService);
-        var oldUser = CreateUser(Lockout.Expired);
-        var newUser = CreateUser(Lockout.Permanent);
-
-        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, oldUser, EntryState.Modified)]));
-
-        sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Once);
-    }
-
-    private static RevokeUserTokenEventHandler CreateRevokeHandler(Mock<IUserSessionsService> sessionService)
-    {
-        return new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
-    }
-
-    private static ApplicationUser CreateUser(Lockout lockout)
+    private static ApplicationUser CreateUser(Lockout lockout, bool lockoutEnabled = true)
     {
         return new ApplicationUser
         {
             Id = "user-1",
             UserName = "user",
             Email = "user@example.com",
-            LockoutEnabled = true,
+            LockoutEnabled = lockoutEnabled,
             LockoutEnd = lockout switch
             {
                 Lockout.Null => null,
