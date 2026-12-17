@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -144,19 +145,49 @@ namespace VirtoCommerce.Platform.Web.Security
         /// <param name="services"></param>
         public static void AddForwardedHeaders(this IServiceCollection services)
         {
+            services.AddForwardedHeaders(configuration: null);
+        }
+
+        /// <summary>
+        /// Applies forwarded headers when ASPNETCORE_FORWARDEDHEADERS_ENABLED is true: from the proxies listed in the
+        /// <c>ForwardedHeaders</c> configuration section (<see cref="ForwardedHeadersTrustOptions"/>), or from any address when none is listed.
+        /// </summary>
+        public static void AddForwardedHeaders(this IServiceCollection services, IConfiguration configuration)
+        {
             // https://docs.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-6.0
-            if (Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED").EqualsIgnoreCase("true"))
+            if (!Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED").EqualsIgnoreCase("true"))
             {
-                services.Configure<ForwardedHeadersOptions>(options =>
+                return;
+            }
+
+            var trustOptions = services.AddOptions<ForwardedHeadersTrustOptions>();
+            if (configuration != null)
+            {
+                trustOptions.Bind(configuration.GetSection(ForwardedHeadersTrustOptions.SectionName));
+            }
+            trustOptions
+                .Validate(x => x.IsValid(), $"{ForwardedHeadersTrustOptions.SectionName}:KnownProxies must list IP addresses and {ForwardedHeadersTrustOptions.SectionName}:KnownIPNetworks networks in CIDR notation.")
+                .ValidateOnStart();
+
+            services.AddOptions<ForwardedHeadersOptions>()
+                .Configure<IOptions<ForwardedHeadersTrustOptions>>((options, trust) =>
                 {
                     options.ForwardedHeaders = ForwardedHeaders.All;
-                    // Only loopback proxies are allowed by default.
-                    // Clear that restriction because forwarders are enabled by explicit
-                    // configuration.
+                    // Only loopback proxies are allowed by default. Forwarders are enabled by explicit configuration:
+                    // trust the configured proxies, or any address when none is configured.
                     options.KnownIPNetworks.Clear();
                     options.KnownProxies.Clear();
+
+                    foreach (var proxy in trust.Value.GetKnownProxies())
+                    {
+                        options.KnownProxies.Add(proxy);
+                    }
+
+                    foreach (var network in trust.Value.GetKnownIPNetworks())
+                    {
+                        options.KnownIPNetworks.Add(network);
+                    }
                 });
-            }
         }
 
         public static void AddCustomSecurityHeaders(this IServiceCollection services)
