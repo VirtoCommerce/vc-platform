@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Authentication;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
@@ -12,8 +13,10 @@ using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace VirtoCommerce.Platform.Web.Security
@@ -68,6 +71,13 @@ namespace VirtoCommerce.Platform.Web.Security
                 // successful or locked out and nothing else.
                 await PublishSignInAttempt(userName, user: null, externalLoginInfo.LoginProvider, succeeded: false, SignInFailureReason.UserNotFound);
                 throw new AuthenticationException($"The user {externalLoginInfo.Principal.Identity?.Name} for the external provider {externalLoginInfo.ProviderDisplayName} is not found.");
+            }
+
+            // The provider can be disabled for the user: the sign-in fails as for a locked out account, back to the sign-in page
+            if (!await IsSignInMethodAllowedAsync(platformUser, externalLoginInfo.LoginProvider))
+            {
+                await PublishSignInAttempt(userName, platformUser, externalLoginInfo.LoginProvider, succeeded: false, SignInFailureReason.SignInMethodDisabled);
+                return ExternalSignInResult.Fail();
             }
 
             await _eventPublisher.Publish(new BeforeUserLoginEvent(platformUser, externalLoginInfo));
@@ -140,7 +150,8 @@ namespace VirtoCommerce.Platform.Web.Security
                 user = await CreateNewUserAsync(externalLoginInfo, userName, userEmail);
             }
 
-            if (user != null)
+            // A login is not linked to an account for which the provider is disabled: the sign-in is refused instead
+            if (user != null && await IsSignInMethodAllowedAsync(user, externalLoginInfo.LoginProvider))
             {
                 var newExternalLogin = new UserLoginInfo(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey, externalLoginInfo.ProviderDisplayName);
                 await _userManager.AddLoginAsync(user, newExternalLogin);
@@ -152,6 +163,50 @@ namespace VirtoCommerce.Platform.Web.Security
             }
 
             return user;
+        }
+
+        /// <summary>
+        /// An account the provider creates for an employee signs in with the provider only: its Password method is disabled.
+        /// Customer accounts keep the Password method, the storefront lets them set a password later.
+        /// </summary>
+        protected virtual async Task DisablePasswordSignInAsync(ApplicationUser user)
+        {
+            if (user.UserType.EqualsIgnoreCase(nameof(UserType.Customer)) || string.IsNullOrEmpty(user.UserType))
+            {
+                return;
+            }
+
+            var services = GetRequestServices();
+            var userAuthenticationService = services?.GetService<IUserAuthenticationService>();
+            if (userAuthenticationService == null)
+            {
+                return;
+            }
+
+            var passwordLoginOptions = services.GetService<IOptions<PasswordLoginOptions>>()?.Value ?? new PasswordLoginOptions();
+            var scheme = AbstractTypeFactory<UserAuthenticationScheme>.TryCreateInstance();
+            scheme.Name = passwordLoginOptions.AuthenticationType;
+            scheme.IsActive = false;
+
+            await userAuthenticationService.SaveUserSchemesAsync(user.Id, [scheme]);
+        }
+
+        protected virtual Task<bool> IsSignInMethodAllowedAsync(ApplicationUser user, string signInMethodName)
+        {
+            return GetRequestServices().IsSignInMethodAllowedAsync(user, signInMethodName);
+        }
+
+        protected virtual IServiceProvider GetRequestServices()
+        {
+            try
+            {
+                return _signInManager.Context?.RequestServices;
+            }
+            catch (InvalidOperationException)
+            {
+                // No HTTP context
+                return null;
+            }
         }
 
         private bool AllowCreateNewUser(ExternalLoginInfo externalLoginInfo)
@@ -182,6 +237,8 @@ namespace VirtoCommerce.Platform.Web.Security
                 var joinedErrors = string.Join(Environment.NewLine, createResult.Errors.Select(x => x.Description));
                 throw new InvalidOperationException("Failed to save a VC platform account due the errors: " + joinedErrors);
             }
+
+            await DisablePasswordSignInAsync(user);
 
             var roles = GetDefaultUserRoles(externalLoginInfo);
 

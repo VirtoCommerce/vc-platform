@@ -127,6 +127,59 @@ public class SignInMethodServiceTests
         passwordProvider.Verify(x => x.RenameKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    [Fact]
+    public async Task GetSignInMethodsAsync_Should_MarkMethodsTheValidatorRefuses_AsInactive_WithoutNewKeys()
+    {
+        // Arrange
+        var password = CreateMethod("Password");
+        password.CanCreateKey = true;
+        var provider = CreateProvider(password, CreateMethod("Google"));
+        var validator = new Mock<IUserSignInMethodValidator>();
+        validator.Setup(x => x.IsAllowedAsync(_user, "Password")).ReturnsAsync(false);
+        validator.Setup(x => x.IsAllowedAsync(_user, "Google")).ReturnsAsync(true);
+
+        var service = new SignInMethodService([provider.Object], validator.Object);
+
+        // Act
+        var result = await service.GetSignInMethodsAsync(_user);
+
+        // Assert
+        result.Single(x => x.Name == "Password").Should().Match<SignInMethod>(x => !x.IsActive && !x.CanCreateKey);
+        result.Single(x => x.Name == "Google").IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RemoveUserKeyAsync_Should_RemoveTheLastKey()
+    {
+        // Arrange
+        var google = CreateMethod("Google", keyIds: ["google-key"]);
+        google.CanDeleteKey = true;
+        var provider = CreateProvider(google);
+        provider.Setup(x => x.DeleteKeyAsync(_user, "Google", "google-key")).ReturnsAsync(IdentityResult.Success);
+
+        var service = new SignInMethodService([provider.Object]);
+
+        // Act
+        var result = await service.RemoveUserKeyAsync(_user, "Google", "google-key");
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        provider.Verify(x => x.DeleteKeyAsync(_user, "Google", "google-key"), Times.Once);
+    }
+
+    [Fact]
+    public async Task UserSignInMethodValidator_Should_AllowMethodsWithoutStoredScheme()
+    {
+        // Arrange
+        var schemes = new Mock<IUserAuthenticationService>();
+        schemes.Setup(x => x.GetUserSchemesAsync(_user.Id)).ReturnsAsync([new UserAuthenticationScheme { Name = "password", IsActive = false }]);
+        var validator = new UserSignInMethodValidator(schemes.Object);
+
+        // Act & Assert
+        (await validator.IsAllowedAsync(_user, "Password")).Should().BeFalse();
+        (await validator.IsAllowedAsync(_user, "AzureAD")).Should().BeTrue();
+    }
+
     private static Mock<ISignInMethodProvider> CreateProvider(params SignInMethod[] signInMethods)
     {
         var provider = new Mock<ISignInMethodProvider>();

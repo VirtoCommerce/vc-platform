@@ -1,0 +1,23 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
+
+namespace VirtoCommerce.Platform.Security.SignInMethods;
+
+public static class SignInMethodValidationExtensions
+{
+    /// <summary>
+    /// Whether the registered <see cref="IUserSignInMethodValidator"/> allows the user to sign in with the method; true
+    /// when none is registered. Resolved from the request services, so that sign-in handlers that modules derive from
+    /// keep their constructors.
+    /// </summary>
+    public static Task<bool> IsSignInMethodAllowedAsync(this IServiceProvider services, ApplicationUser user, string signInMethodName)
+    {
+        var validator = services?.GetService<IUserSignInMethodValidator>();
+        return validator == null
+            ? Task.FromResult(true)
+            : validator.IsAllowedAsync(user, signInMethodName);
+    }
+}

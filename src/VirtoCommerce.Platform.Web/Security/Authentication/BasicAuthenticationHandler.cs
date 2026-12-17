@@ -13,6 +13,7 @@ using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
+using VirtoCommerce.Platform.Security.SignInMethods;
 
 namespace VirtoCommerce.Platform.Web.Security.Authentication
 {
@@ -76,6 +77,11 @@ namespace VirtoCommerce.Platform.Web.Security.Authentication
             if (!_passwordLoginOptions.Enabled && !user.IsAdministrator)
             {
                 return await FailAsync(delayedResponse, userName, user, SignInFailureReason.PasswordLoginDisabled);
+            }
+
+            if (!await Context.RequestServices.IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType))
+            {
+                return await FailAsync(delayedResponse, userName, user, SignInFailureReason.SignInMethodDisabled);
             }
 
             // Same check as the token and login endpoints: counts the failure and locks the account

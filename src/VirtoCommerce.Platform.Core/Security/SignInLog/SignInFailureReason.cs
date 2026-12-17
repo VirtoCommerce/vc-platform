@@ -14,6 +14,7 @@ public static class SignInFailureReason
     public const string RequiresTwoFactor = "RequiresTwoFactor";
     public const string TwoFactorUnavailable = "TwoFactorUnavailable";
     public const string PasswordLoginDisabled = "PasswordLoginDisabled";
+    public const string SignInMethodDisabled = "SignInMethodDisabled";
     public const string DuplicateEmail = "DuplicateEmail";
     public const string Forbidden = "Forbidden";
     public const string Unknown = "Unknown";

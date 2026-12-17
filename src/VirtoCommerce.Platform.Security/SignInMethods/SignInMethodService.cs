@@ -8,11 +8,28 @@ using VirtoCommerce.Platform.Core.Security.SignInMethods;
 
 namespace VirtoCommerce.Platform.Security.SignInMethods;
 
-public class SignInMethodService(IEnumerable<ISignInMethodProvider> providers) : ISignInMethodService
+public class SignInMethodService(
+    IEnumerable<ISignInMethodProvider> providers,
+    IUserSignInMethodValidator signInMethodValidator = null)
+    : ISignInMethodService
 {
     public virtual async Task<IList<SignInMethod>> GetSignInMethodsAsync(ApplicationUser user = null)
     {
         var signInMethods = await GetProviderSignInMethodsAsync(user);
+
+        if (user != null && signInMethodValidator != null)
+        {
+            foreach (var method in signInMethods.Select(x => x.Method))
+            {
+                method.IsActive = await signInMethodValidator.IsAllowedAsync(user, method.Name);
+
+                // A disabled method gets no new keys; the keys it has can still be removed
+                if (!method.IsActive)
+                {
+                    method.CanCreateKey = false;
+                }
+            }
+        }
 
         return signInMethods
             .Select(x => x.Method)
@@ -47,6 +64,19 @@ public class SignInMethodService(IEnumerable<ISignInMethodProvider> providers) :
         if (signInMethods.Sum(x => x.Method.Keys?.Count ?? 0) == 1)
         {
             return IdentityResult.Failed(SignInMethodErrorDescriber.LastSignInKey());
+        }
+
+        return await provider.DeleteKeyAsync(user, method.Name, keyId);
+    }
+
+    public virtual async Task<IdentityResult> RemoveUserKeyAsync(ApplicationUser user, string signInMethodName, string keyId)
+    {
+        var signInMethods = await GetProviderSignInMethodsAsync(user);
+        var (key, method, provider) = FindKey(signInMethods, signInMethodName, keyId);
+
+        if (key == null || !method.CanDeleteKey)
+        {
+            return KeyNotFound();
         }
 
         return await provider.DeleteKeyAsync(user, method.Name, keyId);

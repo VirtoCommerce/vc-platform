@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Caching;
@@ -11,10 +12,12 @@ using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security.Caching;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Model;
 using VirtoCommerce.Platform.Security.Repositories;
+using VirtoCommerce.Platform.Security.SignInMethods;
 
 namespace VirtoCommerce.Platform.Security
 {
@@ -27,6 +30,7 @@ namespace VirtoCommerce.Platform.Security
         private readonly Func<ISecurityRepository> _repositoryFactory;
         private readonly PasswordOptionsExtended _passwordOptionsExtended;
         private readonly IPasswordHasher<ApplicationUser> _passwordHasher;
+        private readonly IServiceProvider _services;
 
         public CustomUserManager(IUserStore<ApplicationUser> store, IOptions<IdentityOptions> optionsAccessor, IPasswordHasher<ApplicationUser> passwordHasher,
             IOptions<UserOptionsExtended> userOptionsExtended,
@@ -42,6 +46,7 @@ namespace VirtoCommerce.Platform.Security
             _repositoryFactory = repositoryFactory;
             _passwordOptionsExtended = passwordOptionsExtended.Value;
             _passwordHasher = passwordHasher;
+            _services = services;
         }
 
         public override async Task<ApplicationUser> FindByLoginAsync(string loginProvider, string providerKey)
@@ -140,24 +145,55 @@ namespace VirtoCommerce.Platform.Security
             cacheOptions.AddExpirationToken(SecurityCacheRegion.CreateChangeTokenForUser(user));
         }
 
-        public override Task<IdentityResult> ResetPasswordAsync(ApplicationUser user, string token, string newPassword)
+        public override async Task<IdentityResult> ResetPasswordAsync(ApplicationUser user, string token, string newPassword)
         {
-            return UpdatePasswordAsync(user, newPassword,
+            if (!await IsPasswordSignInAllowedAsync(user))
+            {
+                return IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled());
+            }
+
+            return await UpdatePasswordAsync(user, newPassword,
                 (appUser, password) => base.ResetPasswordAsync(appUser, token, password),
                 (userId, customPasswordHash) => new UserResetPasswordEvent(userId, customPasswordHash));
         }
 
-        public override Task<IdentityResult> ChangePasswordAsync(ApplicationUser user, string currentPassword, string newPassword)
+        public override async Task<IdentityResult> ChangePasswordAsync(ApplicationUser user, string currentPassword, string newPassword)
         {
-            return UpdatePasswordAsync(user, newPassword,
+            if (!await IsPasswordSignInAllowedAsync(user))
+            {
+                return IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled());
+            }
+
+            return await UpdatePasswordAsync(user, newPassword,
                 (appUser, password) => base.ChangePasswordAsync(appUser, currentPassword, password),
                 (userId, customPasswordHash) => new UserChangedPasswordEvent(userId, customPasswordHash));
         }
 
-        public override Task<IdentityResult> AddPasswordAsync(ApplicationUser user, string password)
+        public override async Task<IdentityResult> AddPasswordAsync(ApplicationUser user, string password)
         {
-            return UpdatePasswordAsync(user, password, base.AddPasswordAsync,
+            if (!await IsPasswordSignInAllowedAsync(user))
+            {
+                return IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled());
+            }
+
+            return await UpdatePasswordAsync(user, password, base.AddPasswordAsync,
                 (userId, customPasswordHash) => new UserChangedPasswordEvent(userId, customPasswordHash));
+        }
+
+        /// <summary>
+        /// Whether the Password sign-in method is enabled for the user: a password cannot be set, changed or reset for
+        /// a user whose Password method is disabled.
+        /// </summary>
+        protected virtual async Task<bool> IsPasswordSignInAllowedAsync(ApplicationUser user)
+        {
+            var validator = _services?.GetService<IUserSignInMethodValidator>();
+            if (validator == null || user == null)
+            {
+                return true;
+            }
+
+            var passwordLoginOptions = _services.GetService<IOptions<PasswordLoginOptions>>()?.Value ?? new PasswordLoginOptions();
+            return await validator.IsAllowedAsync(user, passwordLoginOptions.AuthenticationType);
         }
 
         protected virtual async Task<IdentityResult> UpdatePasswordAsync<TEvent>(

@@ -83,6 +83,14 @@ namespace VirtoCommerce.Platform.Security.Repositories
                 .HasForeignKey(uh => uh.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            builder.Entity<UserAuthenticationSchemeEntity>().ToAuditableEntityTable("PlatformUserAuthenticationScheme");
+            builder.Entity<UserAuthenticationSchemeEntity>().HasIndex(x => new { x.UserId, x.Name }).IsUnique();
+            builder.Entity<UserAuthenticationSchemeEntity>()
+                .HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
             builder.Entity<UserSignInLogEntity>().ToEntityTable("UserSignInLog");
             builder.Entity<UserSignInLogEntity>().Property(x => x.UserName).HasMaxLength(Length256);
             builder.Entity<UserSignInLogEntity>().Property(x => x.UserId).HasMaxLength(IdLength);

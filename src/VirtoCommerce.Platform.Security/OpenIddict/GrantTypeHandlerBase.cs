@@ -15,6 +15,7 @@ using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static VirtoCommerce.Platform.Core.PlatformConstants.Security.SystemRoles;
 using MvcSignInResult = Microsoft.AspNetCore.Mvc.SignInResult;
@@ -71,6 +72,12 @@ public abstract class GrantTypeHandlerBase : IGrantTypeHandler
         if (!await CanSignInAsync(context))
         {
             return await FailAsync(context, SecurityErrorDescriber.SignInNotAllowed());
+        }
+
+        var signInMethodError = await ValidateSignInMethodAsync(context);
+        if (signInMethodError != null)
+        {
+            return await FailAsync(context, signInMethodError);
         }
 
         var lockoutError = await ValidateLockoutAsync(context);
@@ -146,6 +153,42 @@ public abstract class GrantTypeHandlerBase : IGrantTypeHandler
         }
 
         return canSignIn;
+    }
+
+    /// <summary>
+    /// The sign-in method of the grant (named like <see cref="SignInType"/>, the way the module's sign-in method provider
+    /// names it) can be disabled for the user. The response is the same as for a failed grant unless detailed errors are on.
+    /// </summary>
+    protected virtual async Task<TokenResponse> ValidateSignInMethodAsync(TokenRequestContext context)
+    {
+        if (await GetRequestServices().IsSignInMethodAllowedAsync(context.User, SignInMethodName))
+        {
+            return null;
+        }
+
+        context.FailureReason = SignInFailureReason.SignInMethodDisabled;
+
+        return context.DetailedErrors
+            ? SecurityErrorDescriber.SignInMethodDisabled()
+            : SecurityErrorDescriber.LoginFailed();
+    }
+
+    /// <summary>
+    /// The sign-in method name the grant signs in with; <see cref="SignInType"/> by default.
+    /// </summary>
+    protected virtual string SignInMethodName => SignInType;
+
+    protected virtual IServiceProvider GetRequestServices()
+    {
+        try
+        {
+            return _signInManager.Context?.RequestServices;
+        }
+        catch (InvalidOperationException)
+        {
+            // No HTTP context
+            return null;
+        }
     }
 
     protected virtual async Task<TokenResponse> ValidateLockoutAsync(TokenRequestContext context)

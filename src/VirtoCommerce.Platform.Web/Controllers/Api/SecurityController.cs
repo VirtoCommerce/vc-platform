@@ -31,6 +31,7 @@ using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Security.Services;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using VirtoCommerce.Platform.Web.Model.Security;
 using VirtoCommerce.Platform.Web.Security;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -68,6 +69,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly ISettingsManager _settingsManager;
         private readonly ILocalizableSettingService _localizableSettingService;
         private readonly IAuthorizationService _authorizationService;
+        private readonly IUserAuthenticationService _userAuthenticationService;
+        private readonly IUserSignInMethodsAuthorizer _userSignInMethodsAuthorizer;
 
         public SecurityController(
             SignInManager<ApplicationUser> signInManager,
@@ -95,8 +98,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IUserAccountManagementAuthorizer userAccountManagementAuthorizer,
             IAuthorizationService authorizationService,
             ISettingsManager settingsManager,
-            ILocalizableSettingService localizableSettingService)
+            ILocalizableSettingService localizableSettingService,
+            IUserAuthenticationService userAuthenticationService,
+            IUserSignInMethodsAuthorizer userSignInMethodsAuthorizer)
         {
+            _userAuthenticationService = userAuthenticationService;
+            _userSignInMethodsAuthorizer = userSignInMethodsAuthorizer;
             _adminUIAppService = adminUIAppService;
             _userSecurityChangeAuthorizer = userSecurityChangeAuthorizer;
             _userAccountManagementAuthorizer = userAccountManagementAuthorizer;
@@ -260,6 +267,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (user == null)
             {
                 await PublishSignInAttempt(request.UserName, user: null, succeeded: false, SignInFailureReason.UserNotFound);
+                await delayedResponse.FailAsync();
+                return Ok(SignInResult.Failed);
+            }
+
+            if (!await (HttpContext?.RequestServices).IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType))
+            {
+                await PublishSignInAttempt(request.UserName, user, succeeded: false, SignInFailureReason.SignInMethodDisabled);
                 await delayedResponse.FailAsync();
                 return Ok(SignInResult.Failed);
             }
@@ -681,9 +695,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbidden(denials);
             }
 
-            var identityResult = string.IsNullOrEmpty(newUser.Password)
-                ? await UserManager.CreateAsync(newUser)
-                : await UserManager.CreateAsync(newUser, newUser.Password);
+            // Only a user who may set passwords for the account type may give a new account a password
+            var hasPassword = !string.IsNullOrEmpty(newUser.Password);
+            if (hasPassword)
+            {
+                var passwordDenials = _userSignInMethodsAuthorizer.GetDenialReasons(User, PlatformPermissions.SecurityUpdatePassword, newUser.UserType, newUser.IsAdministrator);
+                if (passwordDenials.Count > 0)
+                {
+                    return Forbidden(["PasswordNotAllowed: setting a password for a new account requires the " + PlatformPermissions.SecurityUpdatePassword + " permission.", .. passwordDenials]);
+                }
+            }
+
+            var identityResult = hasPassword
+                ? await UserManager.CreateAsync(newUser, newUser.Password)
+                : await UserManager.CreateAsync(newUser);
+
+            // An employee or integration account created without a password signs in with SSO or an API key only
+            if (identityResult.Succeeded && !hasPassword && !IsCustomerAccountType(newUser.UserType))
+            {
+                await SetSignInMethodStatesAsync(newUser.Id, [new UserSignInMethodState { Name = _passwordLoginOptions.AuthenticationType, IsActive = false }]);
+            }
 
             return Ok(identityResult.ToSecurityResult());
         }
@@ -745,7 +776,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefuseUserManagementAsync(user) is { } refusal)
+            if (await RefusePasswordSettingAsync(user) is { } refusal)
             {
                 return refusal;
             }
@@ -765,7 +796,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 ? await UserManager.ChangePasswordAsync(user, changePassword.OldPassword, changePassword.NewPassword)
                 : await UserManager.AddPasswordAsync(user, changePassword.NewPassword);
 
-            if (result.Succeeded && user.PasswordExpired)
+            if (result.Succeeded && !IsCurrentUser(user))
+            {
+                // Whoever sets another user's password knows it: the user must replace it at the next sign-in
+                user.PasswordExpired = true;
+                await UserManager.UpdateAsync(user);
+                await UserManager.ResetAccessFailedCountAsync(user);
+            }
+            else if (result.Succeeded && user.PasswordExpired)
             {
                 user.PasswordExpired = false;
                 await UserManager.UpdateAsync(user);
@@ -816,7 +854,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
             }
 
-            if (await RefuseUserManagementAsync(user) is { } refusal)
+            if (await RefusePasswordSettingAsync(user) is { } refusal)
             {
                 return refusal;
             }
@@ -828,9 +866,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 user = await UserManager.FindByNameAsync(userName);
 
-                if (user.PasswordExpired != request.ForcePasswordChangeOnNextSignIn)
+                // Another user's password set here is known to the caller: ForcePasswordChangeOnNextSignIn is ignored and
+                // the user must always replace it at the next sign-in
+                var passwordExpired = !IsCurrentUser(user) || request.ForcePasswordChangeOnNextSignIn;
+                if (user.PasswordExpired != passwordExpired)
                 {
-                    user.PasswordExpired = request.ForcePasswordChangeOnNextSignIn;
+                    user.PasswordExpired = passwordExpired;
                     await UserManager.UpdateAsync(user);
                 }
 
@@ -945,7 +986,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             //Do not permit rejected users and customers
             if (user.Email != null &&
                 IsUserEditable(user.UserName) &&
-                !(await UserManager.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer)))
+                !(await UserManager.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer)) &&
+                await IsPasswordSignInAllowedAsync(user))
             {
                 var token = await UserManager.GeneratePasswordResetTokenAsync(user);
 
@@ -1042,6 +1084,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (securityChangeDenials.Count > 0)
             {
                 return Forbidden(securityChangeDenials);
+            }
+
+            // A set-password link goes to the email: changing another user's email needs its own permission
+            if (!applicationUser.Email.EqualsIgnoreCase(user.Email) && await RefuseEmailChangeAsync(applicationUser) is { } emailRefusal)
+            {
+                return emailRefusal;
             }
 
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
@@ -1730,6 +1778,225 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
+        /// Get the sign-in methods of a user: whether each is enabled for the user, its keys, and what the current user may change.
+        /// </summary>
+        [HttpGet]
+        [Route("users/{userId}/sign-in-methods")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public async Task<ActionResult<UserSignInMethodsResult>> GetUserSignInMethods([FromRoute] string userId)
+        {
+            var user = await UserManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                LogUserNotFound(userId);
+                return NotFound();
+            }
+
+            return Ok(await GetUserSignInMethodsResultAsync(user));
+        }
+
+        /// <summary>
+        /// Enable or disable sign-in methods of a user. Disabling Password removes the password; disabling any method ends
+        /// the sessions of the user.
+        /// </summary>
+        [HttpPut]
+        [Route("users/{userId}/sign-in-methods")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<UserSignInMethodsResult>> UpdateUserSignInMethods([FromRoute] string userId, [FromBody] IList<UserSignInMethodState> methods)
+        {
+            var user = await UserManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                LogUserNotFound(userId);
+                return NotFound();
+            }
+
+            if (!IsUserEditable(user.UserName))
+            {
+                LogUserForbiddenToEdit(user.UserName);
+                return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
+            }
+
+            if (await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateSignInMethods) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var knownMethods = await GetAccountSignInMethodsAsync(user);
+            var states = (methods ?? [])
+                .Where(x => !string.IsNullOrEmpty(x?.Name))
+                .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var unknown = states.Where(x => !knownMethods.Any(m => m.Name.EqualsIgnoreCase(x.Name))).Select(x => x.Name).ToList();
+            if (unknown.Count > 0)
+            {
+                return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
+            }
+
+            var disabled = states
+                .Where(x => !x.IsActive && knownMethods.Any(m => m.Name.EqualsIgnoreCase(x.Name) && m.IsActive))
+                .ToList();
+
+            await SetSignInMethodStatesAsync(user.Id, states);
+
+            // A disabled Password method keeps no password: enabling it again needs a new one, set by link or by a support user
+            if (disabled.Any(x => x.Name.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) && await UserManager.HasPasswordAsync(user))
+            {
+                var removeResult = await UserManager.RemovePasswordAsync(user);
+                if (!removeResult.Succeeded)
+                {
+                    return BadRequest(removeResult.ToSecurityResult());
+                }
+
+                // No password, nothing to expire: a temporary password set before must not show as expired
+                user = await UserManager.FindByIdAsync(userId);
+                if (user.PasswordExpired)
+                {
+                    user.PasswordExpired = false;
+                    await UserManager.UpdateAsync(user);
+                }
+            }
+
+            if (disabled.Count > 0)
+            {
+                // A new security stamp ends the cookie sessions too: the tokens are revoked below, a cookie lives on until
+                // its stamp is validated again
+                user = await UserManager.FindByIdAsync(userId);
+                await UserManager.UpdateSecurityStampAsync(user);
+                await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
+            }
+
+            user = await UserManager.FindByIdAsync(userId);
+            return Ok(await GetUserSignInMethodsResultAsync(user));
+        }
+
+        /// <summary>
+        /// Remove a sign-in key of a user: unlink an SSO login, revoke a passkey. The last key of the user can be removed.
+        /// </summary>
+        [HttpDelete]
+        [Route("users/{userId}/sign-in-methods/{name}/keys/{id}")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult> RemoveUserSignInKey([FromRoute] string userId, [FromRoute] string name, [FromRoute] string id)
+        {
+            var user = await UserManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                LogUserNotFound(userId);
+                return NotFound();
+            }
+
+            if (!IsUserEditable(user.UserName))
+            {
+                LogUserForbiddenToEdit(user.UserName);
+                return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
+            }
+
+            if (await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateSignInKeys) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var result = await _signInMethodService.RemoveUserKeyAsync(user, name, id);
+            if (!result.Succeeded)
+            {
+                return BadRequest(result.ToSecurityResult());
+            }
+
+            await _eventPublisher.Publish(new UserSignInKeyRemovedEvent(user.Id, name, id, User.Identity?.Name));
+            user = await UserManager.FindByIdAsync(userId);
+            await UserManager.UpdateSecurityStampAsync(user);
+            await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
+
+            return NoContent();
+        }
+
+        /// <summary>
+        /// Send the user a link to set a password. The Password method must be enabled for the user.
+        /// </summary>
+        [HttpPost]
+        [Route("users/{userId}/password/send-link")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<SecurityResult>> SendSetPasswordLink([FromRoute] string userId)
+        {
+            // The link goes to the user's own email: the caller never learns the password
+            var (user, error) = await GetUserForPasswordKeyAsync(userId, PlatformPermissions.SecurityUpdateSignInKeys);
+            if (error != null)
+            {
+                return error;
+            }
+
+            if (string.IsNullOrEmpty(user.Email))
+            {
+                return BadRequest(new SecurityResult { Errors = ["The user has no email address."] });
+            }
+
+            var token = await UserManager.GeneratePasswordResetTokenAsync(user);
+            var callbackUrl = GetPasswordResetCallbackUrl(user, token);
+            await _eventPublisher.Publish(new UserRequestPasswordResetEvent(user, callbackUrl));
+
+            user.LastPasswordChangeRequestDate = DateTime.UtcNow;
+            await UserManager.UpdateAsync(user);
+
+            return Ok(new SecurityResult { Succeeded = true });
+        }
+
+        /// <summary>
+        /// Set a temporary password for the user, to be changed at the next sign-in. The Password method must be enabled for the user.
+        /// </summary>
+        [HttpPost]
+        [Route("users/{userId}/password/temporary")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<SecurityResult>> SetTemporaryPassword([FromRoute] string userId, [FromBody] TemporaryPasswordRequest request)
+        {
+            if (string.IsNullOrEmpty(request?.NewPassword))
+            {
+                return BadRequest(new SecurityResult { Errors = ["The password is required."] });
+            }
+
+            var (user, error) = await GetUserForPasswordKeyAsync(userId, PlatformPermissions.SecurityUpdatePassword);
+            if (error != null)
+            {
+                return error;
+            }
+
+            var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
+
+            IdentityResult result;
+            if (await UserManager.HasPasswordAsync(user))
+            {
+                var token = await UserManager.GeneratePasswordResetTokenAsync(user);
+                result = await UserManager.ResetPasswordAsync(user, token, request.NewPassword);
+            }
+            else
+            {
+                result = await UserManager.AddPasswordAsync(user, request.NewPassword);
+            }
+
+            if (!result.Succeeded)
+            {
+                return BadRequest(result.ToSecurityResult());
+            }
+
+            // A temporary password is known to the support user who set it: the user must always replace it at the next sign-in
+            user = await UserManager.FindByIdAsync(userId);
+            if (!user.PasswordExpired)
+            {
+                user.PasswordExpired = true;
+                await UserManager.UpdateAsync(user);
+            }
+
+            await TryTerminateUserSessions(currentUser, user);
+
+            return Ok(result.ToSecurityResult());
+        }
+
+        /// <summary>
         /// Verify user email
         /// </summary>
         /// <param name="userId"></param>
@@ -1781,7 +2048,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefuseUserManagementAsync(user) is { } refusal)
+            if (await RefuseEmailChangeAsync(user) is { } refusal)
             {
                 return refusal;
             }
@@ -1968,6 +2235,176 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 .Where(x => !string.IsNullOrEmpty(x))
                 .Select(x => new KeyValue { Key = x, Value = x })
                 .ToList();
+        }
+
+        /// <summary>
+        /// Every sign-in method of the platform for the account: the methods with keys of the user, and the methods a provider
+        /// lists only without a user because they have no keys (a one-time code by email), with whether they are enabled for it.
+        /// </summary>
+        private async Task<IList<SignInMethod>> GetAccountSignInMethodsAsync(ApplicationUser user)
+        {
+            var methods = (await _signInMethodService.GetSignInMethodsAsync(user)).ToList();
+            var services = HttpContext?.RequestServices;
+
+            foreach (var method in await _signInMethodService.GetSignInMethodsAsync())
+            {
+                if (methods.Exists(x => x.Name.EqualsIgnoreCase(method.Name)))
+                {
+                    continue;
+                }
+
+                method.IsActive = await services.IsSignInMethodAllowedAsync(user, method.Name);
+                method.Keys = [];
+                method.CanCreateKey = false;
+                method.CanRenameKey = false;
+                method.CanDeleteKey = false;
+                methods.Add(method);
+            }
+
+            return methods
+                .OrderByDescending(x => x.Priority)
+                .ThenBy(x => x.DisplayName)
+                .ToList();
+        }
+
+        private async Task<UserSignInMethodsResult> GetUserSignInMethodsResultAsync(ApplicationUser user)
+        {
+            var methods = await GetAccountSignInMethodsAsync(user);
+
+            var canUpdateMethods = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInMethods)).Count == 0;
+            var canUpdateKeys = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInKeys)).Count == 0;
+            var canSetPassword = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdatePassword)).Count == 0;
+
+            foreach (var method in methods)
+            {
+                // Keys of another user are managed with the signInKeys permission and never renamed
+                method.CanRenameKey = false;
+                method.CanCreateKey = false;
+                method.CanDeleteKey = method.CanDeleteKey && canUpdateKeys;
+            }
+
+            return new UserSignInMethodsResult
+            {
+                UserId = user.Id,
+                UserName = user.UserName,
+                AccountType = user.UserType,
+                Methods = methods,
+                CanUpdateMethods = canUpdateMethods,
+                CanUpdateKeys = canUpdateKeys,
+                CanSetPassword = canSetPassword,
+                HasEmail = !string.IsNullOrEmpty(user.Email),
+            };
+        }
+
+        /// <summary>
+        /// The user whose password a support user sets or sends a link for: found, editable, managed by the current user
+        /// with the permission for the account type (signInKeys for a link, password for a temporary password),
+        /// with the Password method enabled.
+        /// </summary>
+        private async Task<(ApplicationUser User, ActionResult Error)> GetUserForPasswordKeyAsync(string userId, string permissionName)
+        {
+            if (!_passwordLoginOptions.Enabled)
+            {
+                return (null, BadRequest(new SecurityResult { Errors = ["Password login is disabled"] }));
+            }
+
+            var user = await UserManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                LogUserNotFound(userId);
+                return (null, NotFound());
+            }
+
+            if (!IsUserEditable(user.UserName))
+            {
+                LogUserForbiddenToEdit(user.UserName);
+                return (null, BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult()));
+            }
+
+            if (await RefuseSignInManagementAsync(user, permissionName) is { } refusal)
+            {
+                return (null, refusal);
+            }
+
+            if (!await IsPasswordSignInAllowedAsync(user))
+            {
+                return (null, BadRequest(IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled()).ToSecurityResult()));
+            }
+
+            return (user, null);
+        }
+
+        private bool IsCurrentUser(ApplicationUser user)
+        {
+            return user.Id == UserManager.GetUserId(User);
+        }
+
+        /// <summary>
+        /// Setting another user's password, like a temporary password, needs <see cref="PlatformPermissions.SecurityUpdatePassword"/>
+        /// for the account type. A user's own account needs no extra permission.
+        /// </summary>
+        private Task<ObjectResult> RefusePasswordSettingAsync(ApplicationUser user)
+        {
+            return IsCurrentUser(user)
+                ? RefuseUserManagementAsync(user)
+                : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdatePassword);
+        }
+
+        /// <summary>
+        /// Changing another user's email needs <see cref="PlatformPermissions.SecurityUpdateEmail"/> for the account type: a
+        /// set-password link goes to that email. A user's own account needs no extra permission.
+        /// </summary>
+        private Task<ObjectResult> RefuseEmailChangeAsync(ApplicationUser user)
+        {
+            return IsCurrentUser(user)
+                ? RefuseUserManagementAsync(user)
+                : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateEmail);
+        }
+
+        private async Task<ObjectResult> RefuseSignInManagementAsync(ApplicationUser user, string permissionName)
+        {
+            var denials = await GetSignInManagementDenialReasonsAsync(user, permissionName);
+            return denials.Count > 0 ? Forbidden(denials) : null;
+        }
+
+        /// <summary>
+        /// The permission must allow the account type of the user, and the current user must be able to manage the account
+        /// (see <see cref="GetUserManagementDenialReasonsAsync"/>): a support user cannot take over an account with more access than its own.
+        /// </summary>
+        private async Task<IList<string>> GetSignInManagementDenialReasonsAsync(ApplicationUser user, string permissionName)
+        {
+            var denials = _userSignInMethodsAuthorizer.GetDenialReasons(User, permissionName, user.UserType, user.IsAdministrator);
+            if (denials.Count > 0)
+            {
+                return denials;
+            }
+
+            return await GetUserManagementDenialReasonsAsync(user);
+        }
+
+        private Task SetSignInMethodStatesAsync(string userId, IList<UserSignInMethodState> states)
+        {
+            var schemes = states
+                .Select(x =>
+                {
+                    var scheme = AbstractTypeFactory<UserAuthenticationScheme>.TryCreateInstance();
+                    scheme.Name = x.Name;
+                    scheme.IsActive = x.IsActive;
+                    return scheme;
+                })
+                .ToList();
+
+            return _userAuthenticationService.SaveUserSchemesAsync(userId, schemes);
+        }
+
+        private Task<bool> IsPasswordSignInAllowedAsync(ApplicationUser user)
+        {
+            return (HttpContext?.RequestServices).IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType);
+        }
+
+        private static bool IsCustomerAccountType(string accountType)
+        {
+            return string.IsNullOrEmpty(accountType) || accountType.EqualsIgnoreCase(nameof(UserType.Customer));
         }
 
         private async Task<bool> HasPermissionAsync(string permission)
