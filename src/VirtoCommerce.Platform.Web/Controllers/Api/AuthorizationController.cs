@@ -239,10 +239,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
                 // Password sign-in can be disabled for the user. Checked before the password, without counting a failure:
                 // the response is the same as for a wrong password unless detailed errors are on.
-                if (!await (HttpContext?.RequestServices).IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType))
+                var passwordDenialReason = await (HttpContext?.RequestServices).GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
+                if (passwordDenialReason != null)
                 {
                     await PublishSignInAttempt(openIdConnectRequest.Username, user, succeeded: false,
-                        SignInFailureReason.SignInMethodDisabled, openIdConnectRequest.ClientId);
+                        passwordDenialReason, openIdConnectRequest.ClientId);
                     await delayedResponse.FailAsync();
                     return BadRequest(context.DetailedErrors
                         ? SecurityErrorDescriber.SignInMethodDisabled()

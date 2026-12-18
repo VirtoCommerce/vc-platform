@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
@@ -271,9 +272,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(SignInResult.Failed);
             }
 
-            if (!await (HttpContext?.RequestServices).IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType))
+            var passwordDenialReason = await (HttpContext?.RequestServices).GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
+            if (passwordDenialReason != null)
             {
-                await PublishSignInAttempt(request.UserName, user, succeeded: false, SignInFailureReason.SignInMethodDisabled);
+                await PublishSignInAttempt(request.UserName, user, succeeded: false, passwordDenialReason);
                 await delayedResponse.FailAsync();
                 return Ok(SignInResult.Failed);
             }
@@ -711,7 +713,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 : await UserManager.CreateAsync(newUser);
 
             // An employee or integration account created without a password signs in with SSO or an API key only
-            if (identityResult.Succeeded && !hasPassword && !IsCustomerAccountType(newUser.UserType))
+            if (identityResult.Succeeded && !hasPassword && !IsCustomerAccountType(newUser.UserType) &&
+                IsActiveByDefault(newUser, _passwordLoginOptions.AuthenticationType))
             {
                 await SetSignInMethodStatesAsync(newUser.Id, [new UserSignInMethodState { Name = _passwordLoginOptions.AuthenticationType, IsActive = false }]);
             }
@@ -1796,8 +1799,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Enable or disable sign-in methods of a user. Disabling Password removes the password; disabling any method ends
-        /// the sessions of the user.
+        /// Enable or disable sign-in methods of a user, or return them to the defaults of the account type (IsActive null).
+        /// Disabling Password removes the password; disabling any method ends the sessions of the user.
         /// </summary>
         [HttpPut]
         [Route("users/{userId}/sign-in-methods")]
@@ -1835,11 +1838,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
             }
 
-            var disabled = states
+            await SetSignInMethodStatesAsync(user.Id, states);
+
+            // A method returned to the defaults can be disabled by them: compare the states before and after
+            var changedMethods = await GetAccountSignInMethodsAsync(user);
+            var disabled = changedMethods
                 .Where(x => !x.IsActive && knownMethods.Any(m => m.Name.EqualsIgnoreCase(x.Name) && m.IsActive))
                 .ToList();
-
-            await SetSignInMethodStatesAsync(user.Id, states);
 
             // A disabled Password method keeps no password: enabling it again needs a new one, set by link or by a support user
             if (disabled.Any(x => x.Name.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) && await UserManager.HasPasswordAsync(user))
@@ -2269,7 +2274,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private async Task<UserSignInMethodsResult> GetUserSignInMethodsResultAsync(ApplicationUser user)
         {
-            var methods = await GetAccountSignInMethodsAsync(user);
+            var schemes = await _userAuthenticationService.GetUserSchemesAsync(user.Id) ?? [];
+            var methods = (await GetAccountSignInMethodsAsync(user))
+                .Select(x =>
+                {
+                    var method = UserSignInMethod.FromSignInMethod(x);
+                    method.IsCustom = schemes.Any(s => s.Name.EqualsIgnoreCase(x.Name));
+                    method.IsActiveByDefault = IsActiveByDefault(user, x.Name);
+                    return method;
+                })
+                .ToList();
 
             var canUpdateMethods = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInMethods)).Count == 0;
             var canUpdateKeys = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInKeys)).Count == 0;
@@ -2382,19 +2396,32 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return await GetUserManagementDenialReasonsAsync(user);
         }
 
-        private Task SetSignInMethodStatesAsync(string userId, IList<UserSignInMethodState> states)
+        private async Task SetSignInMethodStatesAsync(string userId, IList<UserSignInMethodState> states)
         {
             var schemes = states
+                .Where(x => x.IsActive.HasValue)
                 .Select(x =>
                 {
                     var scheme = AbstractTypeFactory<UserAuthenticationScheme>.TryCreateInstance();
                     scheme.Name = x.Name;
-                    scheme.IsActive = x.IsActive;
+                    scheme.IsActive = x.IsActive.Value;
                     return scheme;
                 })
                 .ToList();
 
-            return _userAuthenticationService.SaveUserSchemesAsync(userId, schemes);
+            var defaultNames = states
+                .Where(x => !x.IsActive.HasValue)
+                .Select(x => x.Name)
+                .ToList();
+
+            await _userAuthenticationService.SaveUserSchemesAsync(userId, schemes);
+            await _userAuthenticationService.DeleteUserSchemesAsync(userId, defaultNames);
+        }
+
+        private bool IsActiveByDefault(ApplicationUser user, string signInMethodName)
+        {
+            var validator = HttpContext?.RequestServices?.GetService<IUserSignInMethodValidator>();
+            return validator?.IsActiveByDefault(user, signInMethodName) ?? true;
         }
 
         private Task<bool> IsPasswordSignInAllowedAsync(ApplicationUser user)

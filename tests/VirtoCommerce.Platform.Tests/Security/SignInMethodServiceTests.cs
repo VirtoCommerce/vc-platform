@@ -134,7 +134,7 @@ public class SignInMethodServiceTests
         var password = CreateMethod("Password");
         password.CanCreateKey = true;
         var provider = CreateProvider(password, CreateMethod("Google"));
-        var validator = new Mock<IUserSignInMethodValidator>();
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
         validator.Setup(x => x.IsAllowedAsync(_user, "Password")).ReturnsAsync(false);
         validator.Setup(x => x.IsAllowedAsync(_user, "Google")).ReturnsAsync(true);
 

@@ -1,15 +1,20 @@
+using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security.Handlers;
 using VirtoCommerce.Platform.Security.SignInLog;
 
@@ -57,6 +62,48 @@ namespace VirtoCommerce.Platform.Web.Security
             appBuilder.RegisterEventHandler<UserSignInAttemptEvent, LogUserSignInEventHandler>();
 
             appBuilder.RegisterEventHandler<UserChangedEvent, RevokeUserTokenEventHandler>();
+
+            return appBuilder;
+        }
+
+        /// <summary>
+        /// Checks the sign-in method defaults of the account types against the sign-in methods of the platform: a name
+        /// that matches no method is reported, and defaults that disable every method of an account type stop the
+        /// startup, because they would lock out every account of the type without a setting of its own.
+        /// </summary>
+        public static async Task<IApplicationBuilder> UseSignInMethodDefaultsValidationAsync(this IApplicationBuilder appBuilder)
+        {
+            var options = appBuilder.ApplicationServices.GetService<IOptions<SignInMethodDefaultsOptions>>()?.Value;
+            if (options?.AccountTypes == null || options.AccountTypes.Count == 0)
+            {
+                return appBuilder;
+            }
+
+            var logger = appBuilder.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(SignInMethodDefaultsOptions));
+
+            using var scope = appBuilder.ApplicationServices.CreateScope();
+            var signInMethodService = scope.ServiceProvider.GetRequiredService<ISignInMethodService>();
+            var methodNames = (await signInMethodService.GetSignInMethodsAsync())
+                .Select(x => x.Name)
+                .Where(x => !string.IsNullOrEmpty(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var (accountType, methods) in options.AccountTypes)
+            {
+                foreach (var name in (methods?.Keys.ToList() ?? []).Where(x => !methodNames.Exists(m => m.EqualsIgnoreCase(x))))
+                {
+                    logger.LogWarning("{Section}:{AccountType}:{Method} matches no sign-in method of the platform ({Methods}); the value has no effect.",
+                        SignInMethodDefaultsOptions.SectionName, accountType, name, string.Join(", ", methodNames));
+                }
+
+                if (methodNames.Count > 0 && methodNames.TrueForAll(m => options.GetValue(accountType, m) == false))
+                {
+                    throw new InvalidOperationException(
+                        $"{SignInMethodDefaultsOptions.SectionName}:{accountType} disables every sign-in method ({string.Join(", ", methodNames)}): " +
+                        "no account of the type without a setting of its own could sign in. Enable at least one method.");
+                }
+            }
 
             return appBuilder;
         }

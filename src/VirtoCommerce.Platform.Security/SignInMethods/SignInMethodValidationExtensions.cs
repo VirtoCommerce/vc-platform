@@ -20,4 +20,16 @@ public static class SignInMethodValidationExtensions
             ? Task.FromResult(true)
             : validator.IsAllowedAsync(user, signInMethodName);
     }
+
+    /// <summary>
+    /// Why the registered <see cref="IUserSignInMethodValidator"/> refuses the method to the user, as a sign-in failure
+    /// reason; null when it allows it or none is registered.
+    /// </summary>
+    public static Task<string> GetSignInMethodDenialReasonAsync(this IServiceProvider services, ApplicationUser user, string signInMethodName)
+    {
+        var validator = services?.GetService<IUserSignInMethodValidator>();
+        return validator == null
+            ? Task.FromResult<string>(null)
+            : validator.GetDenialReasonAsync(user, signInMethodName);
+    }
 }

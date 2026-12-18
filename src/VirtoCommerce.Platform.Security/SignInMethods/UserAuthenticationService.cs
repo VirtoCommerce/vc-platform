@@ -100,4 +100,45 @@ public class UserAuthenticationService(
 
         await eventPublisher.Publish(new UserAuthenticationSchemesChangedEvent(userId, await GetUserSchemesAsync(userId)));
     }
+
+    public virtual async Task DeleteUserSchemesAsync(string userId, IList<string> names)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+
+        var deletedNames = (names ?? [])
+            .Where(x => !string.IsNullOrEmpty(x))
+            .ToList();
+
+        if (deletedNames.Count == 0)
+        {
+            return;
+        }
+
+        using (var repository = repositoryFactory())
+        {
+            var storedEntities = await repository.UserAuthenticationSchemes
+                .Where(x => x.UserId == userId)
+                .ToListAsync();
+
+            var deletedEntities = storedEntities
+                .Where(x => deletedNames.Exists(name => name.EqualsIgnoreCase(x.Name)))
+                .ToList();
+
+            if (deletedEntities.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var entity in deletedEntities)
+            {
+                repository.Remove(entity);
+            }
+
+            await repository.UnitOfWork.CommitAsync();
+        }
+
+        UserAuthenticationSchemeCacheRegion.ExpireTokenForKey(userId);
+
+        await eventPublisher.Publish(new UserAuthenticationSchemesChangedEvent(userId, await GetUserSchemesAsync(userId)));
+    }
 }

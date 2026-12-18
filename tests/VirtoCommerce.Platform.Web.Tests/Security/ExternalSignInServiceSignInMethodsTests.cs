@@ -30,7 +30,7 @@ public class ExternalSignInServiceSignInMethodsTests
     private const string Provider = "AzureAD";
 
     private readonly Mock<UserManager<ApplicationUser>> _userManager = new(Mock.Of<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
-    private readonly Mock<IUserSignInMethodValidator> _validator = new();
+    private readonly Mock<IUserSignInMethodValidator> _validator = new() { CallBase = true };
     private readonly Mock<IUserAuthenticationService> _authenticationService = new();
     private ApplicationUser _createdUser;
 

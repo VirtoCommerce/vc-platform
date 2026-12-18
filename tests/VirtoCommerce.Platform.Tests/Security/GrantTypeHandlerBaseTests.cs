@@ -103,7 +103,7 @@ public class GrantTypeHandlerBaseTests
             .Setup(x => x.CanSignInAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)))
             .ReturnsAsync(true);
 
-        var validator = new Mock<IUserSignInMethodValidator>();
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
         validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), _signInType)).ReturnsAsync(false);
         var services = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
         context.SignInManager.Object.Context = new DefaultHttpContext { RequestServices = services };

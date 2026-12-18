@@ -1,26 +1,53 @@
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
 
 namespace VirtoCommerce.Platform.Security.SignInMethods;
 
 /// <summary>
-/// A method is allowed unless a scheme stored for the user disables it.
+/// A method is allowed as the scheme stored for the user says; without one, as the defaults of the account type say,
+/// and allowed when they say nothing.
 /// </summary>
-public class UserSignInMethodValidator(IUserAuthenticationService userAuthenticationService) : IUserSignInMethodValidator
+public class UserSignInMethodValidator(
+    IUserAuthenticationService userAuthenticationService,
+    IOptions<SignInMethodDefaultsOptions> defaultsOptions = null)
+    : IUserSignInMethodValidator
 {
     public virtual async Task<bool> IsAllowedAsync(ApplicationUser user, string signInMethodName)
     {
-        if (user == null || string.IsNullOrEmpty(user.Id) || string.IsNullOrEmpty(signInMethodName))
+        return await GetDenialReasonAsync(user, signInMethodName) == null;
+    }
+
+    public virtual bool IsActiveByDefault(ApplicationUser user, string signInMethodName)
+    {
+        // An administrator is not locked out by a default: only a setting of the account itself disables a method
+        if (user == null || user.IsAdministrator)
         {
             return true;
+        }
+
+        return defaultsOptions?.Value?.GetValue(user.UserType, signInMethodName) ?? true;
+    }
+
+    public virtual async Task<string> GetDenialReasonAsync(ApplicationUser user, string signInMethodName)
+    {
+        if (user == null || string.IsNullOrEmpty(user.Id) || string.IsNullOrEmpty(signInMethodName))
+        {
+            return null;
         }
 
         var schemes = await userAuthenticationService.GetUserSchemesAsync(user.Id);
         var scheme = schemes.FirstOrDefault(x => x.Name.EqualsIgnoreCase(signInMethodName));
 
-        return scheme?.IsActive ?? true;
+        if (scheme != null)
+        {
+            return scheme.IsActive ? null : SignInFailureReason.SignInMethodDisabled;
+        }
+
+        return IsActiveByDefault(user, signInMethodName) ? null : SignInFailureReason.SignInMethodDisabledByDefault;
     }
 }

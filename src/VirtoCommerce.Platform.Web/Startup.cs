@@ -49,6 +49,7 @@ using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.DeveloperTools;
 using VirtoCommerce.Platform.Data.Extensions;
@@ -582,6 +583,7 @@ namespace VirtoCommerce.Platform.Web
                 .WithEnabled(lockoutOptions.AutoAccountsLockoutJobEnabled));
 
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
+            services.Configure<SignInMethodDefaultsOptions>(options => Configuration.GetSection(SignInMethodDefaultsOptions.SectionName).Bind(options.AccountTypes));
             // Unnamed for the scheme selector above, named for the API key handler.
             services.Configure<ApiKeyAuthenticationOptions>(Configuration.GetSection("ApiKeyAuthentication"));
             services.Configure<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.DefaultScheme, Configuration.GetSection("ApiKeyAuthentication"));
@@ -850,6 +852,9 @@ namespace VirtoCommerce.Platform.Web
                     throw new DistributedLockLostException(startupLock.Resource, "migrations and module initialization may have overlapped with another instance");
                 }
             }
+
+            // Modules have registered their sign-in methods by now
+            app.UseSignInMethodDefaultsValidationAsync().GetAwaiter().GetResult();
 
             app.UseEndpoints(SetupEndpoints);
 

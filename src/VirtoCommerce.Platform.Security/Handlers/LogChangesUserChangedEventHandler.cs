@@ -91,8 +91,12 @@ namespace VirtoCommerce.Platform.Security.Handlers
 
         public virtual Task Handle(UserAuthenticationSchemesChangedEvent message)
         {
+            // The stored schemes are the settings of the account; the other methods follow the defaults of the account type
             var schemes = string.Join(", ", (message.Schemes ?? []).Select(x => $"{x.Name}: {(x.IsActive ? "on" : "off")}"));
-            return SaveOperationLogAsync(message.UserId, $"Sign-in methods changed ({schemes})", EntryState.Modified);
+            var detail = string.IsNullOrEmpty(schemes)
+                ? "Sign-in methods reset to the account type defaults"
+                : $"Sign-in methods changed ({schemes})";
+            return SaveOperationLogAsync(message.UserId, detail, EntryState.Modified);
         }
 
         public virtual Task Handle(UserSignInKeyRemovedEvent message)

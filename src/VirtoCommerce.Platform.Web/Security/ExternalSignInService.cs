@@ -74,9 +74,10 @@ namespace VirtoCommerce.Platform.Web.Security
             }
 
             // The provider can be disabled for the user: the sign-in fails as for a locked out account, back to the sign-in page
-            if (!await IsSignInMethodAllowedAsync(platformUser, externalLoginInfo.LoginProvider))
+            var denialReason = await GetSignInMethodDenialReasonAsync(platformUser, externalLoginInfo.LoginProvider);
+            if (denialReason != null)
             {
-                await PublishSignInAttempt(userName, platformUser, externalLoginInfo.LoginProvider, succeeded: false, SignInFailureReason.SignInMethodDisabled);
+                await PublishSignInAttempt(userName, platformUser, externalLoginInfo.LoginProvider, succeeded: false, denialReason);
                 return ExternalSignInResult.Fail();
             }
 
@@ -194,6 +195,11 @@ namespace VirtoCommerce.Platform.Web.Security
         protected virtual Task<bool> IsSignInMethodAllowedAsync(ApplicationUser user, string signInMethodName)
         {
             return GetRequestServices().IsSignInMethodAllowedAsync(user, signInMethodName);
+        }
+
+        protected virtual Task<string> GetSignInMethodDenialReasonAsync(ApplicationUser user, string signInMethodName)
+        {
+            return GetRequestServices().GetSignInMethodDenialReasonAsync(user, signInMethodName);
         }
 
         protected virtual IServiceProvider GetRequestServices()

@@ -25,6 +25,7 @@ using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using VirtoCommerce.Platform.Web.Controllers.Api;
 using VirtoCommerce.Platform.Web.Model.Security;
 using VirtoCommerce.Platform.Web.Security;
@@ -2947,14 +2948,48 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             return $"{permission}|[{json}]";
         }
 
+        // The schemes stored for the user, kept by the mocked service, and the account type defaults; the methods of the
+        // user are enabled as the real validator says from both
+        private readonly List<UserAuthenticationScheme> _storedSchemes = [];
+        private readonly SignInMethodDefaultsOptions _signInMethodDefaults = new();
+
         private void SetupSignInMethods(ApplicationUser user, bool passwordActive = true)
         {
+            if (!passwordActive)
+            {
+                _storedSchemes.Add(new UserAuthenticationScheme { UserId = user.Id, Name = "Password", IsActive = false });
+            }
+
+            _userAuthenticationServiceMock
+                .Setup(x => x.GetUserSchemesAsync(user.Id))
+                .ReturnsAsync(() => _storedSchemes.Select(x => (UserAuthenticationScheme)x.Clone()).ToList());
+            _userAuthenticationServiceMock
+                .Setup(x => x.SaveUserSchemesAsync(user.Id, It.IsAny<IList<UserAuthenticationScheme>>()))
+                .Callback((string _, IList<UserAuthenticationScheme> schemes) =>
+                {
+                    foreach (var scheme in schemes)
+                    {
+                        _storedSchemes.RemoveAll(x => x.Name == scheme.Name);
+                        _storedSchemes.Add(scheme);
+                    }
+                })
+                .Returns(Task.CompletedTask);
+            _userAuthenticationServiceMock
+                .Setup(x => x.DeleteUserSchemesAsync(user.Id, It.IsAny<IList<string>>()))
+                .Callback((string _, IList<string> names) => _storedSchemes.RemoveAll(x => names.Contains(x.Name)))
+                .Returns(Task.CompletedTask);
+
+            var validator = new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults));
+            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection()
+                .AddSingleton<IUserSignInMethodValidator>(validator)
+                .BuildServiceProvider();
+
             _signInMethodServiceMock
                 .Setup(x => x.GetSignInMethodsAsync(user))
                 .ReturnsAsync(() =>
                 [
-                    new SignInMethod { Kind = SignInMethodKind.Password, Name = "Password", IsActive = passwordActive, CanDeleteKey = true },
-                    new SignInMethod { Kind = SignInMethodKind.External, Name = "AzureAD", IsActive = true, CanDeleteKey = true, Keys = [new SignInKey { Id = "sso-1" }] },
+                    new SignInMethod { Kind = SignInMethodKind.Password, Name = "Password", IsActive = validator.IsAllowedAsync(user, "Password").GetAwaiter().GetResult(), CanDeleteKey = true },
+                    new SignInMethod { Kind = SignInMethodKind.External, Name = "AzureAD", IsActive = validator.IsAllowedAsync(user, "AzureAD").GetAwaiter().GetResult(), CanDeleteKey = true, Keys = [new SignInKey { Id = "sso-1" }] },
                 ]);
 
             // the platform's methods without a user: OTP has no keys, so its provider lists it only here
@@ -3141,7 +3176,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var user = SetupStoredUser("Manager");
             SetupSignInMethods(user);
-            var validator = new Mock<IUserSignInMethodValidator>();
+            var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "OTP")).ReturnsAsync(false);
             _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
 
@@ -3170,7 +3205,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
         private void SetPasswordSignInAllowed(bool allowed)
         {
-            var validator = new Mock<IUserSignInMethodValidator>();
+            var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(allowed);
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.Is<string>(name => name != "Password"))).ReturnsAsync(true);
 
@@ -3232,6 +3267,26 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
+        public async Task CreateUser_EmployeeWithoutPassword_PasswordOffByDefault_StoresNoSetting()
+        {
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+                .Callback((ApplicationUser user) => user.Id = "new-id")
+                .ReturnsAsync(IdentityResult.Success);
+            _signInMethodDefaults.AccountTypes["Manager"] = new Dictionary<string, bool> { ["Password"] = false };
+            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection()
+                .AddSingleton<IUserSignInMethodValidator>(new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults)))
+                .BuildServiceProvider();
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityCreate,
+                ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager")));
+
+            var result = await _controller.Create(new ApplicationUser { UserName = "integration", UserType = "Manager" });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never());
+        }
+
+        [Fact]
         public async Task CreateUser_CustomerWithoutPassword_KeepsPasswordSignIn()
         {
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
@@ -3289,6 +3344,93 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.UpdateAsync(It.Is<ApplicationUser>(u => u.Id == user.Id && !u.PasswordExpired)), Times.Once());
             _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
             _userManagerMock.Verify(x => x.UpdateSecurityStampAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)), Times.Once());
+        }
+
+        [Fact]
+        public async Task GetUserSignInMethods_MethodWithoutSetting_FollowsTheAccountTypeDefault()
+        {
+            var user = SetupStoredUser("Manager");
+            _signInMethodDefaults.AccountTypes["Manager"] = new Dictionary<string, bool> { ["Password"] = false };
+            SetupSignInMethods(user);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery);
+
+            var result = await _controller.GetUserSignInMethods(user.Id);
+
+            var methods = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserSignInMethodsResult>().Subject.Methods;
+            var password = methods.Should().ContainSingle(x => x.Name == "Password").Subject;
+            password.IsActive.Should().BeFalse();
+            password.IsCustom.Should().BeFalse();
+            password.IsActiveByDefault.Should().BeFalse();
+            var azure = methods.Should().ContainSingle(x => x.Name == "AzureAD").Subject;
+            azure.IsActive.Should().BeTrue();
+            azure.IsCustom.Should().BeFalse();
+            azure.IsActiveByDefault.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetUserSignInMethods_SettingOfTheAccount_IsCustom()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user, passwordActive: false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityQuery);
+
+            var result = await _controller.GetUserSignInMethods(user.Id);
+
+            var password = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserSignInMethodsResult>()
+                .Which.Methods.Should().ContainSingle(x => x.Name == "Password").Subject;
+            password.IsActive.Should().BeFalse();
+            password.IsCustom.Should().BeTrue();
+            password.IsActiveByDefault.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_BackToADefaultThatDisablesPassword_RemovesThePasswordAndEndsSessions()
+        {
+            var user = SetupStoredUser("Manager");
+            _signInMethodDefaults.AccountTypes["Manager"] = new Dictionary<string, bool> { ["Password"] = false };
+            _storedSchemes.Add(new UserAuthenticationScheme { UserId = user.Id, Name = "Password", IsActive = true });
+            SetupSignInMethods(user);
+            _userManagerMock.Setup(x => x.HasPasswordAsync(user)).ReturnsAsync(true);
+            _userManagerMock.Setup(x => x.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = null }]);
+
+            var password = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserSignInMethodsResult>()
+                .Which.Methods.Should().ContainSingle(x => x.Name == "Password").Subject;
+            password.IsCustom.Should().BeFalse();
+            password.IsActive.Should().BeFalse();
+            _userAuthenticationServiceMock.Verify(x => x.DeleteUserSchemesAsync(user.Id, It.Is<IList<string>>(names => names.Single() == "Password")), Times.Once());
+            _userManagerMock.Verify(x => x.RemovePasswordAsync(user), Times.Once());
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_BackToADefaultThatEnablesTheMethod_EndsNoSessions()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user, passwordActive: false);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = null }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().BeEmpty();
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.IsAny<TerminateUserSessionsRequest>()), Times.Never());
+            _userManagerMock.Verify(x => x.RemovePasswordAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_BackToDefaults_WithoutPermissionForTheAccountType_IsForbidden()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user, passwordActive: false);
+            SetCurrentPermissions(Scoped(SignInMethods, "Customer"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = null }]);
+
+            ShouldBeForbidden(result.Result, "account type Manager");
+            _userAuthenticationServiceMock.Verify(x => x.DeleteUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]

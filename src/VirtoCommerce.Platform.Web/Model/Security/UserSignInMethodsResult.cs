@@ -15,9 +15,10 @@ public class UserSignInMethodsResult
     public string AccountType { get; set; }
 
     /// <summary>
-    /// The methods with the keys of the user; <see cref="SignInMethod.IsActive"/> says whether the method is enabled for the user.
+    /// The methods with the keys of the user; <see cref="SignInMethod.IsActive"/> says whether the method is enabled for the user,
+    /// <see cref="UserSignInMethod.IsCustom"/> whether by a setting of the account or by the defaults of the account type.
     /// </summary>
-    public IList<SignInMethod> Methods { get; set; } = [];
+    public IList<UserSignInMethod> Methods { get; set; } = [];
 
     /// <summary>
     /// The current user may enable and disable the methods (platform:security:update:signInMethods).

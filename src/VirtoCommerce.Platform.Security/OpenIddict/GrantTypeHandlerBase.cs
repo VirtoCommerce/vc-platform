@@ -161,12 +161,13 @@ public abstract class GrantTypeHandlerBase : IGrantTypeHandler
     /// </summary>
     protected virtual async Task<TokenResponse> ValidateSignInMethodAsync(TokenRequestContext context)
     {
-        if (await GetRequestServices().IsSignInMethodAllowedAsync(context.User, SignInMethodName))
+        var denialReason = await GetRequestServices().GetSignInMethodDenialReasonAsync(context.User, SignInMethodName);
+        if (denialReason == null)
         {
             return null;
         }
 
-        context.FailureReason = SignInFailureReason.SignInMethodDisabled;
+        context.FailureReason = denialReason;
 
         return context.DetailedErrors
             ? SecurityErrorDescriber.SignInMethodDisabled()
