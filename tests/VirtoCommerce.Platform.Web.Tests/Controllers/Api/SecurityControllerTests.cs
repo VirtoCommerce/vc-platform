@@ -845,6 +845,56 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             result.Should().BeAfter(user.LastPasswordChangeRequestDate.Value);
         }
 
+        [Theory]
+        [InlineData("https://admin.example.com", "https://admin.example.com/apps/platform/#!/resetpassword/")]
+        [InlineData("https://example.com/platform/", "https://example.com/platform/apps/platform/#!/resetpassword/")]
+        public async Task RequestPasswordReset_WithConfiguredBaseUrl_BuildsTheLinkFromIt_NotFromTheRequest(string baseUrl, string expectedStart)
+        {
+            var callbackUrl = await RequestPasswordResetFromForeignHost(new PasswordOptionsExtended { ResetPasswordBaseUrl = baseUrl });
+
+            callbackUrl.Should().StartWith(expectedStart);
+            callbackUrl.Should().NotContain("evil.example");
+        }
+
+        [Fact]
+        public async Task RequestPasswordReset_WithoutConfiguredBaseUrl_BuildsTheLinkFromTheRequest()
+        {
+            // Unchanged behavior when the base address is not configured: the request host is protected by AllowedHosts or the proxy
+            var callbackUrl = await RequestPasswordResetFromForeignHost(new PasswordOptionsExtended());
+
+            callbackUrl.Should().StartWith("https://evil.example/apps/platform/#!/resetpassword/");
+        }
+
+        private async Task<string> RequestPasswordResetFromForeignHost(PasswordOptionsExtended passwordOptions)
+        {
+            var user = _fixture.Create<ApplicationUser>();
+            user.UserName = "reset-user";
+            user.Email = "reset-user@example.com";
+            user.LastPasswordChangeRequestDate = null;
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+            _userManagerMock.Setup(x => x.IsInRoleAsync(user, It.IsAny<string>())).ReturnsAsync(false);
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("reset-token");
+            _userManagerMock.Setup(x => x.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+            _adminUIAppServiceMock.Setup(x => x.GetAdminUIs()).Returns([new AdminUIApp { Id = "platform", Url = "/apps/platform/" }]);
+
+            string callbackUrl = null;
+            _eventPublisherMock
+                .Setup(x => x.Publish(It.IsAny<UserRequestPasswordResetEvent>(), It.IsAny<CancellationToken>()))
+                .Callback<UserRequestPasswordResetEvent, CancellationToken>((e, _) => callbackUrl = e.CallbackUrl)
+                .Returns(Task.CompletedTask);
+
+            var options = new Mock<IOptions<PasswordOptionsExtended>>();
+            options.SetupGet(x => x.Value).Returns(passwordOptions);
+            _controller = CreateSecurityController(passwordOptions: options);
+            _controller.ControllerContext.HttpContext.Request.Scheme = "https";
+            _controller.ControllerContext.HttpContext.Request.Host = new HostString("evil.example");
+
+            await _controller.RequestPasswordReset(user.UserName);
+
+            callbackUrl.Should().NotBeNull();
+            return callbackUrl;
+        }
+
         #endregion
 
         #region ResetPassword
