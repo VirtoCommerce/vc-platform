@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core.Security;
@@ -32,7 +34,11 @@ public class UserSignInMethodValidatorTests
 
     private UserSignInMethodValidator CreateValidator(SignInMethodDefaultsOptions defaults = null)
     {
-        return new UserSignInMethodValidator(_authenticationService.Object, Options.Create(defaults ?? _defaults));
+        // as the platform does after binding: account types and method names are case-insensitive
+        defaults ??= _defaults;
+        new SignInMethodDefaultsPostConfigure().PostConfigure(Options.DefaultName, defaults);
+
+        return new UserSignInMethodValidator(_authenticationService.Object, Options.Create(defaults));
     }
 
     [Theory]
@@ -49,6 +55,29 @@ public class UserSignInMethodValidatorTests
         var user = new ApplicationUser { Id = "user-id", UserType = accountType };
 
         CreateValidator().IsActiveByDefault(user, method).Should().Be(expected);
+    }
+
+    [Fact]
+    public void PostConfigure_BoundFromConfiguration_LooksUpWithoutCase()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["SignInMethodDefaults:Manager:Password"] = "false",
+                ["SignInMethodDefaults:*:Passkey"] = "false",
+            })
+            .Build();
+        var options = new ServiceCollection()
+            .Configure<SignInMethodDefaultsOptions>(x => configuration.GetSection(SignInMethodDefaultsOptions.SectionName).Bind(x.AccountTypes))
+            .AddSingleton<IPostConfigureOptions<SignInMethodDefaultsOptions>, SignInMethodDefaultsPostConfigure>()
+            .BuildServiceProvider()
+            .GetRequiredService<IOptions<SignInMethodDefaultsOptions>>()
+            .Value;
+
+        options.GetValue("MANAGER", "password").Should().BeFalse();
+        options.GetValue("customer", "PASSKEY").Should().BeFalse();
+        options.GetValue("Customer", "Password").Should().BeNull();
+        options.GetValue(null, "Password").Should().BeNull();
     }
 
     [Fact]

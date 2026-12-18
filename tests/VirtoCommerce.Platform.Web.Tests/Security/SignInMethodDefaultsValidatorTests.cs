@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using VirtoCommerce.Platform.Web.Security;
 using Xunit;
 
@@ -30,6 +31,7 @@ public class SignInMethodDefaultsValidatorTests
     {
         var services = new ServiceCollection().AddScoped(_ => _signInMethodService.Object).BuildServiceProvider();
         var options = new SignInMethodDefaultsOptions { AccountTypes = accountTypes };
+        new SignInMethodDefaultsPostConfigure().PostConfigure(Options.DefaultName, options);
 
         return new SignInMethodDefaultsValidator(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(options), _logger.Object);
     }

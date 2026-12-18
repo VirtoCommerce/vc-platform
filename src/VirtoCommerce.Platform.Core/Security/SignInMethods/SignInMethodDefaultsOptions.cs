@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using VirtoCommerce.Platform.Core.Common;
+using System.Diagnostics.CodeAnalysis;
 
 namespace VirtoCommerce.Platform.Core.Security.SignInMethods;
 
@@ -24,6 +23,10 @@ public class SignInMethodDefaultsOptions
 
     public const string AnyAccountType = "*";
 
+    /// <summary>
+    /// The defaults by account type and then by sign-in method name. The platform makes both levels case-insensitive
+    /// after binding (SignInMethodDefaultsPostConfigure); set case-insensitive dictionaries when you fill them in code.
+    /// </summary>
     public Dictionary<string, Dictionary<string, bool>> AccountTypes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -31,40 +34,37 @@ public class SignInMethodDefaultsOptions
     /// </summary>
     public virtual bool? GetValue(string accountType, string signInMethodName)
     {
-        if (string.IsNullOrEmpty(signInMethodName) || AccountTypes == null)
+        if (string.IsNullOrEmpty(signInMethodName))
         {
             return null;
         }
 
-        return FindValue(FindMethods(accountType), signInMethodName)
-            ?? FindValue(FindMethods(AnyAccountType), signInMethodName);
-    }
-
-    protected virtual Dictionary<string, bool> FindMethods(string accountType)
-    {
-        if (string.IsNullOrEmpty(accountType))
+        if (TryGetMethods(accountType, out var methods) && methods.TryGetValue(signInMethodName, out var isActive))
         {
-            return null;
+            return isActive;
         }
 
-        return AccountTypes.FirstOrDefault(x => x.Key.EqualsIgnoreCase(accountType)).Value;
-    }
-
-    protected static bool? FindValue(Dictionary<string, bool> methods, string signInMethodName)
-    {
-        if (methods == null)
+        if (TryGetMethods(AnyAccountType, out var anyMethods) && anyMethods.TryGetValue(signInMethodName, out var isActiveForAny))
         {
-            return null;
-        }
-
-        foreach (var (name, isActive) in methods)
-        {
-            if (name.EqualsIgnoreCase(signInMethodName))
-            {
-                return isActive;
-            }
+            return isActiveForAny;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The methods configured for the account type, when there are any.
+    /// </summary>
+    protected virtual bool TryGetMethods(string accountType, [NotNullWhen(true)] out IReadOnlyDictionary<string, bool> methods)
+    {
+        methods = null;
+
+        if (string.IsNullOrEmpty(accountType) || AccountTypes == null || !AccountTypes.TryGetValue(accountType, out var found) || found == null)
+        {
+            return false;
+        }
+
+        methods = found;
+        return true;
     }
 }
