@@ -296,7 +296,15 @@ namespace VirtoCommerce.Platform.Web.Security
 
             return policy
                 .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Any(directive => directive.Split(' ', 2)[0].Equals("sandbox", StringComparison.OrdinalIgnoreCase));
+                .Any(directive => GetDirectiveName(directive).Equals("sandbox", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // a directive is its name, then its values separated by spaces
+        private static string GetDirectiveName(string directive)
+        {
+            var separator = directive.IndexOf(' ');
+
+            return separator < 0 ? directive : directive[..separator];
         }
 
         public static string GetScpFormActionUri(this HttpContext httpContext)
