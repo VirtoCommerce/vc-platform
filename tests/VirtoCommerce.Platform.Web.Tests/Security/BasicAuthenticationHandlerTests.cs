@@ -346,7 +346,7 @@ public class BasicAuthenticationHandlerTests
         _signInManager.Verify(x => x.CheckPasswordSignInAsync(_admin, Password, true), Times.Once);
     }
 
-    private static IServiceProvider PasswordSignInMethod(bool allowed)
+    private static ServiceProvider PasswordSignInMethod(bool allowed)
     {
         var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
         validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(allowed);
