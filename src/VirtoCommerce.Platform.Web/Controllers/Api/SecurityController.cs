@@ -1920,7 +1920,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Send the user a link to set a password. The Password method must be enabled for the user.
+        /// Send the user a link to set a password. The Password method must be enabled for the user. As for a reset the
+        /// user requests, the link opens the back office, so it is not sent to customers, and one link is sent per
+        /// RepeatedResetPasswordTimeLimit.
         /// </summary>
         [HttpPost]
         [Route("users/{userId}/password/send-link")]
@@ -1938,6 +1940,19 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (string.IsNullOrEmpty(user.Email))
             {
                 return BadRequest(new SecurityResult { Errors = ["The user has no email address."] });
+            }
+
+            // The link opens the back office, as for a reset the user requests: customers reset passwords in the storefront
+            if (await UserManager.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer))
+            {
+                return BadRequest(new SecurityResult { Errors = ["The link opens the back office: a customer sets a password in the storefront."] });
+            }
+
+            // One link per time limit, whoever asks for it: the same limit as for a reset the user requests
+            var nextRequestDate = user.LastPasswordChangeRequestDate + _passwordOptions.RepeatedResetPasswordTimeLimit;
+            if (nextRequestDate > DateTime.UtcNow)
+            {
+                return BadRequest(new SecurityResult { Errors = [$"A password link was sent recently. The next one can be sent after {nextRequestDate.Value:u}."] });
             }
 
             var token = await UserManager.GeneratePasswordResetTokenAsync(user);

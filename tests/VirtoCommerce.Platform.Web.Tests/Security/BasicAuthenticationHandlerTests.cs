@@ -9,12 +9,14 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Web.Security.Authentication;
@@ -280,6 +282,80 @@ public class BasicAuthenticationHandlerTests
         result.Succeeded.Should().BeTrue();
     }
 
+    #region Account sign-in methods (VCST-7360)
+
+    [Fact]
+    public async Task AuthenticateAsync_PasswordSignInDisabledForUser_FailsWithoutCheckingThePassword()
+    {
+        // Arrange
+        var handler = await CreateHandlerAsync(_admin.UserName, Password, PasswordSignInMethod(allowed: false));
+
+        // Act
+        var result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeFalse();
+        result.Failure.Message.Should().Be("Invalid user name or password.");
+        VerifyFailedAttemptPublished(_admin.UserName, _admin.Id, SignInFailureReason.SignInMethodDisabled);
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_PasswordSignInDisabledForAdministrator_Fails()
+    {
+        // Arrange
+        // Unlike PasswordLogin:Enabled, the method of the account applies to administrators too.
+        var handler = await CreateHandlerAsync(_administrator.UserName, Password, PasswordSignInMethod(allowed: false));
+
+        // Act
+        var result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeFalse();
+        VerifyFailedAttemptPublished(_administrator.UserName, _administrator.Id, SignInFailureReason.SignInMethodDisabled);
+    }
+
+    // VCST-7360 review: the log reason says whether the account or its type's default disabled the method, as for tokens
+    [Fact]
+    public async Task AuthenticateAsync_PasswordSignInDisabledByTheAccountTypeDefault_RecordsTheDefaultAsTheReason()
+    {
+        // Arrange
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.GetDenialReasonAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(SignInFailureReason.SignInMethodDisabledByDefault);
+        var handler = await CreateHandlerAsync(_admin.UserName, Password, new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider());
+
+        // Act
+        var result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeFalse();
+        VerifyFailedAttemptPublished(_admin.UserName, _admin.Id, SignInFailureReason.SignInMethodDisabledByDefault);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_PasswordSignInEnabledForUser_Succeeds()
+    {
+        // Arrange
+        var handler = await CreateHandlerAsync(_admin.UserName, Password, PasswordSignInMethod(allowed: true));
+
+        // Act
+        var result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(_admin, Password, true), Times.Once);
+    }
+
+    private static IServiceProvider PasswordSignInMethod(bool allowed)
+    {
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(allowed);
+
+        return new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
+    }
+
+    #endregion Account sign-in methods (VCST-7360)
+
     private void VerifyFailedAttemptPublished(string userName, string userId, string failureReason, Times? times = null)
     {
         _eventPublisher.Verify(x => x.Publish(
@@ -293,7 +369,7 @@ public class BasicAuthenticationHandlerTests
             It.IsAny<CancellationToken>()), times ?? Times.Once());
     }
 
-    private async Task<BasicAuthenticationHandler> CreateHandlerAsync(string userName, string password)
+    private async Task<BasicAuthenticationHandler> CreateHandlerAsync(string userName, string password, IServiceProvider requestServices = null)
     {
         var options = new Mock<IOptionsMonitor<BasicAuthenticationOptions>>();
         options
@@ -303,7 +379,7 @@ public class BasicAuthenticationHandlerTests
         var handler = new BasicAuthenticationHandler(options.Object, NullLoggerFactory.Instance, UrlEncoder.Default, _userManager.Object, _signInManager.Object, _twoFactorSignInService.Object,
             Options.Create(_passwordLoginOptions), _eventPublisher.Object);
 
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = requestServices };
         httpContext.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{userName}:{password}"));
 
         await handler.InitializeAsync(new AuthenticationScheme(BasicAuthenticationOptions.DefaultScheme, null, typeof(BasicAuthenticationHandler)), httpContext);

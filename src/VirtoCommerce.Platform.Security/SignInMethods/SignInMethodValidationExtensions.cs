@@ -22,6 +22,16 @@ public static class SignInMethodValidationExtensions
     }
 
     /// <summary>
+    /// Whether the method is enabled for the user when the account has no setting of its own for it (the defaults of its
+    /// account type); true when no <see cref="IUserSignInMethodValidator"/> is registered. Needs no stored account.
+    /// </summary>
+    public static bool IsSignInMethodActiveByDefault(this IServiceProvider services, ApplicationUser user, string signInMethodName)
+    {
+        var validator = services?.GetService<IUserSignInMethodValidator>();
+        return validator?.IsActiveByDefault(user, signInMethodName) ?? true;
+    }
+
+    /// <summary>
     /// Why the registered <see cref="IUserSignInMethodValidator"/> refuses the method to the user, as a sign-in failure
     /// reason; null when it allows it or none is registered.
     /// </summary>

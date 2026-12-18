@@ -158,6 +158,8 @@ public abstract class GrantTypeHandlerBase : IGrantTypeHandler
     /// <summary>
     /// The sign-in method of the grant (named like <see cref="SignInType"/>, the way the module's sign-in method provider
     /// names it) can be disabled for the user. The response is the same as for a failed grant unless detailed errors are on.
+    /// It runs after <see cref="ValidateGrantAsync"/>, which is what finds the user: a one-time code is spent by then, and
+    /// only a caller with valid credentials learns that the method is disabled.
     /// </summary>
     protected virtual async Task<TokenResponse> ValidateSignInMethodAsync(TokenRequestContext context)
     {

@@ -63,6 +63,34 @@ public class ExternalSignInServiceSignInMethodsTests
         _userManager.Verify(x => x.AddLoginAsync(It.IsAny<ApplicationUser>(), It.IsAny<UserLoginInfo>()), Times.Never);
     }
 
+    // VCST-7360 review: an account the provider could never sign in to is not created
+    [Fact]
+    public async Task SignInAsync_NewUser_ProviderDisabledByDefault_CreatesNoAccount()
+    {
+        _validator.Setup(x => x.IsActiveByDefault(It.IsAny<ApplicationUser>(), Provider)).Returns(false);
+        var service = CreateService(existingUser: null, "Manager");
+
+        var result = await service.SignInAsync();
+
+        result.Success.Should().BeFalse();
+        _userManager.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        _userManager.Verify(x => x.AddLoginAsync(It.IsAny<ApplicationUser>(), It.IsAny<UserLoginInfo>()), Times.Never);
+        _validator.Verify(x => x.IsActiveByDefault(It.Is<ApplicationUser>(u => u.UserType == "Manager"), Provider), Times.Once);
+    }
+
+    [Fact]
+    public async Task SignInAsync_NewUser_PasswordDisabledByDefault_KeepsTheDefault()
+    {
+        _validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(true);
+        _validator.Setup(x => x.IsActiveByDefault(It.IsAny<ApplicationUser>(), "Password")).Returns(false);
+        var service = CreateService(existingUser: null, "Manager");
+
+        var result = await service.SignInAsync();
+
+        result.Success.Should().BeTrue();
+        _authenticationService.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never);
+    }
+
     private ExternalSignInService CreateService(ApplicationUser existingUser, string userType)
     {
         _userManager.Setup(x => x.FindByLoginAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((ApplicationUser)null);

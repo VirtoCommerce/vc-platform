@@ -63,7 +63,14 @@ namespace VirtoCommerce.Platform.Web.Security
                 return ExternalSignInResult.Fail();
             }
 
-            var platformUser = await GetOrCreatePlatformUser(externalLoginInfo, userName, userEmail);
+            var (platformUser, creationDenialReason) = await GetOrCreatePlatformUser(externalLoginInfo, userName, userEmail);
+            if (platformUser == null && creationDenialReason != null)
+            {
+                // No account is created for which the provider would be disabled by default: it could never sign in
+                await PublishSignInAttempt(userName, user: null, externalLoginInfo.LoginProvider, succeeded: false, creationDenialReason);
+                return ExternalSignInResult.Fail();
+            }
+
             if (platformUser == null)
             {
                 // Every exit from here throws, and an attempt that ends in an exception is still an
@@ -130,13 +137,13 @@ namespace VirtoCommerce.Platform.Web.Security
             return _userManager.UpdateAsync(user);
         }
 
-        private async Task<ApplicationUser> GetOrCreatePlatformUser(ExternalLoginInfo externalLoginInfo, string userName, string userEmail)
+        private async Task<(ApplicationUser User, string CreationDenialReason)> GetOrCreatePlatformUser(ExternalLoginInfo externalLoginInfo, string userName, string userEmail)
         {
             var user = await _userManager.FindByLoginAsync(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey);
 
             if (user != null)
             {
-                return user;
+                return (user, null);
             }
 
             user = await _userManager.FindByNameAsync(userName);
@@ -148,7 +155,13 @@ namespace VirtoCommerce.Platform.Web.Security
 
             if (user == null && AllowCreateNewUser(externalLoginInfo))
             {
-                user = await CreateNewUserAsync(externalLoginInfo, userName, userEmail);
+                var newUser = await BuildNewUserAsync(externalLoginInfo, userName, userEmail);
+                if (!IsSignInMethodActiveByDefault(newUser, externalLoginInfo.LoginProvider))
+                {
+                    return (null, SignInFailureReason.SignInMethodDisabledByDefault);
+                }
+
+                user = await CreateNewUserAsync(newUser, externalLoginInfo);
             }
 
             // A login is not linked to an account for which the provider is disabled: the sign-in is refused instead
@@ -163,12 +176,13 @@ namespace VirtoCommerce.Platform.Web.Security
                 user = await _userManager.FindByIdAsync(user.Id);
             }
 
-            return user;
+            return (user, null);
         }
 
         /// <summary>
         /// An account the provider creates for an employee signs in with the provider only: its Password method is disabled.
-        /// Customer accounts keep the Password method, the storefront lets them set a password later.
+        /// Customer accounts keep the Password method, the storefront lets them set a password later. When the defaults of
+        /// the account type already disable the method, the account keeps the default and gets no setting of its own.
         /// </summary>
         protected virtual async Task DisablePasswordSignInAsync(ApplicationUser user)
         {
@@ -185,6 +199,11 @@ namespace VirtoCommerce.Platform.Web.Security
             }
 
             var passwordLoginOptions = services.GetService<IOptions<PasswordLoginOptions>>()?.Value ?? new PasswordLoginOptions();
+            if (!IsSignInMethodActiveByDefault(user, passwordLoginOptions.AuthenticationType))
+            {
+                return;
+            }
+
             var scheme = AbstractTypeFactory<UserAuthenticationScheme>.TryCreateInstance();
             scheme.Name = passwordLoginOptions.AuthenticationType;
             scheme.IsActive = false;
@@ -195,6 +214,15 @@ namespace VirtoCommerce.Platform.Web.Security
         protected virtual Task<bool> IsSignInMethodAllowedAsync(ApplicationUser user, string signInMethodName)
         {
             return GetRequestServices().IsSignInMethodAllowedAsync(user, signInMethodName);
+        }
+
+        /// <summary>
+        /// Whether the method is enabled for the user by the defaults of its account type. Checked for an account the
+        /// provider is about to create, which has no settings of its own yet.
+        /// </summary>
+        protected virtual bool IsSignInMethodActiveByDefault(ApplicationUser user, string signInMethodName)
+        {
+            return GetRequestServices().IsSignInMethodActiveByDefault(user, signInMethodName);
         }
 
         protected virtual Task<string> GetSignInMethodDenialReasonAsync(ApplicationUser user, string signInMethodName)
@@ -221,7 +249,7 @@ namespace VirtoCommerce.Platform.Web.Security
             return providerConfig?.Provider.AllowCreateNewUser == true;
         }
 
-        private async Task<ApplicationUser> CreateNewUserAsync(ExternalLoginInfo externalLoginInfo, string userName, string userEmail)
+        private async Task<ApplicationUser> BuildNewUserAsync(ExternalLoginInfo externalLoginInfo, string userName, string userEmail)
         {
             var user = AbstractTypeFactory<ApplicationUser>.TryCreateInstance();
 
@@ -237,6 +265,11 @@ namespace VirtoCommerce.Platform.Web.Security
                 await userBuilder.BuildNewUser(user, externalLoginInfo);
             }
 
+            return user;
+        }
+
+        private async Task<ApplicationUser> CreateNewUserAsync(ApplicationUser user, ExternalLoginInfo externalLoginInfo)
+        {
             var createResult = await _userManager.CreateAsync(user);
             if (!createResult.Succeeded)
             {

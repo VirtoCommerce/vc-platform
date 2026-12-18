@@ -3484,6 +3484,51 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
+        public async Task SendSetPasswordLink_SendsTheLinkAndStartsTheTimeLimit()
+        {
+            var user = SetupStoredUser("Manager");
+            SetCurrentPermissions(SignInKeys);
+            _userManagerMock.Setup(x => x.IsInRoleAsync(user, It.IsAny<string>())).ReturnsAsync(false);
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token");
+            _adminUIAppServiceMock.Setup(x => x.GetAdminUIs()).Returns([new AdminUIApp { Id = "platform", Url = "/apps/platform/" }]);
+
+            var result = await _controller.SendSetPasswordLink(user.Id);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<UserRequestPasswordResetEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+            user.LastPasswordChangeRequestDate.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        }
+
+        // VCST-7360 review: the link has the limits of a reset the user requests
+        [Fact]
+        public async Task SendSetPasswordLink_WithinTheTimeLimit_IsBadRequest()
+        {
+            var user = SetupStoredUser("Manager");
+            user.LastPasswordChangeRequestDate = DateTime.UtcNow;
+            SetCurrentPermissions(SignInKeys);
+            _userManagerMock.Setup(x => x.IsInRoleAsync(user, It.IsAny<string>())).ReturnsAsync(false);
+
+            var result = await _controller.SendSetPasswordLink(user.Id);
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>()
+                .Which.Value.Should().BeOfType<SecurityResult>().Which.Errors.Should().ContainSingle(x => x.Contains("sent recently"));
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task SendSetPasswordLink_ToACustomer_IsBadRequest()
+        {
+            var user = SetupStoredUser("Customer");
+            SetCurrentPermissions(SignInKeys);
+            _userManagerMock.Setup(x => x.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer)).ReturnsAsync(true);
+
+            var result = await _controller.SendSetPasswordLink(user.Id);
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
         public async Task RequestPasswordReset_WhenPasswordSignInIsDisabled_SendsNothing()
         {
             var user = SetupStoredUser("Manager");
@@ -3494,6 +3539,74 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Should().BeOfType<OkResult>();
             _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task Login_WhenPasswordSignInIsDisabled_IsRefusedWithoutCheckingThePassword()
+        {
+            // Arrange
+            var attempts = CaptureSignInAttempts();
+            var user = new ApplicationUser { Id = "user-1", UserName = "manager@test.com" };
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+            SetPasswordSignInAllowed(false);
+
+            // Act
+            var result = await _controller.Login(new LoginRequest { UserName = user.UserName, Password = Password });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(SignInResult.Failed);
+            _signInManagerMock.Verify(x => x.PasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never);
+            _signInManagerMock.Verify(x => x.SignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<BeforeUserLoginEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<UserLoginEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            var attempt = attempts.Should().ContainSingle().Subject;
+            attempt.Succeeded.Should().BeFalse();
+            attempt.UserId.Should().Be(user.Id);
+            attempt.FailureReason.Should().Be(SignInFailureReason.SignInMethodDisabled);
+            attempt.SignInType.Should().Be(SignInType.Password);
+        }
+
+        [Fact]
+        public async Task Login_WhenPasswordSignInIsDisabledByTheAccountTypeDefault_RecordsTheDefaultAsTheReason()
+        {
+            // Arrange
+            var attempts = CaptureSignInAttempts();
+            var user = new ApplicationUser { Id = "user-1", UserName = "customer@test.com", UserType = "Customer" };
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+
+            var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+            validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(false);
+            validator.Setup(x => x.GetDenialReasonAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(SignInFailureReason.SignInMethodDisabledByDefault);
+            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
+
+            // Act
+            var result = await _controller.Login(new LoginRequest { UserName = user.UserName, Password = Password });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(SignInResult.Failed);
+            _signInManagerMock.Verify(x => x.PasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never);
+            attempts.Should().ContainSingle().Which.FailureReason.Should().Be(SignInFailureReason.SignInMethodDisabledByDefault);
+        }
+
+        [Fact]
+        public async Task Login_WhenPasswordSignInIsEnabled_SignsIn()
+        {
+            // Arrange
+            var attempts = CaptureSignInAttempts();
+            var user = new ApplicationUser { Id = "user-1", UserName = "manager@test.com" };
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+            _userManagerMock.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+            SetPasswordSignInAllowed(true);
+
+            // Act
+            var result = await _controller.Login(new LoginRequest { UserName = user.UserName, Password = Password });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SignInResult>().Which.Succeeded.Should().BeTrue();
+            _signInManagerMock.Verify(x => x.PasswordSignInAsync(user, Password, It.IsAny<bool>(), true), Times.Once);
+            _signInManagerMock.Verify(x => x.SignInAsync(user, It.IsAny<bool>(), SignInType.Password), Times.Once);
+            attempts.Should().ContainSingle().Which.Succeeded.Should().BeTrue();
         }
 
         #endregion Account sign-in methods (VCST-7360)

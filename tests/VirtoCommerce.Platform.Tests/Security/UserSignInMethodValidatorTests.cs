@@ -80,6 +80,26 @@ public class UserSignInMethodValidatorTests
         options.GetValue(null, "Password").Should().BeNull();
     }
 
+    // VCST-7360 review: an account without a type is a customer for the authorizer and on create, so for the defaults too
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void GetValue_EmptyAccountType_IsLookedUpAsCustomer(string accountType)
+    {
+        var options = new SignInMethodDefaultsOptions
+        {
+            AccountTypes =
+            {
+                ["Customer"] = new Dictionary<string, bool> { ["Password"] = false },
+                ["*"] = new Dictionary<string, bool> { ["Password"] = true, ["Passkey"] = false },
+            },
+        };
+
+        options.GetValue(accountType, "Password").Should().BeFalse();
+        options.GetValue(accountType, "Passkey").Should().BeFalse("\"*\" still applies to methods Customer does not set");
+        options.GetValue(accountType, "Google").Should().BeNull();
+    }
+
     [Fact]
     public void IsActiveByDefault_Administrator_IsNotDisabledByDefaults()
     {

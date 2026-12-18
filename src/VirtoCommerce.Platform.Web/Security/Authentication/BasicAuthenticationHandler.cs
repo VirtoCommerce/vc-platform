@@ -79,9 +79,10 @@ namespace VirtoCommerce.Platform.Web.Security.Authentication
                 return await FailAsync(delayedResponse, userName, user, SignInFailureReason.PasswordLoginDisabled);
             }
 
-            if (!await Context.RequestServices.IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType))
+            var denialReason = await Context.RequestServices.GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
+            if (denialReason != null)
             {
-                return await FailAsync(delayedResponse, userName, user, SignInFailureReason.SignInMethodDisabled);
+                return await FailAsync(delayedResponse, userName, user, denialReason);
             }
 
             // Same check as the token and login endpoints: counts the failure and locks the account

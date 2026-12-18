@@ -61,12 +61,41 @@ public class SignInMethodService(
             return KeyNotFound();
         }
 
-        if (signInMethods.Sum(x => x.Method.Keys?.Count ?? 0) == 1)
+        if (await IsLastSignInKeyAsync(user, signInMethods, method))
         {
             return IdentityResult.Failed(SignInMethodErrorDescriber.LastSignInKey());
         }
 
         return await provider.DeleteKeyAsync(user, method.Name, keyId);
+    }
+
+    /// <summary>
+    /// Whether deleting a key of the method would leave the user no key to sign in with: it is the user's only key, or
+    /// the method is enabled for the user and it is the only key of an enabled method. Keys of disabled methods do not
+    /// count, since they do not let the user sign in.
+    /// </summary>
+    protected virtual async Task<bool> IsLastSignInKeyAsync(ApplicationUser user, IList<ProviderSignInMethod> signInMethods, SignInMethod method)
+    {
+        if (signInMethods.Sum(x => x.Method.Keys?.Count ?? 0) == 1)
+        {
+            return true;
+        }
+
+        if (signInMethodValidator == null || !await signInMethodValidator.IsAllowedAsync(user, method.Name))
+        {
+            return false;
+        }
+
+        var activeKeyCount = 0;
+        foreach (var signInMethod in signInMethods.Select(x => x.Method).Where(x => x.Keys?.Count > 0))
+        {
+            if (await signInMethodValidator.IsAllowedAsync(user, signInMethod.Name))
+            {
+                activeKeyCount += signInMethod.Keys.Count;
+            }
+        }
+
+        return activeKeyCount == 1;
     }
 
     public virtual async Task<IdentityResult> RemoveUserKeyAsync(ApplicationUser user, string signInMethodName, string keyId)

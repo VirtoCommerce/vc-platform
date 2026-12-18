@@ -30,13 +30,20 @@ public class SignInMethodDefaultsOptions
     public Dictionary<string, Dictionary<string, bool>> AccountTypes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The configured value for the method and account type, or null when none is configured.
+    /// The configured value for the method and account type, or null when none is configured. An empty account type is
+    /// looked up as Customer.
     /// </summary>
     public virtual bool? GetValue(string accountType, string signInMethodName)
     {
         if (string.IsNullOrEmpty(signInMethodName))
         {
             return null;
+        }
+
+        // An account without a type is a customer, as the platform treats it everywhere else
+        if (string.IsNullOrEmpty(accountType))
+        {
+            accountType = nameof(UserType.Customer);
         }
 
         if (TryGetMethods(accountType, out var methods) && methods.TryGetValue(signInMethodName, out var isActive))
