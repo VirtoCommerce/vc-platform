@@ -949,10 +949,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 var token = await UserManager.GeneratePasswordResetTokenAsync(user);
 
-                // ASP.NET Core has OOTB protection from Host Header Injection Attacks: AllowedHosts configuration option
-                // More information https://docs.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/host-filtering
-                // Also it can be additionally configured at load-balancer and firewall level. 
-                var callbackUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}{GetPasswordResetPagePath()}#!/resetpassword/{user.Id}/{token}";
+                var callbackUrl = GetPasswordResetCallbackUrl(user, token);
 
                 var requestPasswordResetEvent = new UserRequestPasswordResetEvent(user, callbackUrl);
 
@@ -1889,6 +1886,25 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// (VirtoCommerce:PlatformUI:RootApp). Without the AngularJS admin, the admin UI at the site root, or else the first
         /// installed one: Admin Shell takes the same link.
         /// </summary>
+        /// <summary>
+        /// The link of the password reset e-mail: from <see cref="PasswordOptionsExtended.ResetPasswordBaseUrl"/> when it is configured,
+        /// otherwise from the address of the request.
+        /// </summary>
+        protected virtual string GetPasswordResetCallbackUrl(ApplicationUser user, string token)
+        {
+            var baseUrl = _passwordOptions.ResetPasswordBaseUrl;
+            if (string.IsNullOrEmpty(baseUrl))
+            {
+                // The request address is protected by the AllowedHosts configuration option
+                // (https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) or by the load balancer.
+                _logger.LogWarning("Password reset links are built from the address of the request. Set IdentityOptions:Password:ResetPasswordBaseUrl to the public address of the platform, or AllowedHosts to its host names.");
+
+                baseUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+            }
+
+            return $"{baseUrl.TrimEnd('/')}{GetPasswordResetPagePath()}#!/resetpassword/{user.Id}/{token}";
+        }
+
         private string GetPasswordResetPagePath()
         {
             var adminUIs = _adminUIAppService.GetAdminUIs();
