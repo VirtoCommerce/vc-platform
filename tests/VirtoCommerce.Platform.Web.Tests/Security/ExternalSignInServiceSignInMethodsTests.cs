@@ -48,7 +48,7 @@ public class ExternalSignInServiceSignInMethodsTests
 
         result.Success.Should().BeTrue();
         _authenticationService.Verify(
-            x => x.SaveUserSchemesAsync(_createdUser.Id, It.Is<IList<UserAuthenticationScheme>>(s => s.Single().Name == "Password" && !s.Single().IsActive)),
+            x => x.SaveUserSchemesAsync(_createdUser.Id, It.Is<IList<UserAuthenticationScheme>>(s => s.Single().Name == "Password" && !s.Single().IsActive), It.IsAny<IList<string>>()),
             passwordDisabled ? Times.Once() : Times.Never());
     }
 
@@ -90,7 +90,7 @@ public class ExternalSignInServiceSignInMethodsTests
         var result = await service.SignInAsync();
 
         result.Success.Should().BeTrue();
-        _authenticationService.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never);
+        _authenticationService.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never);
     }
 
     // VCST-7360 review: a user builder can save data of its own (xAPI saves a contact), so it does not run for an

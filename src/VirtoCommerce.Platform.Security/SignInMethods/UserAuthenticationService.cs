@@ -51,7 +51,7 @@ public class UserAuthenticationService(
         return clone ? schemes.Select(x => x.CloneTyped()).ToList() : schemes;
     }
 
-    public virtual async Task SaveUserSchemesAsync(string userId, IList<UserAuthenticationScheme> schemes)
+    public virtual async Task SaveUserSchemesAsync(string userId, IList<UserAuthenticationScheme> schemes, IList<string> resetNames = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
 
@@ -60,7 +60,12 @@ public class UserAuthenticationService(
             .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (changedSchemes.Count == 0)
+        // A method both stored and reset is stored
+        var resetMethodNames = (resetNames ?? [])
+            .Where(x => !string.IsNullOrEmpty(x) && !changedSchemes.Exists(scheme => scheme.Name.EqualsIgnoreCase(x)))
+            .ToList();
+
+        if (changedSchemes.Count == 0 && resetMethodNames.Count == 0)
         {
             return;
         }
@@ -72,6 +77,15 @@ public class UserAuthenticationService(
             var storedEntities = await repository.UserAuthenticationSchemes
                 .Where(x => x.UserId == userId)
                 .ToListAsync();
+
+            var resetEntities = storedEntities
+                .Where(x => resetMethodNames.Exists(name => name.EqualsIgnoreCase(x.Name)))
+                .ToList();
+
+            if (changedSchemes.Count == 0 && resetEntities.Count == 0)
+            {
+                return;
+            }
 
             foreach (var scheme in changedSchemes)
             {
@@ -92,49 +106,13 @@ public class UserAuthenticationService(
                 }
             }
 
-            await repository.UnitOfWork.CommitAsync();
-            pkMap.ResolvePrimaryKeys();
-        }
-
-        UserAuthenticationSchemeCacheRegion.ExpireTokenForKey(userId);
-
-        await eventPublisher.Publish(new UserAuthenticationSchemesChangedEvent(userId, await GetUserSchemesAsync(userId)));
-    }
-
-    public virtual async Task DeleteUserSchemesAsync(string userId, IList<string> names)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(userId);
-
-        var deletedNames = (names ?? [])
-            .Where(x => !string.IsNullOrEmpty(x))
-            .ToList();
-
-        if (deletedNames.Count == 0)
-        {
-            return;
-        }
-
-        using (var repository = repositoryFactory())
-        {
-            var storedEntities = await repository.UserAuthenticationSchemes
-                .Where(x => x.UserId == userId)
-                .ToListAsync();
-
-            var deletedEntities = storedEntities
-                .Where(x => deletedNames.Exists(name => name.EqualsIgnoreCase(x.Name)))
-                .ToList();
-
-            if (deletedEntities.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var entity in deletedEntities)
+            foreach (var entity in resetEntities)
             {
                 repository.Remove(entity);
             }
 
             await repository.UnitOfWork.CommitAsync();
+            pkMap.ResolvePrimaryKeys();
         }
 
         UserAuthenticationSchemeCacheRegion.ExpireTokenForKey(userId);

@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
@@ -72,6 +71,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IAuthorizationService _authorizationService;
         private readonly IUserAuthenticationService _userAuthenticationService;
         private readonly IUserSignInMethodsAuthorizer _userSignInMethodsAuthorizer;
+        private readonly IUserSignInMethodValidator _userSignInMethodValidator;
 
         public SecurityController(
             SignInManager<ApplicationUser> signInManager,
@@ -101,10 +101,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             ISettingsManager settingsManager,
             ILocalizableSettingService localizableSettingService,
             IUserAuthenticationService userAuthenticationService,
-            IUserSignInMethodsAuthorizer userSignInMethodsAuthorizer)
+            IUserSignInMethodsAuthorizer userSignInMethodsAuthorizer,
+            IUserSignInMethodValidator userSignInMethodValidator)
         {
             _userAuthenticationService = userAuthenticationService;
             _userSignInMethodsAuthorizer = userSignInMethodsAuthorizer;
+            _userSignInMethodValidator = userSignInMethodValidator;
             _adminUIAppService = adminUIAppService;
             _userSecurityChangeAuthorizer = userSecurityChangeAuthorizer;
             _userAccountManagementAuthorizer = userAccountManagementAuthorizer;
@@ -272,7 +274,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(SignInResult.Failed);
             }
 
-            var passwordDenialReason = await (HttpContext?.RequestServices).GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
+            var passwordDenialReason = await _userSignInMethodValidator.GetDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
             if (passwordDenialReason != null)
             {
                 await PublishSignInAttempt(request.UserName, user, succeeded: false, passwordDenialReason);
@@ -714,7 +716,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             // An employee or integration account created without a password signs in with SSO or an API key only
             if (identityResult.Succeeded && !hasPassword && !IsCustomerAccountType(newUser.UserType) &&
-                IsActiveByDefault(newUser, _passwordLoginOptions.AuthenticationType))
+                _userSignInMethodValidator.IsActiveByDefault(newUser, _passwordLoginOptions.AuthenticationType))
             {
                 await SetSignInMethodStatesAsync(newUser.Id, [new UserSignInMethodState { Name = _passwordLoginOptions.AuthenticationType, IsActive = false }]);
             }
@@ -799,17 +801,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 ? await UserManager.ChangePasswordAsync(user, changePassword.OldPassword, changePassword.NewPassword)
                 : await UserManager.AddPasswordAsync(user, changePassword.NewPassword);
 
-            if (result.Succeeded && !IsCurrentUser(user))
+            if (result.Succeeded && (!IsCurrentUser(user) || user.PasswordExpired))
             {
-                // Whoever sets another user's password knows it: the user must replace it at the next sign-in
-                user.PasswordExpired = true;
-                await UserManager.UpdateAsync(user);
-                await UserManager.ResetAccessFailedCountAsync(user);
-            }
-            else if (result.Succeeded && user.PasswordExpired)
-            {
-                user.PasswordExpired = false;
-                await UserManager.UpdateAsync(user);
+                await SetPasswordExpiredAsync(user, MustChangePasswordAtNextSignIn(user, forceChange: false));
                 await UserManager.ResetAccessFailedCountAsync(user);
             }
             else
@@ -862,24 +856,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return refusal;
             }
 
-            var token = await UserManager.GeneratePasswordResetTokenAsync(user);
-
-            var result = await UserManager.ResetPasswordAsync(user, token, request.NewPassword);
-            if (result.Succeeded)
-            {
-                user = await UserManager.FindByNameAsync(userName);
-
-                // Another user's password set here is known to the caller: ForcePasswordChangeOnNextSignIn is ignored and
-                // the user must always replace it at the next sign-in
-                var passwordExpired = !IsCurrentUser(user) || request.ForcePasswordChangeOnNextSignIn;
-                if (user.PasswordExpired != passwordExpired)
-                {
-                    user.PasswordExpired = passwordExpired;
-                    await UserManager.UpdateAsync(user);
-                }
-
-                await TryTerminateUserSessions(currentUser, user);
-            }
+            var result = await SetPasswordAsync(currentUser, user, request.NewPassword, request.ForcePasswordChangeOnNextSignIn);
 
             return Ok(result.ToSecurityResult());
         }
@@ -1845,40 +1822,46 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             await SetSignInMethodStatesAsync(user.Id, states);
 
-            // A method returned to the defaults can be disabled by them: compare the states before and after
-            var changedMethods = await GetAccountSignInMethodsAsync(user);
-            var disabled = changedMethods
-                .Where(x => !x.IsActive && knownMethods.Any(m => m.Name.EqualsIgnoreCase(x.Name) && m.IsActive))
-                .ToList();
-
-            // A disabled Password method keeps no password: enabling it again needs a new one, set by link or by a support user
-            if (disabled.Any(x => x.Name.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) && await UserManager.HasPasswordAsync(user))
+            // A method returned to the defaults can be disabled by them: check what each changed method is now
+            var disabledNames = new List<string>();
+            foreach (var method in knownMethods.Where(x => x.IsActive && states.Exists(state => state.Name.EqualsIgnoreCase(x.Name))))
             {
-                var removeResult = await UserManager.RemovePasswordAsync(user);
-                if (!removeResult.Succeeded)
+                if (!await _userSignInMethodValidator.IsAllowedAsync(user, method.Name))
                 {
-                    return BadRequest(removeResult.ToSecurityResult());
-                }
-
-                // No password, nothing to expire: a temporary password set before must not show as expired
-                user = await UserManager.FindByIdAsync(userId);
-                if (user.PasswordExpired)
-                {
-                    user.PasswordExpired = false;
-                    await UserManager.UpdateAsync(user);
+                    disabledNames.Add(method.Name);
                 }
             }
 
-            if (disabled.Count > 0)
+            if (disabledNames.Count > 0)
             {
-                // A new security stamp ends the cookie sessions too: the tokens are revoked below, a cookie lives on until
-                // its stamp is validated again
+                // A disabled Password method keeps no password: enabling it again needs a new one, set by link or by a support user
+                var removesPassword = disabledNames.Exists(x => x.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) && await UserManager.HasPasswordAsync(user);
+                if (removesPassword)
+                {
+                    // Removing the password also issues a new security stamp
+                    var removeResult = await UserManager.RemovePasswordAsync(user);
+                    if (!removeResult.Succeeded)
+                    {
+                        return BadRequest(removeResult.ToSecurityResult());
+                    }
+                }
+
                 user = await UserManager.FindByIdAsync(userId);
-                await UserManager.UpdateSecurityStampAsync(user);
+                if (removesPassword)
+                {
+                    // No password, nothing to expire: a temporary password set before must not show as expired
+                    await SetPasswordExpiredAsync(user, false);
+                }
+                else
+                {
+                    // A new security stamp ends the cookie sessions too: the tokens are revoked below, a cookie lives on until
+                    // its stamp is validated again
+                    await UserManager.UpdateSecurityStampAsync(user);
+                }
+
                 await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
             }
 
-            user = await UserManager.FindByIdAsync(userId);
             return Ok(await GetUserSignInMethodsResultAsync(user));
         }
 
@@ -1990,35 +1973,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return error;
             }
 
-            var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
+            // A temporary password must always be replaced at the next sign-in
+            var result = await SetPasswordAsync(await GetCurrentUserAllowedToSetPasswordsAsync(), user, request.NewPassword, forceChange: true);
 
-            IdentityResult result;
-            if (await UserManager.HasPasswordAsync(user))
-            {
-                var token = await UserManager.GeneratePasswordResetTokenAsync(user);
-                result = await UserManager.ResetPasswordAsync(user, token, request.NewPassword);
-            }
-            else
-            {
-                result = await UserManager.AddPasswordAsync(user, request.NewPassword);
-            }
-
-            if (!result.Succeeded)
-            {
-                return BadRequest(result.ToSecurityResult());
-            }
-
-            // A temporary password is known to the support user who set it: the user must always replace it at the next sign-in
-            user = await UserManager.FindByIdAsync(userId);
-            if (!user.PasswordExpired)
-            {
-                user.PasswordExpired = true;
-                await UserManager.UpdateAsync(user);
-            }
-
-            await TryTerminateUserSessions(currentUser, user);
-
-            return Ok(result.ToSecurityResult());
+            return result.Succeeded ? Ok(result.ToSecurityResult()) : BadRequest(result.ToSecurityResult());
         }
 
         /// <summary>
@@ -2274,7 +2232,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private async Task<IList<SignInMethod>> GetAccountSignInMethodsAsync(ApplicationUser user)
         {
             var methods = (await _signInMethodService.GetSignInMethodsAsync(user)).ToList();
-            var services = HttpContext?.RequestServices;
 
             foreach (var method in await _signInMethodService.GetSignInMethodsAsync())
             {
@@ -2283,7 +2240,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     continue;
                 }
 
-                method.IsActive = await services.IsSignInMethodAllowedAsync(user, method.Name);
+                method.IsActive = await _userSignInMethodValidator.IsAllowedAsync(user, method.Name);
                 method.Keys = [];
                 method.CanCreateKey = false;
                 method.CanRenameKey = false;
@@ -2305,14 +2262,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 {
                     var method = UserSignInMethod.FromSignInMethod(x);
                     method.IsCustom = schemes.Any(s => s.Name.EqualsIgnoreCase(x.Name));
-                    method.IsActiveByDefault = IsActiveByDefault(user, x.Name);
+                    method.IsActiveByDefault = _userSignInMethodValidator.IsActiveByDefault(user, x.Name);
                     return method;
                 })
                 .ToList();
 
-            var canUpdateMethods = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInMethods)).Count == 0;
-            var canUpdateKeys = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdateSignInKeys)).Count == 0;
-            var canSetPassword = IsUserEditable(user.UserName) && (await GetSignInManagementDenialReasonsAsync(user, PlatformPermissions.SecurityUpdatePassword)).Count == 0;
+            // The account is checked once; each permission is then checked for its account type
+            var canManage = IsUserEditable(user.UserName) && (await GetUserManagementDenialReasonsAsync(user)).Count == 0;
+            bool IsAllowed(string permissionName) => canManage && _userSignInMethodsAuthorizer.GetDenialReasons(User, permissionName, user.UserType, user.IsAdministrator).Count == 0;
+
+            var canUpdateMethods = IsAllowed(PlatformPermissions.SecurityUpdateSignInMethods);
+            var canUpdateKeys = IsAllowed(PlatformPermissions.SecurityUpdateSignInKeys);
+            var canSetPassword = IsAllowed(PlatformPermissions.SecurityUpdatePassword);
 
             foreach (var method in methods)
             {
@@ -2376,6 +2337,42 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private bool IsCurrentUser(ApplicationUser user)
         {
             return user.Id == UserManager.GetUserId(User);
+        }
+
+        /// <summary>
+        /// Sets the password of the user with a reset token, so that it works whether the user has a password or not, then
+        /// sets whether it must be changed at the next sign-in and ends the sessions of the user.
+        /// </summary>
+        private async Task<IdentityResult> SetPasswordAsync(ApplicationUser currentUser, ApplicationUser user, string newPassword, bool forceChange)
+        {
+            var token = await UserManager.GeneratePasswordResetTokenAsync(user);
+            var result = await UserManager.ResetPasswordAsync(user, token, newPassword);
+            if (result.Succeeded)
+            {
+                user = await UserManager.FindByIdAsync(user.Id);
+                await SetPasswordExpiredAsync(user, MustChangePasswordAtNextSignIn(user, forceChange));
+                await TryTerminateUserSessions(currentUser, user);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Another user's password is known to whoever set it: the user must always replace it at the next sign-in. A user's
+        /// own password must be changed only when asked.
+        /// </summary>
+        private bool MustChangePasswordAtNextSignIn(ApplicationUser user, bool forceChange)
+        {
+            return forceChange || !IsCurrentUser(user);
+        }
+
+        private async Task SetPasswordExpiredAsync(ApplicationUser user, bool passwordExpired)
+        {
+            if (user.PasswordExpired != passwordExpired)
+            {
+                user.PasswordExpired = passwordExpired;
+                await UserManager.UpdateAsync(user);
+            }
         }
 
         /// <summary>
@@ -2469,19 +2466,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 .Select(x => x.Name)
                 .ToList();
 
-            await _userAuthenticationService.SaveUserSchemesAsync(userId, schemes);
-            await _userAuthenticationService.DeleteUserSchemesAsync(userId, defaultNames);
-        }
-
-        private bool IsActiveByDefault(ApplicationUser user, string signInMethodName)
-        {
-            var validator = HttpContext?.RequestServices?.GetService<IUserSignInMethodValidator>();
-            return validator?.IsActiveByDefault(user, signInMethodName) ?? true;
+            await _userAuthenticationService.SaveUserSchemesAsync(userId, schemes, defaultNames);
         }
 
         private Task<bool> IsPasswordSignInAllowedAsync(ApplicationUser user)
         {
-            return (HttpContext?.RequestServices).IsSignInMethodAllowedAsync(user, _passwordLoginOptions.AuthenticationType);
+            return _userSignInMethodValidator.IsAllowedAsync(user, _passwordLoginOptions.AuthenticationType);
         }
 
         private static bool IsCustomerAccountType(string accountType)

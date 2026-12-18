@@ -221,31 +221,31 @@ public class UserAuthenticationServiceTests
 
     #endregion
 
-    #region DeleteUserSchemesAsync
+    #region SaveUserSchemesAsync with methods to reset
 
     [Fact]
-    public async Task DeleteUserSchemes_RemovesTheNamedSchemesOfTheUserWhateverTheCase()
+    public async Task SaveUserSchemes_Reset_RemovesTheNamedSchemesOfTheUserWhateverTheCase()
     {
         StoreRow("Password", isActive: false);
         var otp = StoreRow("OTP", isActive: true);
         var otherUsers = StoreRow("Password", isActive: false, userId: "another-user");
         var service = CreateService();
 
-        await service.DeleteUserSchemesAsync(_userId, ["password"]);
+        await service.SaveUserSchemesAsync(_userId, [], ["password"]);
 
         _rows.Should().Equal(otp, otherUsers);
         _unitOfWork.Verify(x => x.CommitAsync(), Times.Once);
     }
 
     [Fact]
-    public async Task DeleteUserSchemes_ExpiresTheCacheAndPublishesTheRemainingSchemes()
+    public async Task SaveUserSchemes_Reset_ExpiresTheCacheAndPublishesTheRemainingSchemes()
     {
         StoreRow("Password", isActive: false);
         StoreRow("OTP", isActive: true);
         var service = CreateService();
         await service.GetUserSchemesAsync(_userId);
 
-        await service.DeleteUserSchemesAsync(_userId, ["Password"]);
+        await service.SaveUserSchemesAsync(_userId, [], ["Password"]);
 
         (await service.GetUserSchemesAsync(_userId)).Select(x => x.Name).Should().Equal("OTP");
         var changed = _events.Should().ContainSingle().Subject;
@@ -254,12 +254,12 @@ public class UserAuthenticationServiceTests
     }
 
     [Fact]
-    public async Task DeleteUserSchemes_NoStoredSchemeWithTheName_CommitsAndPublishesNothing()
+    public async Task SaveUserSchemes_Reset_NoStoredSchemeWithTheName_CommitsAndPublishesNothing()
     {
         StoreRow("OTP", isActive: true);
         var service = CreateService();
 
-        await service.DeleteUserSchemesAsync(_userId, ["Password"]);
+        await service.SaveUserSchemesAsync(_userId, [], ["Password"]);
 
         _rows.Should().ContainSingle();
         _unitOfWork.Verify(x => x.CommitAsync(), Times.Never);
@@ -267,15 +267,39 @@ public class UserAuthenticationServiceTests
     }
 
     [Fact]
-    public async Task DeleteUserSchemes_NoNames_DoesNotReadTheStore()
+    public async Task SaveUserSchemes_Reset_NoNames_DoesNotReadTheStore()
     {
         StoreRow("OTP", isActive: true);
         var service = CreateService();
 
-        await service.DeleteUserSchemesAsync(_userId, [null, ""]);
+        await service.SaveUserSchemesAsync(_userId, [], [null, ""]);
 
         _repositoryCount.Should().Be(0);
         _events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SaveUserSchemes_StoresAndResetsInOneCommit_AndPublishesOnce()
+    {
+        StoreRow("Password", isActive: false);
+        var service = CreateService();
+
+        await service.SaveUserSchemesAsync(_userId, [new UserAuthenticationScheme { Name = "OTP", IsActive = false }], ["Password"]);
+
+        _rows.Select(x => (x.Name, x.IsActive)).Should().Equal(("OTP", false));
+        _unitOfWork.Verify(x => x.CommitAsync(), Times.Once);
+        _events.Should().ContainSingle().Which.Schemes.Select(x => x.Name).Should().Equal("OTP");
+    }
+
+    [Fact]
+    public async Task SaveUserSchemes_AMethodBothStoredAndReset_IsStored()
+    {
+        StoreRow("Password", isActive: true);
+        var service = CreateService();
+
+        await service.SaveUserSchemesAsync(_userId, [new UserAuthenticationScheme { Name = "Password", IsActive = false }], ["password"]);
+
+        _rows.Should().ContainSingle().Which.IsActive.Should().BeFalse();
     }
 
     #endregion

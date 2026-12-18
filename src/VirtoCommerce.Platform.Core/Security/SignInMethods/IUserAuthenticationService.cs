@@ -17,12 +17,12 @@ public interface IUserAuthenticationService
     Task<IList<UserAuthenticationScheme>> GetUserSchemesAsync(string userId, bool clone = true);
 
     /// <summary>
-    /// Stores the schemes of the user: adds or updates a scheme for each method given, and keeps the other ones.
+    /// Stores the schemes of the user in one transaction: adds or updates a scheme for each method given, removes the
+    /// stored schemes of the methods to reset, so that they follow the defaults of the account type again, and keeps the
+    /// other ones.
     /// </summary>
-    Task SaveUserSchemesAsync(string userId, IList<UserAuthenticationScheme> schemes);
-
-    /// <summary>
-    /// Removes the stored schemes of the user for the methods given, so that they follow the defaults of the account type again.
-    /// </summary>
-    Task DeleteUserSchemesAsync(string userId, IList<string> names);
+    /// <param name="userId">The user.</param>
+    /// <param name="schemes">The schemes to add or update.</param>
+    /// <param name="resetNames">The methods whose stored schemes to remove; a method also given in <paramref name="schemes"/> is stored, not reset.</param>
+    Task SaveUserSchemesAsync(string userId, IList<UserAuthenticationScheme> schemes, IList<string> resetNames = null);
 }

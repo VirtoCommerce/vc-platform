@@ -55,6 +55,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         private readonly Mock<ISignInMethodService> _signInMethodServiceMock;
         private readonly Mock<IAdminUIAppService> _adminUIAppServiceMock = new();
         private readonly Mock<IUserAuthenticationService> _userAuthenticationServiceMock = new();
+        private readonly SwitchableSignInMethodValidator _signInMethodValidator = new();
 
         private const string Password = "right";
         private const string TwoFactorStoreId = "mfa-store";
@@ -192,7 +193,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 CreateSettingsManager(),
                 Mock.Of<ILocalizableSettingService>(),
                 _userAuthenticationServiceMock.Object,
-                new UserSignInMethodsAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())));
+                new UserSignInMethodsAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
+                _signInMethodValidator);
 
             controller.ControllerContext.HttpContext = new DefaultHttpContext();
             controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
@@ -2966,9 +2968,10 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 .Setup(x => x.GetUserSchemesAsync(user.Id, It.IsAny<bool>()))
                 .ReturnsAsync(() => _storedSchemes.Select(x => (UserAuthenticationScheme)x.Clone()).ToList());
             _userAuthenticationServiceMock
-                .Setup(x => x.SaveUserSchemesAsync(user.Id, It.IsAny<IList<UserAuthenticationScheme>>()))
-                .Callback((string _, IList<UserAuthenticationScheme> schemes) =>
+                .Setup(x => x.SaveUserSchemesAsync(user.Id, It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()))
+                .Callback((string _, IList<UserAuthenticationScheme> schemes, IList<string> resetNames) =>
                 {
+                    _storedSchemes.RemoveAll(x => resetNames?.Contains(x.Name) == true);
                     foreach (var scheme in schemes)
                     {
                         _storedSchemes.RemoveAll(x => x.Name == scheme.Name);
@@ -2976,15 +2979,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                     }
                 })
                 .Returns(Task.CompletedTask);
-            _userAuthenticationServiceMock
-                .Setup(x => x.DeleteUserSchemesAsync(user.Id, It.IsAny<IList<string>>()))
-                .Callback((string _, IList<string> names) => _storedSchemes.RemoveAll(x => names.Contains(x.Name)))
-                .Returns(Task.CompletedTask);
 
             var validator = new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults));
-            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection()
-                .AddSingleton<IUserSignInMethodValidator>(validator)
-                .BuildServiceProvider();
+            _signInMethodValidator.Inner = validator;
 
             _signInMethodServiceMock
                 .Setup(x => x.GetSignInMethodsAsync(user))
@@ -3276,7 +3273,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             SetupSignInMethods(user);
             var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "OTP")).ReturnsAsync(false);
-            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
+            _signInMethodValidator.Inner = validator.Object;
 
             var result = await _controller.GetUserSignInMethods(user.Id);
 
@@ -3298,7 +3295,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Result.Should().BeOfType<OkObjectResult>();
             _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(user.Id,
-                It.Is<IList<UserAuthenticationScheme>>(s => s.Single().Name == "OTP" && !s.Single().IsActive)), Times.Once());
+                It.Is<IList<UserAuthenticationScheme>>(s => s.Single().Name == "OTP" && !s.Single().IsActive), It.IsAny<IList<string>>()), Times.Once());
         }
 
         private void SetPasswordSignInAllowed(bool allowed)
@@ -3306,10 +3303,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(allowed);
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.Is<string>(name => name != "Password"))).ReturnsAsync(true);
-
-            var services = new ServiceCollection();
-            services.AddSingleton(validator.Object);
-            _controller.ControllerContext.HttpContext.RequestServices = services.BuildServiceProvider();
+            _signInMethodValidator.Inner = validator.Object;
         }
 
         [Fact]
@@ -3334,7 +3328,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Result.Should().BeOfType<OkObjectResult>();
             _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "Secret#1234"), Times.Once());
-            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]
@@ -3361,7 +3355,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Result.Should().BeOfType<OkObjectResult>();
             _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync("new-id",
-                It.Is<IList<UserAuthenticationScheme>>(schemes => schemes.Count == 1 && schemes[0].Name == "Password" && !schemes[0].IsActive)), Times.Once());
+                It.Is<IList<UserAuthenticationScheme>>(schemes => schemes.Count == 1 && schemes[0].Name == "Password" && !schemes[0].IsActive), It.IsAny<IList<string>>()), Times.Once());
         }
 
         [Fact]
@@ -3371,9 +3365,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 .Callback((ApplicationUser user) => user.Id = "new-id")
                 .ReturnsAsync(IdentityResult.Success);
             _signInMethodDefaults.AccountTypes["Manager"] = new Dictionary<string, bool> { ["Password"] = false };
-            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection()
-                .AddSingleton<IUserSignInMethodValidator>(new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults)))
-                .BuildServiceProvider();
+            _signInMethodValidator.Inner = new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults));
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityCreate,
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Manager")));
@@ -3381,7 +3373,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.Create(new ApplicationUser { UserName = "integration", UserType = "Manager" });
 
             result.Result.Should().BeOfType<OkObjectResult>();
-            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]
@@ -3392,7 +3384,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             await _controller.Create(new ApplicationUser { UserName = "buyer", UserType = "Customer" });
 
-            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]
@@ -3420,7 +3412,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = false }]);
 
             ShouldBeForbidden(result.Result, SignInMethods);
-            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]
@@ -3437,11 +3429,27 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Result.Should().BeOfType<OkObjectResult>();
             _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(user.Id,
-                It.Is<IList<UserAuthenticationScheme>>(schemes => schemes.Single().Name == "Password" && !schemes.Single().IsActive)), Times.Once());
+                It.Is<IList<UserAuthenticationScheme>>(schemes => schemes.Single().Name == "Password" && !schemes.Single().IsActive), It.IsAny<IList<string>>()), Times.Once());
             _userManagerMock.Verify(x => x.RemovePasswordAsync(user), Times.Once());
             _userManagerMock.Verify(x => x.UpdateAsync(It.Is<ApplicationUser>(u => u.Id == user.Id && !u.PasswordExpired)), Times.Once());
             _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
+            // Removing the password issues the new security stamp: no second one
+            _userManagerMock.Verify(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_DisablingAnotherMethod_IssuesANewSecurityStampAndEndsSessions()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "AzureAD", IsActive = false }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.RemovePasswordAsync(It.IsAny<ApplicationUser>()), Times.Never());
             _userManagerMock.Verify(x => x.UpdateSecurityStampAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)), Times.Once());
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
         }
 
         [Fact]
@@ -3498,7 +3506,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 .Which.Methods.Should().ContainSingle(x => x.Name == "Password").Subject;
             password.IsCustom.Should().BeFalse();
             password.IsActive.Should().BeFalse();
-            _userAuthenticationServiceMock.Verify(x => x.DeleteUserSchemesAsync(user.Id, It.Is<IList<string>>(names => names.Single() == "Password")), Times.Once());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(user.Id, It.Is<IList<UserAuthenticationScheme>>(schemes => schemes.Count == 0), It.Is<IList<string>>(names => names.Single() == "Password")), Times.Once());
             _userManagerMock.Verify(x => x.RemovePasswordAsync(user), Times.Once());
             _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
         }
@@ -3528,7 +3536,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = null }]);
 
             ShouldBeForbidden(result.Result, "account type Manager");
-            _userAuthenticationServiceMock.Verify(x => x.DeleteUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<string>>()), Times.Never());
+            _userAuthenticationServiceMock.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>(), It.IsAny<IList<string>>()), Times.Never());
         }
 
         [Fact]
@@ -3676,7 +3684,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
             validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(false);
             validator.Setup(x => x.GetDenialReasonAsync(It.IsAny<ApplicationUser>(), "Password")).ReturnsAsync(SignInFailureReason.SignInMethodDisabledByDefault);
-            _controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
+            _signInMethodValidator.Inner = validator.Object;
 
             // Act
             var result = await _controller.Login(new LoginRequest { UserName = user.UserName, Password = Password });
@@ -3708,5 +3716,29 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         #endregion Account sign-in methods (VCST-7360)
+    
+
+        /// <summary>
+        /// The validator the controller gets, switched per test: allows every method until a test sets one.
+        /// </summary>
+        private sealed class SwitchableSignInMethodValidator : IUserSignInMethodValidator
+        {
+            public IUserSignInMethodValidator Inner { get; set; }
+
+            public Task<bool> IsAllowedAsync(ApplicationUser user, string signInMethodName)
+            {
+                return Inner?.IsAllowedAsync(user, signInMethodName) ?? Task.FromResult(true);
+            }
+
+            public bool IsActiveByDefault(ApplicationUser user, string signInMethodName)
+            {
+                return Inner?.IsActiveByDefault(user, signInMethodName) ?? true;
+            }
+
+            public Task<string> GetDenialReasonAsync(ApplicationUser user, string signInMethodName)
+            {
+                return Inner?.GetDenialReasonAsync(user, signInMethodName) ?? Task.FromResult<string>(null);
+            }
+        }
     }
 }
