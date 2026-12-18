@@ -29,7 +29,7 @@ public class UserSignInMethodValidatorTests
 
     public UserSignInMethodValidatorTests()
     {
-        _authenticationService.Setup(x => x.GetUserSchemesAsync(It.IsAny<string>())).ReturnsAsync(() => _schemes);
+        _authenticationService.Setup(x => x.GetUserSchemesAsync(It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync(() => _schemes);
     }
 
     private UserSignInMethodValidator CreateValidator(SignInMethodDefaultsOptions defaults = null)

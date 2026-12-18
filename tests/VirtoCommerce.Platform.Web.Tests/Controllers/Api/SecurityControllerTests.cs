@@ -2961,7 +2961,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             }
 
             _userAuthenticationServiceMock
-                .Setup(x => x.GetUserSchemesAsync(user.Id))
+                .Setup(x => x.GetUserSchemesAsync(user.Id, It.IsAny<bool>()))
                 .ReturnsAsync(() => _storedSchemes.Select(x => (UserAuthenticationScheme)x.Clone()).ToList());
             _userAuthenticationServiceMock
                 .Setup(x => x.SaveUserSchemesAsync(user.Id, It.IsAny<IList<UserAuthenticationScheme>>()))

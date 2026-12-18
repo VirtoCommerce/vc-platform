@@ -210,7 +210,7 @@ public class SignInMethodServiceTests
     {
         // Arrange
         var schemes = new Mock<IUserAuthenticationService>();
-        schemes.Setup(x => x.GetUserSchemesAsync(_user.Id)).ReturnsAsync([new UserAuthenticationScheme { Name = "password", IsActive = false }]);
+        schemes.Setup(x => x.GetUserSchemesAsync(_user.Id, It.IsAny<bool>())).ReturnsAsync([new UserAuthenticationScheme { Name = "password", IsActive = false }]);
         var validator = new UserSignInMethodValidator(schemes.Object);
 
         // Act & Assert

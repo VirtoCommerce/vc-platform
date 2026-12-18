@@ -40,7 +40,7 @@ public class UserSignInMethodValidator(
             return null;
         }
 
-        var schemes = await userAuthenticationService.GetUserSchemesAsync(user.Id);
+        var schemes = await userAuthenticationService.GetUserSchemesAsync(user.Id, clone: false);
         var scheme = schemes.FirstOrDefault(x => x.Name.EqualsIgnoreCase(signInMethodName));
 
         if (scheme != null)

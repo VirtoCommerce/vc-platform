@@ -21,7 +21,7 @@ public class UserAuthenticationService(
     IEventPublisher eventPublisher)
     : IUserAuthenticationService
 {
-    public virtual async Task<IList<UserAuthenticationScheme>> GetUserSchemesAsync(string userId)
+    public virtual async Task<IList<UserAuthenticationScheme>> GetUserSchemesAsync(string userId, bool clone = true)
     {
         if (string.IsNullOrEmpty(userId))
         {
@@ -47,8 +47,8 @@ public class UserAuthenticationService(
                 .ToList();
         });
 
-        // The cached list is shared: callers get their own copies
-        return schemes.Select(x => (UserAuthenticationScheme)x.Clone()).ToList();
+        // The cached list is shared: callers that may change the schemes get their own copies
+        return clone ? schemes.Select(x => x.CloneTyped()).ToList() : schemes;
     }
 
     public virtual async Task SaveUserSchemesAsync(string userId, IList<UserAuthenticationScheme> schemes)

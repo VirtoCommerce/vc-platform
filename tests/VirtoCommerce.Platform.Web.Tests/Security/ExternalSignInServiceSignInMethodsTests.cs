@@ -12,6 +12,7 @@ using Moq;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
@@ -32,6 +33,7 @@ public class ExternalSignInServiceSignInMethodsTests
     private readonly Mock<UserManager<ApplicationUser>> _userManager = new(Mock.Of<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
     private readonly Mock<IUserSignInMethodValidator> _validator = new() { CallBase = true };
     private readonly Mock<IUserAuthenticationService> _authenticationService = new();
+    private readonly Mock<ISettingsManager> _settingsManager = new();
     private ApplicationUser _createdUser;
 
     [Theory]
@@ -91,7 +93,54 @@ public class ExternalSignInServiceSignInMethodsTests
         _authenticationService.Verify(x => x.SaveUserSchemesAsync(It.IsAny<string>(), It.IsAny<IList<UserAuthenticationScheme>>()), Times.Never);
     }
 
-    private ExternalSignInService CreateService(ApplicationUser existingUser, string userType)
+    // VCST-7360 review: a user builder can save data of its own (xAPI saves a contact), so it does not run for an
+    // account that will not be created, and neither does the account types setting change
+    [Fact]
+    public async Task SignInAsync_NewUser_ProviderDisabledByDefault_RunsNoUserBuilderAndSavesNoSetting()
+    {
+        _validator.Setup(x => x.IsActiveByDefault(It.IsAny<ApplicationUser>(), Provider)).Returns(false);
+        var builder = new Mock<IExternalSignInUserBuilder>();
+        var service = CreateService(existingUser: null, "Partner", builder.Object);
+
+        var result = await service.SignInAsync();
+
+        result.Success.Should().BeFalse();
+        builder.Verify(x => x.BuildNewUser(It.IsAny<ApplicationUser>(), It.IsAny<ExternalLoginInfo>()), Times.Never);
+        _settingsManager.Verify(x => x.SaveObjectSettingsAsync(It.IsAny<IEnumerable<ObjectSettingEntry>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SignInAsync_NewUser_BuilderChangesTheAccountTypeToOneWithTheProviderOff_CreatesNoAccount()
+    {
+        _validator.Setup(x => x.IsActiveByDefault(It.Is<ApplicationUser>(u => u.UserType == "Customer"), Provider)).Returns(false);
+        var builder = new Mock<IExternalSignInUserBuilder>();
+        builder
+            .Setup(x => x.BuildNewUser(It.IsAny<ApplicationUser>(), It.IsAny<ExternalLoginInfo>()))
+            .Callback((ApplicationUser user, ExternalLoginInfo _) => user.UserType = "Customer")
+            .Returns(Task.CompletedTask);
+        var service = CreateService(existingUser: null, "Manager", builder.Object);
+
+        var result = await service.SignInAsync();
+
+        result.Success.Should().BeFalse();
+        _userManager.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SignInAsync_NewUser_ProviderOn_RunsTheBuildersAndAddsTheNewAccountType()
+    {
+        _validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>())).ReturnsAsync(true);
+        var builder = new Mock<IExternalSignInUserBuilder>();
+        var service = CreateService(existingUser: null, "Partner", builder.Object);
+
+        var result = await service.SignInAsync();
+
+        result.Success.Should().BeTrue();
+        builder.Verify(x => x.BuildNewUser(It.Is<ApplicationUser>(u => u.UserType == "Partner"), It.IsAny<ExternalLoginInfo>()), Times.Once);
+        _settingsManager.Verify(x => x.SaveObjectSettingsAsync(It.IsAny<IEnumerable<ObjectSettingEntry>>()), Times.Once);
+    }
+
+    private ExternalSignInService CreateService(ApplicationUser existingUser, string userType, params IExternalSignInUserBuilder[] userBuilders)
     {
         _userManager.Setup(x => x.FindByLoginAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((ApplicationUser)null);
         _userManager.Setup(x => x.FindByNameAsync(It.IsAny<string>())).ReturnsAsync(existingUser);
@@ -139,7 +188,7 @@ public class ExternalSignInServiceSignInMethodsTests
         provider.Setup(x => x.GetUserType()).Returns(userType);
         provider.Setup(x => x.GetUserRoles()).Returns([]);
 
-        var settingsManager = new Mock<ISettingsManager>();
+        var settingsManager = _settingsManager;
         settingsManager
             .Setup(x => x.GetObjectSettingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync((string name, string _, string _) =>
@@ -154,6 +203,6 @@ public class ExternalSignInServiceSignInMethodsTests
             Options.Create(new IdentityOptions()),
             settingsManager.Object,
             [new ExternalSignInProviderConfiguration { AuthenticationType = Provider, Provider = provider.Object }],
-            []);
+            userBuilders);
     }
 }

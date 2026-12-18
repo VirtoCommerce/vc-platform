@@ -97,6 +97,21 @@ public class UserAuthenticationServiceTests
         second[0].IsActive.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task GetUserSchemes_WithoutClone_ReturnsTheCachedSchemesForReading()
+    {
+        StoreRow("Password", isActive: true);
+        var service = CreateService();
+
+        var first = await service.GetUserSchemesAsync(_userId, clone: false);
+        var second = await service.GetUserSchemesAsync(_userId, clone: false);
+        var copy = await service.GetUserSchemesAsync(_userId);
+
+        second.Should().BeSameAs(first);
+        copy.Should().NotBeSameAs(first);
+        copy[0].Should().NotBeSameAs(first[0]).And.BeEquivalentTo(first[0]);
+    }
+
     #endregion
 
     #region SaveUserSchemesAsync

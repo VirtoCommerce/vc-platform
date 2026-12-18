@@ -155,7 +155,15 @@ namespace VirtoCommerce.Platform.Web.Security
 
             if (user == null && AllowCreateNewUser(externalLoginInfo))
             {
+                // Checked before anything is saved: the account type, and the user builders, some of which save data of
+                // their own (a contact). A builder may still change the account type, so it is checked again after them.
                 var newUser = await BuildNewUserAsync(externalLoginInfo, userName, userEmail);
+                if (!IsSignInMethodActiveByDefault(newUser, externalLoginInfo.LoginProvider))
+                {
+                    return (null, SignInFailureReason.SignInMethodDisabledByDefault);
+                }
+
+                await RunUserBuildersAsync(newUser, externalLoginInfo);
                 if (!IsSignInMethodActiveByDefault(newUser, externalLoginInfo.LoginProvider))
                 {
                     return (null, SignInFailureReason.SignInMethodDisabledByDefault);
@@ -256,20 +264,25 @@ namespace VirtoCommerce.Platform.Web.Security
             user.UserName = userName;
             user.Email = userEmail;
             user.EmailConfirmed = true;
-            user.UserType = await GetDefaultUserType(externalLoginInfo);
+            user.UserType = GetDefaultUserType(externalLoginInfo);
             user.StoreId = externalLoginInfo.AuthenticationProperties.GetStoreId();
             user.Status = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultExternalAccountStatus);
-
-            foreach (var userBuilder in _userBuilders)
-            {
-                await userBuilder.BuildNewUser(user, externalLoginInfo);
-            }
 
             return user;
         }
 
+        private async Task RunUserBuildersAsync(ApplicationUser user, ExternalLoginInfo externalLoginInfo)
+        {
+            foreach (var userBuilder in _userBuilders)
+            {
+                await userBuilder.BuildNewUser(user, externalLoginInfo);
+            }
+        }
+
         private async Task<ApplicationUser> CreateNewUserAsync(ApplicationUser user, ExternalLoginInfo externalLoginInfo)
         {
+            await AddAccountTypeAsync(user.UserType);
+
             var createResult = await _userManager.CreateAsync(user);
             if (!createResult.Succeeded)
             {
@@ -289,7 +302,7 @@ namespace VirtoCommerce.Platform.Web.Security
             return user;
         }
 
-        private async Task<string> GetDefaultUserType(ExternalLoginInfo externalLoginInfo)
+        private string GetDefaultUserType(ExternalLoginInfo externalLoginInfo)
         {
             var userType = externalLoginInfo.AuthenticationProperties?.GetNewUserType();
 
@@ -300,6 +313,19 @@ namespace VirtoCommerce.Platform.Web.Security
                 userType = providerConfig?.Provider is not null
                     ? providerConfig.Provider.GetUserType()
                     : "Manager";
+            }
+
+            return userType;
+        }
+
+        /// <summary>
+        /// Adds the account type of an account about to be created to the account types setting, if it is not there.
+        /// </summary>
+        private async Task AddAccountTypeAsync(string userType)
+        {
+            if (string.IsNullOrEmpty(userType))
+            {
+                return;
             }
 
             var userTypesSetting = await _settingsManager.GetObjectSettingAsync(PlatformConstants.Settings.Security.SecurityAccountTypes.Name);
@@ -315,8 +341,6 @@ namespace VirtoCommerce.Platform.Web.Security
                     await _settingsManager.SaveObjectSettingsAsync([userTypesSetting]);
                 }
             }
-
-            return userType;
         }
 
         private string[] GetDefaultUserRoles(ExternalLoginInfo externalLoginInfo)

@@ -49,32 +49,13 @@ namespace VirtoCommerce.Platform.Data.MySql.Migrations.Security
 
             // Accounts that never had a password and already signed in (with SSO or an API key) are employee or
             // integration accounts: their Password method is disabled. Customers keep it: the storefront lets them set one.
+            // An account without a type is a customer, as everywhere in the platform.
             migrationBuilder.Sql(@"
 INSERT INTO `PlatformUserAuthenticationScheme` (`Id`, `UserId`, `Name`, `IsActive`, `CreatedDate`, `CreatedBy`)
 SELECT UUID(), u.`Id`, 'Password', 0, UTC_TIMESTAMP(6), 'migration'
 FROM `AspNetUsers` u
-WHERE u.`PasswordHash` IS NULL AND u.`LastLoginDate` IS NOT NULL AND u.`UserType` <> 'Customer'
+WHERE u.`PasswordHash` IS NULL AND u.`LastLoginDate` IS NOT NULL AND u.`UserType` <> 'Customer' AND u.`UserType` <> ''
   AND NOT EXISTS (SELECT 1 FROM `PlatformUserAuthenticationScheme` s WHERE s.`UserId` = u.`Id` AND s.`Name` = 'Password');
-");
-
-            // Setting another user's password needs platform:security:update:password and changing another user's email needs
-            // platform:security:update:email. Roles that could do both with platform:security:update keep that right: they get
-            // the new permissions with the same scope, and an administrator can take them away.
-            migrationBuilder.Sql(@"
-INSERT INTO `AspNetRoleClaims` (`RoleId`, `ClaimType`, `ClaimValue`)
-SELECT c.`RoleId`, c.`ClaimType`, CONCAT('platform:security:update:password', SUBSTRING(c.`ClaimValue`, CHAR_LENGTH('platform:security:update') + 1))
-FROM `AspNetRoleClaims` c
-WHERE c.`ClaimType` = 'permission' AND (c.`ClaimValue` = 'platform:security:update' OR c.`ClaimValue` LIKE 'platform:security:update|%')
-  AND NOT EXISTS (SELECT 1 FROM (SELECT * FROM `AspNetRoleClaims`) k WHERE k.`RoleId` = c.`RoleId` AND k.`ClaimType` = 'permission'
-    AND (k.`ClaimValue` = 'platform:security:update:password' OR k.`ClaimValue` LIKE 'platform:security:update:password|%'));
-");
-            migrationBuilder.Sql(@"
-INSERT INTO `AspNetRoleClaims` (`RoleId`, `ClaimType`, `ClaimValue`)
-SELECT c.`RoleId`, c.`ClaimType`, CONCAT('platform:security:update:email', SUBSTRING(c.`ClaimValue`, CHAR_LENGTH('platform:security:update') + 1))
-FROM `AspNetRoleClaims` c
-WHERE c.`ClaimType` = 'permission' AND (c.`ClaimValue` = 'platform:security:update' OR c.`ClaimValue` LIKE 'platform:security:update|%')
-  AND NOT EXISTS (SELECT 1 FROM (SELECT * FROM `AspNetRoleClaims`) k WHERE k.`RoleId` = c.`RoleId` AND k.`ClaimType` = 'permission'
-    AND (k.`ClaimValue` = 'platform:security:update:email' OR k.`ClaimValue` LIKE 'platform:security:update:email|%'));
 ");
         }
 

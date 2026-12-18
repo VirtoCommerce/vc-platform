@@ -2289,7 +2289,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private async Task<UserSignInMethodsResult> GetUserSignInMethodsResultAsync(ApplicationUser user)
         {
-            var schemes = await _userAuthenticationService.GetUserSchemesAsync(user.Id) ?? [];
+            var schemes = await _userAuthenticationService.GetUserSchemesAsync(user.Id, clone: false) ?? [];
             var methods = (await GetAccountSignInMethodsAsync(user))
                 .Select(x =>
                 {
