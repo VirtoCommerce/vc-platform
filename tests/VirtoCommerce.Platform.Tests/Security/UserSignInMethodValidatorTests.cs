@@ -136,4 +136,34 @@ public class UserSignInMethodValidatorTests
 
         (await CreateValidator().GetDenialReasonAsync(user, "Password")).Should().Be(expectedReason);
     }
+
+    // VCST-7360 security review: every sign-in asks GetDenialReasonAsync, so a subclass that adds a rule in IsAllowedAsync,
+    // the documented seam, must refuse the sign-in too, not only show the method as off
+    [Fact]
+    public async Task GetDenialReasonAsync_SubclassRefusingInIsAllowedAsync_RefusesTheSignIn()
+    {
+        var user = new ApplicationUser { Id = "user-id", UserType = "Customer" };
+        var validator = new OnlyAzureAdValidator(_authenticationService.Object);
+
+        (await validator.GetDenialReasonAsync(user, "Password")).Should().Be(SignInFailureReason.SignInMethodDisabled);
+        (await validator.GetDenialReasonAsync(user, "AzureAD")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetDenialReasonAsync_SubclassAllowingInIsAllowedAsync_KeepsTheStoredSetting()
+    {
+        var user = new ApplicationUser { Id = "user-id", UserType = "Customer" };
+        _schemes.Add(new UserAuthenticationScheme { UserId = user.Id, Name = "AzureAD", IsActive = false });
+        var validator = new OnlyAzureAdValidator(_authenticationService.Object);
+
+        (await validator.GetDenialReasonAsync(user, "AzureAD")).Should().Be(SignInFailureReason.SignInMethodDisabled);
+    }
+
+    private sealed class OnlyAzureAdValidator(IUserAuthenticationService service) : UserSignInMethodValidator(service)
+    {
+        public override async Task<bool> IsAllowedAsync(ApplicationUser user, string signInMethodName)
+        {
+            return signInMethodName == "AzureAD" && await base.IsAllowedAsync(user, signInMethodName);
+        }
+    }
 }

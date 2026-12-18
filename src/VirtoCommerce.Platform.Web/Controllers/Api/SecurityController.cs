@@ -1095,6 +1095,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return emailRefusal;
             }
 
+            if (await RefuseLoginsChangeAsync(applicationUser, user.Logins) is { } loginsRefusal)
+            {
+                return loginsRefusal;
+            }
+
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
                 && !Request.HttpContext.User.HasGlobalPermission(PlatformPermissions.SecurityVerifyEmail))
             {
@@ -2110,7 +2115,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefuseUserManagementAsync(user) is { } refusal)
+            // A reset token sets the password (resetpasswordconfirm): for another user it needs update:password
+            if (await RefusePasswordSettingAsync(user) is { } refusal)
             {
                 return refusal;
             }
@@ -2131,7 +2137,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefuseUserManagementAsync(user) is { } refusal)
+            // A token for the reset purpose sets the password, whichever provider makes it
+            var refusal = purpose.EqualsIgnoreCase(UserManager<ApplicationUser>.ResetPasswordTokenPurpose)
+                ? await RefusePasswordSettingAsync(user)
+                : await RefuseUserManagementAsync(user);
+            if (refusal != null)
             {
                 return refusal;
             }
@@ -2388,6 +2398,36 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return IsCurrentUser(user)
                 ? RefuseUserManagementAsync(user)
                 : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateEmail);
+        }
+
+        /// <summary>
+        /// External logins sent with a user update replace the stored ones. For another user, removing one is unlinking a
+        /// sign-in key (<see cref="PlatformPermissions.SecurityUpdateSignInKeys"/>), and adding one lets its owner sign in as
+        /// the user, like setting a password (<see cref="PlatformPermissions.SecurityUpdatePassword"/>). No logins in the
+        /// request keeps the stored ones.
+        /// </summary>
+        private async Task<ObjectResult> RefuseLoginsChangeAsync(ApplicationUser storedUser, IList<ApplicationUserLogin> requestedLogins)
+        {
+            if (requestedLogins == null || IsCurrentUser(storedUser))
+            {
+                return null;
+            }
+
+            var storedLogins = storedUser.Logins ?? [];
+            static bool Same(ApplicationUserLogin x, ApplicationUserLogin y) => x?.LoginProvider == y?.LoginProvider && x?.ProviderKey == y?.ProviderKey;
+
+            if (storedLogins.Any(x => !requestedLogins.Any(y => Same(x, y)))
+                && await RefuseSignInManagementAsync(storedUser, PlatformPermissions.SecurityUpdateSignInKeys) is { } removeRefusal)
+            {
+                return removeRefusal;
+            }
+
+            if (requestedLogins.Any(x => !storedLogins.Any(y => Same(x, y))))
+            {
+                return await RefuseSignInManagementAsync(storedUser, PlatformPermissions.SecurityUpdatePassword);
+            }
+
+            return null;
         }
 
         private async Task<ObjectResult> RefuseSignInManagementAsync(ApplicationUser user, string permissionName)

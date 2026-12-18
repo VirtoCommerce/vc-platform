@@ -17,9 +17,13 @@ public class UserSignInMethodValidator(
     IOptions<SignInMethodDefaultsOptions> defaultsOptions = null)
     : IUserSignInMethodValidator
 {
+    /// <summary>
+    /// Override to add a rule of your own: every sign-in asks <see cref="GetDenialReasonAsync"/>, which refuses whatever
+    /// this method refuses.
+    /// </summary>
     public virtual async Task<bool> IsAllowedAsync(ApplicationUser user, string signInMethodName)
     {
-        return await GetDenialReasonAsync(user, signInMethodName) == null;
+        return await GetStoredOrDefaultDenialReasonAsync(user, signInMethodName) == null;
     }
 
     public virtual bool IsActiveByDefault(ApplicationUser user, string signInMethodName)
@@ -34,6 +38,22 @@ public class UserSignInMethodValidator(
     }
 
     public virtual async Task<string> GetDenialReasonAsync(ApplicationUser user, string signInMethodName)
+    {
+        var reason = await GetStoredOrDefaultDenialReasonAsync(user, signInMethodName);
+        if (reason != null)
+        {
+            return reason;
+        }
+
+        // A subclass may refuse more in IsAllowedAsync
+        return await IsAllowedAsync(user, signInMethodName) ? null : SignInFailureReason.SignInMethodDisabled;
+    }
+
+    /// <summary>
+    /// The reason from the account's own setting for the method, else from the defaults of its account type; null when
+    /// both allow it.
+    /// </summary>
+    protected virtual async Task<string> GetStoredOrDefaultDenialReasonAsync(ApplicationUser user, string signInMethodName)
     {
         if (user == null || string.IsNullOrEmpty(user.Id) || string.IsNullOrEmpty(signInMethodName))
         {

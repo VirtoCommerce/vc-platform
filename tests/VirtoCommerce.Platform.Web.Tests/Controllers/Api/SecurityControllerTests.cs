@@ -2754,7 +2754,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var stored = SetupStoredUser("Manager", false);
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(stored)).ReturnsAsync("token");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(SetPassword, "Manager"));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
 
@@ -2781,6 +2781,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var stored = SetupStoredUser("Customer", false, "Security manager");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityGenerateToken,
+                Scoped(SetPassword, "Customer"),
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
@@ -2796,6 +2797,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(stored)).ReturnsAsync("token");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityGenerateToken,
+                Scoped(SetPassword, "Customer"),
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
@@ -3142,6 +3144,102 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
             var result = await _controller.Update(Request(stored));
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
+        }
+
+        // VCST-7360 security review: a reset token lets its holder set the password (resetpasswordconfirm), so for another
+        // user it needs update:password for the account type, like a temporary password
+        [Theory]
+        [InlineData("passwordReset")]
+        [InlineData("userToken")]
+        [InlineData("userTokenOtherCase")]
+        public async Task GeneratePasswordResetToken_ForAnotherUser_WithoutPasswordPermission_IsForbidden(string kind)
+        {
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(SetPassword, "Customer"));
+
+            var result = kind switch
+            {
+                "passwordReset" => await _controller.GeneratePasswordResetToken(stored.Id),
+                "userToken" => await _controller.GenerateUserToken(stored.Id, "Default", UserManager<ApplicationUser>.ResetPasswordTokenPurpose),
+                _ => await _controller.GenerateUserToken(stored.Id, "Default", "resetpassword"),
+            };
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+            _userManagerMock.Verify(x => x.GenerateUserTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GenerateUserToken_OtherPurpose_NeedsNoPasswordPermission()
+        {
+            var stored = SetupStoredUser("Manager");
+            _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "SomethingElse")).ReturnsAsync("token");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
+
+            var result = await _controller.GenerateUserToken(stored.Id, "Default", "SomethingElse");
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        // VCST-7360 security review: PUT users must not add or remove another user's external logins without the
+        // sign-in permissions (an added login would let its owner sign in as that user)
+        [Fact]
+        public async Task UpdateUser_RemovingAnotherUsersLogin_WithoutSignInKeys_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager");
+            stored.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "victim-key" }];
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            var request = Request(stored);
+            request.Logins = [];
+
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, SignInKeys);
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_AddingALoginToAnotherUser_WithoutPasswordPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SignInKeys, "Manager"));
+            var request = Request(stored);
+            request.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "attacker-key" }];
+
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_SameLogins_NeedsNoSignInPermission()
+        {
+            var stored = SetupStoredUser("Manager");
+            stored.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "key" }];
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            var request = Request(stored);
+            request.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "key" }];
+
+            var result = await _controller.Update(request);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task UpdateUser_LoginChanges_WithTheSignInPermissions_AreSaved()
+        {
+            var stored = SetupStoredUser("Manager");
+            stored.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "old-key" }];
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SignInKeys, "Manager"), Scoped(SetPassword, "Manager"));
+            var request = Request(stored);
+            request.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "new-key" }];
+
+            var result = await _controller.Update(request);
 
             result.Result.Should().BeOfType<OkObjectResult>();
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Once());
