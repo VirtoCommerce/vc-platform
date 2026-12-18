@@ -55,16 +55,8 @@ public class UserAuthenticationService(
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
 
-        var changedSchemes = (schemes ?? [])
-            .Where(x => !string.IsNullOrEmpty(x?.Name))
-            .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        // A method both stored and reset is stored
-        var resetMethodNames = (resetNames ?? [])
-            .Where(x => !string.IsNullOrEmpty(x) && !changedSchemes.Exists(scheme => scheme.Name.EqualsIgnoreCase(x)))
-            .ToList();
-
+        var changedSchemes = GetChangedSchemes(schemes);
+        var resetMethodNames = GetResetMethodNames(resetNames, changedSchemes);
         if (changedSchemes.Count == 0 && resetMethodNames.Count == 0)
         {
             return;
@@ -87,24 +79,7 @@ public class UserAuthenticationService(
                 return;
             }
 
-            foreach (var scheme in changedSchemes)
-            {
-                scheme.UserId = userId;
-
-                var storedEntity = storedEntities.FirstOrDefault(x => x.Name.EqualsIgnoreCase(scheme.Name));
-                if (storedEntity != null)
-                {
-                    AbstractTypeFactory<UserAuthenticationSchemeEntity>.TryCreateInstance()
-                        .FromModel(scheme, pkMap)
-                        .Patch(storedEntity);
-                }
-                else
-                {
-                    var entity = AbstractTypeFactory<UserAuthenticationSchemeEntity>.TryCreateInstance().FromModel(scheme, pkMap);
-                    entity.Id = null;
-                    repository.Add(entity);
-                }
-            }
+            StoreSchemes(repository, userId, storedEntities, changedSchemes, pkMap);
 
             foreach (var entity in resetEntities)
             {
@@ -118,5 +93,50 @@ public class UserAuthenticationService(
         UserAuthenticationSchemeCacheRegion.ExpireTokenForKey(userId);
 
         await eventPublisher.Publish(new UserAuthenticationSchemesChangedEvent(userId, await GetUserSchemesAsync(userId)));
+    }
+
+    /// <summary>
+    /// The schemes to store: one per method name, whatever the case, and none without a name.
+    /// </summary>
+    protected virtual List<UserAuthenticationScheme> GetChangedSchemes(IList<UserAuthenticationScheme> schemes)
+    {
+        return (schemes ?? [])
+            .Where(x => !string.IsNullOrEmpty(x?.Name))
+            .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// The methods to reset: a method both stored and reset is stored.
+    /// </summary>
+    protected virtual List<string> GetResetMethodNames(IList<string> resetNames, IList<UserAuthenticationScheme> changedSchemes)
+    {
+        return (resetNames ?? [])
+            .Where(x => !string.IsNullOrEmpty(x) && !changedSchemes.Any(scheme => scheme.Name.EqualsIgnoreCase(x)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Updates the stored scheme of each method given, or adds one.
+    /// </summary>
+    protected virtual void StoreSchemes(ISecurityRepository repository, string userId, IList<UserAuthenticationSchemeEntity> storedEntities,
+        IList<UserAuthenticationScheme> schemes, PrimaryKeyResolvingMap pkMap)
+    {
+        foreach (var scheme in schemes)
+        {
+            scheme.UserId = userId;
+
+            var entity = AbstractTypeFactory<UserAuthenticationSchemeEntity>.TryCreateInstance().FromModel(scheme, pkMap);
+            var storedEntity = storedEntities.FirstOrDefault(x => x.Name.EqualsIgnoreCase(scheme.Name));
+            if (storedEntity != null)
+            {
+                entity.Patch(storedEntity);
+            }
+            else
+            {
+                entity.Id = null;
+                repository.Add(entity);
+            }
+        }
     }
 }

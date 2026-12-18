@@ -1824,11 +1824,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             // A method returned to the defaults can be disabled by them: check what each changed method is now
             var disabledNames = new List<string>();
-            foreach (var method in knownMethods.Where(x => x.IsActive && states.Exists(state => state.Name.EqualsIgnoreCase(x.Name))))
+            foreach (var name in knownMethods.Where(x => x.IsActive && states.Exists(state => state.Name.EqualsIgnoreCase(x.Name))).Select(x => x.Name))
             {
-                if (!await _userSignInMethodValidator.IsAllowedAsync(user, method.Name))
+                if (!await _userSignInMethodValidator.IsAllowedAsync(user, name))
                 {
-                    disabledNames.Add(method.Name);
+                    disabledNames.Add(name);
                 }
             }
 
