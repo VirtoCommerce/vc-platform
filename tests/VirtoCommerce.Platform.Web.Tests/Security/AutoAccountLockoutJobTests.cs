@@ -16,22 +16,20 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 {
     public class AutoAccountLockoutJobTests
     {
-        private static (Mock<IUserSearchService> SearchService, Mock<UserManager<ApplicationUser>> UserManager, AutoAccountLockoutJob Job)
+        private static (Mock<IUserSearchService> SearchService, Mock<IUserLockoutService> LockoutService, AutoAccountLockoutJob Job)
             BuildJob(LockoutOptionsExtended options)
         {
             var searchService = new Mock<IUserSearchService>();
 
-            var userStore = new Mock<IUserStore<ApplicationUser>>();
-            var userManager = new Mock<UserManager<ApplicationUser>>(
-                userStore.Object, null, null, null, null, null, null, null, null);
+            var lockoutService = new Mock<IUserLockoutService>();
 
             var optionsAccessor = new Mock<IOptions<LockoutOptionsExtended>>();
             optionsAccessor.Setup(x => x.Value).Returns(options);
 
             var logger = new Mock<ILogger<AutoAccountLockoutJob>>();
 
-            var job = new AutoAccountLockoutJob(searchService.Object, userManager.Object, optionsAccessor.Object, logger.Object);
-            return (searchService, userManager, job);
+            var job = new AutoAccountLockoutJob(searchService.Object, lockoutService.Object, optionsAccessor.Object, logger.Object);
+            return (searchService, lockoutService, job);
         }
 
         private static ApplicationUser User(string id) => new ApplicationUser { Id = id, UserName = "user-" + id };
@@ -46,13 +44,13 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         public async Task Process_BatchSizePositive_FetchesOnePageOfThatSize()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 5 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 5 });
 
             UserSearchCriteria captured = null;
             search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
                 .Callback<UserSearchCriteria>(c => captured = c)
                 .ReturnsAsync(PageOf(Enumerable.Range(1, 5).Select(i => User(i.ToString()))));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.IsAny<ApplicationUser>()))
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act
@@ -63,14 +61,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             Assert.Equal(0, captured.Skip);
             Assert.True(captured.OnlyUnlocked);
             search.Verify(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()), Times.Once);
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Exactly(5));
+            lockoutService.Verify(u => u.LockAsync(It.IsAny<ApplicationUser>()), Times.Exactly(5));
         }
 
         [Fact]
         public async Task Process_BatchSizeZero_PaginatesUntilEmpty()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 0 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 0 });
 
             var page1 = Enumerable.Range(1, 100).Select(i => User("p1-" + i)).ToList();
             var page2 = Enumerable.Range(1, 47).Select(i => User("p2-" + i)).ToList();
@@ -83,14 +81,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
 
             search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
                 .ReturnsAsync(() => queue.Dequeue());
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.IsAny<ApplicationUser>()))
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act
             await job.Process(CancellationToken.None);
 
             // Assert
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Exactly(147));
+            lockoutService.Verify(u => u.LockAsync(It.IsAny<ApplicationUser>()), Times.Exactly(147));
             search.Verify(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()), Times.Exactly(3));
         }
 
@@ -98,7 +96,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         public async Task Process_BatchSizeZero_AdvancesSkipPastFailedUsers()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 0 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 0 });
 
             var capturedCriterias = new List<UserSearchCriteria>();
             var page1 = new[] { User("ok-1"), User("bad"), User("ok-2") };
@@ -119,9 +117,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                     Take = c.Take,
                 }))
                 .ReturnsAsync(() => queue.Dequeue());
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "bad"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "bad")))
                 .ThrowsAsync(new InvalidOperationException("boom"));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id != "bad"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id != "bad")))
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act
@@ -138,64 +136,64 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         public async Task Process_PerUserExceptionDoesNotAbortRun()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
 
             var users = new[] { User("a"), User("b"), User("c") };
             search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
                 .ReturnsAsync(PageOf(users));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "b"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "b")))
                 .ThrowsAsync(new InvalidOperationException("boom"));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id != "b"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id != "b")))
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act
             await job.Process(CancellationToken.None);
 
             // Assert
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "a"), It.IsAny<DateTimeOffset?>()), Times.Once);
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "b"), It.IsAny<DateTimeOffset?>()), Times.Once);
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "c"), It.IsAny<DateTimeOffset?>()), Times.Once);
+            lockoutService.Verify(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "a")), Times.Once);
+            lockoutService.Verify(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "b")), Times.Once);
+            lockoutService.Verify(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "c")), Times.Once);
         }
 
         [Fact]
         public async Task Process_IdentityResultFailed_DoesNotAbortRun()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
 
             var users = new[] { User("a"), User("rejected"), User("c") };
             search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
                 .ReturnsAsync(PageOf(users));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id == "rejected"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "rejected")))
                 .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "X", Description = "nope" }));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.Is<ApplicationUser>(x => x.Id != "rejected"), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id != "rejected")))
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act
             await job.Process(CancellationToken.None);
 
             // Assert
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Exactly(3));
+            lockoutService.Verify(u => u.LockAsync(It.IsAny<ApplicationUser>()), Times.Exactly(3));
         }
 
         [Fact]
         public async Task Process_CancellationRequested_StopsBeforeProcessingNextUser()
         {
             // Arrange
-            var (search, userManager, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 10 });
 
             using var cts = new CancellationTokenSource();
 
             var users = new[] { User("a"), User("b"), User("c") };
             search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
                 .ReturnsAsync(PageOf(users));
-            userManager.Setup(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()))
+            lockoutService.Setup(u => u.LockAsync(It.IsAny<ApplicationUser>()))
                 .Callback(() => cts.Cancel())
                 .ReturnsAsync(IdentityResult.Success);
 
             // Act, Assert
             await Assert.ThrowsAsync<OperationCanceledException>(() => job.Process(cts.Token));
-            userManager.Verify(u => u.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Once);
+            lockoutService.Verify(u => u.LockAsync(It.IsAny<ApplicationUser>()), Times.Once);
         }
     }
 }
