@@ -543,6 +543,7 @@ namespace VirtoCommerce.Platform.Web
 
             // Func<(IUserSessionsService, IServiceScope)> - need to dispose the scope inside the singleton consumer 
             services.AddScoped<IUserSessionsService, UserSessionsService>();
+            services.AddScoped<IUserLockoutService, UserLockoutService>();
             services.AddSingleton<Func<(IUserSessionsService SessionService, IServiceScope Scope)>>(provider => () =>
                 {
                     var scope = provider.CreateScope();
