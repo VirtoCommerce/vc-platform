@@ -584,6 +584,8 @@ namespace VirtoCommerce.Platform.Web
 
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
             services.Configure<SignInMethodDefaultsOptions>(options => Configuration.GetSection(SignInMethodDefaultsOptions.SectionName).Bind(options.AccountTypes));
+            // Checks the defaults against the sign-in methods once the host has started (modules are initialized by then)
+            services.AddHostedService<SignInMethodDefaultsValidator>();
             // Unnamed for the scheme selector above, named for the API key handler.
             services.Configure<ApiKeyAuthenticationOptions>(Configuration.GetSection("ApiKeyAuthentication"));
             services.Configure<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.DefaultScheme, Configuration.GetSection("ApiKeyAuthentication"));
@@ -853,8 +855,6 @@ namespace VirtoCommerce.Platform.Web
                 }
             }
 
-            // Modules have registered their sign-in methods by now
-            app.UseSignInMethodDefaultsValidationAsync().GetAwaiter().GetResult();
 
             app.UseEndpoints(SetupEndpoints);
 
