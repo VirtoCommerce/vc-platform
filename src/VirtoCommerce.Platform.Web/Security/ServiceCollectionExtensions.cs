@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -200,7 +201,7 @@ namespace VirtoCommerce.Platform.Web.Security
                     var options = context.HttpContext.RequestServices.GetService<IOptions<SecurityHeadersOptions>>().Value;
                     var formActionUri = context.HttpContext.GetScpFormActionUri() ?? string.Empty;
                     var denyFraming = context.HttpContext.Items.ContainsKey(_denyFramingKey);
-                    var sandbox = context.HttpContext.Items.ContainsKey(_sandboxKey);
+                    var sandbox = context.HttpContext.IsSandboxRequested();
                     var cacheKey = $"{formActionUri}{(denyFraming ? " deny-framing" : string.Empty)}{(sandbox ? " sandbox" : string.Empty)}";
 
                     return _policyCache.GetOrAdd(cacheKey, _ => CreateSecurityHeaderPolicies(options, formActionUri, denyFraming, sandbox));
@@ -277,6 +278,25 @@ namespace VirtoCommerce.Platform.Web.Security
         public static void SandboxDocument(this HttpContext httpContext)
         {
             httpContext.Items[_sandboxKey] = true;
+        }
+
+        /// <summary>
+        /// True when the response must get the sandbox directive: <see cref="SandboxDocument"/> was called, or the endpoint
+        /// already set a Content-Security-Policy with the sandbox directive (for example, a module returning an uploaded
+        /// file). The platform's policy replaces that header when the response starts and keeps the directive.
+        /// </summary>
+        public static bool IsSandboxRequested(this HttpContext httpContext)
+        {
+            if (httpContext.Items.ContainsKey(_sandboxKey))
+            {
+                return true;
+            }
+
+            var policy = httpContext.Response.Headers.ContentSecurityPolicy.ToString();
+
+            return policy
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(directive => directive.Split(' ', 2)[0].Equals("sandbox", StringComparison.OrdinalIgnoreCase));
         }
 
         public static string GetScpFormActionUri(this HttpContext httpContext)

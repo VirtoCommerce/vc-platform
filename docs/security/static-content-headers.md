@@ -11,6 +11,10 @@ Files served from these folders get two response headers:
 
 Images, styles, fonts and downloads are not affected: the policy applies only when a file is opened as a document. Storefronts that load images or files from these folders keep working.
 
+## Module endpoints that return uploaded files
+
+The platform writes `Content-Security-Policy` for every response when the response starts. A module endpoint that returns an uploaded file and sets `Content-Security-Policy: sandbox` itself keeps the `sandbox` directive: the platform adds it to its own policy. Inside the platform, `HttpContext.SandboxDocument()` does the same.
+
 ## Configuration
 
 The folders are request paths, set in `VirtoCommerce:StaticFilesSandboxPaths`:
