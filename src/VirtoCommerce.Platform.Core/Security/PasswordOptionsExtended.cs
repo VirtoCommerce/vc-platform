@@ -18,5 +18,11 @@ namespace VirtoCommerce.Platform.Core.Security
         /// Enable or disable manually setting passwords for users in the system.
         /// </summary>
         public bool PasswordChangeByAdminEnabled { get; set; } = true;
+
+        /// <summary>
+        /// The public address of the platform that password reset links are built from, for example "https://admin.example.com".
+        /// When empty, links are built from the address of the request.
+        /// </summary>
+        public string ResetPasswordBaseUrl { get; set; }
     }
 }
