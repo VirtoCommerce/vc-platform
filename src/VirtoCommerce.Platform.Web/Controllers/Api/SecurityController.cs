@@ -1862,6 +1862,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
             }
 
+            if (RefuseOwnMethodsTurnedOn(user, knownMethods, states) is { } ownRefusal)
+            {
+                return ownRefusal;
+            }
+
             var (changedUser, error) = await ApplySignInMethodStatesAsync(user, knownMethods, states);
             if (error != null)
             {
@@ -1980,6 +1985,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (error != null)
             {
                 return error;
+            }
+
+            // Whoever holds a session of the account must not set its password without the current one
+            if (IsCurrentUser(user))
+            {
+                return Forbidden("The password of your own account is changed with the current one: currentuser/changepassword.");
             }
 
             // A temporary password must always be replaced at the next sign-in
@@ -2278,7 +2289,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             var canUpdateMethods = IsAllowed(PlatformPermissions.SecurityUpdateSignInMethods);
             var canUpdateKeys = IsAllowed(PlatformPermissions.SecurityUpdateSignInKeys);
-            var canSetPassword = IsAllowed(PlatformPermissions.SecurityUpdateCredentials);
+            // The own password is changed with the current one (currentuser/changepassword), not set
+            var canSetPassword = !IsCurrentUser(user) && IsAllowed(PlatformPermissions.SecurityUpdateCredentials);
 
             foreach (var method in methods)
             {
@@ -2527,6 +2539,29 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// user's own account they keep needing <see cref="PlatformPermissions.SecurityUpdate"/>, as before: the account's own
         /// endpoint is <c>currentuser/changepassword</c>.
         /// </summary>
+        /// <summary>
+        /// The user of an account may turn its methods off, but not on, also not back to a default that is on: a method an
+        /// administrator turned off stays off. An administrator may turn its own methods on.
+        /// </summary>
+        private ObjectResult RefuseOwnMethodsTurnedOn(ApplicationUser user, IList<SignInMethod> knownMethods, IList<UserSignInMethodState> states)
+        {
+            if (!IsCurrentUser(user) || User.IsInRole(PlatformConstants.Security.SystemRoles.Administrator))
+            {
+                return null;
+            }
+
+            var turnedOn = states
+                .Where(state => state.IsActive != false
+                    && knownMethods.Any(method => method.Name.EqualsIgnoreCase(state.Name) && !method.IsActive)
+                    && (state.IsActive == true || _userSignInMethodValidator.IsActiveByDefault(user, state.Name)))
+                .Select(state => state.Name)
+                .ToList();
+
+            return turnedOn.Count > 0
+                ? Forbidden($"Sign-in methods of your own account can be turned off, not on: {string.Join(", ", turnedOn)}.")
+                : null;
+        }
+
         private async Task<ObjectResult> RefuseOwnPasswordWithoutUpdateAsync(ApplicationUser user)
         {
             return IsCurrentUser(user) && !await HasPermissionAsync(PlatformPermissions.SecurityUpdate)

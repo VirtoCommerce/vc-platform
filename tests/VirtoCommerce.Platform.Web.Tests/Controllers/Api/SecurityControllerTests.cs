@@ -4073,6 +4073,163 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
+        // VCST-7360 code review: the own account through the endpoints that manage other accounts
+
+        [Fact]
+        public async Task SetTemporaryPassword_OwnAccount_IsForbidden()
+        {
+            // Whoever holds a session of the account must not set its password without the current one
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(Credentials, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.SetTemporaryPassword(current.Id, new TemporaryPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, "changepassword");
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GetUserSignInMethods_OwnAccount_OffersNoTemporaryPassword()
+        {
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(Credentials, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.GetUserSignInMethods(current.Id);
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserSignInMethodsResult>().Which.CanSetPassword.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_TurningOnAMethodOfTheOwnAccount_IsForbidden()
+        {
+            // A method an administrator turned off stays off: the account's user cannot turn it back on
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current, passwordActive: false);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id, [new UserSignInMethodState { Name = "Password", IsActive = true }]);
+
+            ShouldBeForbidden(result.Result, "Password");
+            _storedSchemes.Should().ContainSingle(x => x.Name == "Password" && !x.IsActive);
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_ResettingAnOffMethodOfTheOwnAccountToAnEnabledDefault_IsForbidden()
+        {
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current, passwordActive: false);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id, [new UserSignInMethodState { Name = "Password", IsActive = null }]);
+
+            ShouldBeForbidden(result.Result, "Password");
+            _storedSchemes.Should().ContainSingle(x => x.Name == "Password" && !x.IsActive);
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_TurningOffAMethodOfTheOwnAccount_IsSaved()
+        {
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id, [new UserSignInMethodState { Name = "AzureAD", IsActive = false }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().ContainSingle(x => x.Name == "AzureAD" && !x.IsActive);
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_AdministratorTurnsOnAMethodOfItsOwnAccount_IsSaved()
+        {
+            var current = SetupStoredUser("Administrator", true);
+            SetupSignInMethods(current, passwordActive: false);
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id, [new UserSignInMethodState { Name = "Password", IsActive = true }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().ContainSingle(x => x.Name == "Password" && x.IsActive);
+        }
+
+        // VCST-7360 review (first round): the new endpoints refused
+
+        [Fact]
+        public async Task SetTemporaryPassword_WithSignInKeysOnly_IsForbidden()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Scoped(SignInKeys, "Manager"));
+
+            var result = await _controller.SetTemporaryPassword(user.Id, new TemporaryPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, Credentials);
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task SetTemporaryPassword_ForAnAccountTypeOutOfScope_IsForbidden()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Scoped(Credentials, "Customer"));
+
+            var result = await _controller.SetTemporaryPassword(user.Id, new TemporaryPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, "Manager");
+        }
+
+        [Fact]
+        public async Task SetTemporaryPassword_ToAnAdministrator_WithoutUpdateAdministrator_IsForbidden()
+        {
+            var user = SetupStoredUser("Administrator", true);
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Credentials);
+
+            var result = await _controller.SetTemporaryPassword(user.Id, new TemporaryPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+        }
+
+        [Fact]
+        public async Task SetTemporaryPassword_PasswordOffForTheAccount_IsBadRequest()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user, passwordActive: false);
+            SetCurrentPermissions(Scoped(Credentials, "Manager"));
+
+            var result = await _controller.SetTemporaryPassword(user.Id, new TemporaryPasswordRequest { NewPassword = "new" });
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task RemoveUserSignInKey_WithoutSignInKeys_IsForbidden()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"), Scoped(Credentials, "Manager"));
+
+            var result = await _controller.RemoveUserSignInKey(user.Id, "AzureAD", "sso-1");
+
+            ShouldBeForbidden(result, SignInKeys);
+            _signInMethodServiceMock.Verify(x => x.RemoveUserKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
         [Fact]
         public async Task SendSetPasswordLink_ToACustomer_IsBadRequest()
         {
