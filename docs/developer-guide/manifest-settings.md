@@ -146,6 +146,8 @@ on the declared `<valueType>`:
 | `Boolean` | `bool.Parse` (`"true"` / `"false"`, case-insensitive) |
 | `DateTime` | `DateTime.Parse(invariant, RoundtripKind)` |
 
+`SecureString` values are never returned by the API: responses carry `"********"` and a fingerprint, and saving the mask keeps the stored value. See [Secret settings](secure-settings.md).
+
 A coercion failure does **not** fail the module. The offending setting is
 skipped and an entry is added to `ManifestModuleInfo.Errors`, which
 surfaces under the **Modules** admin UI alongside any other module-load

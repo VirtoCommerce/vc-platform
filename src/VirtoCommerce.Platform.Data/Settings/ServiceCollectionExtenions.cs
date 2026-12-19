@@ -13,6 +13,8 @@ namespace VirtoCommerce.Platform.Data.Settings
             services.AddSingleton<ISettingsSearchService, SettingsSearchService>();
             services.AddSingleton<ILocalizableSettingService, LocalizableSettingService>();
             services.AddSingleton<ISettingsPropertyService, SettingsPropertyService>();
+            services.AddOptions<SecureSettingsOptions>().BindConfiguration(SecureSettingsOptions.SectionName);
+            services.AddSingleton<ISecureSettingFingerprintProvider, SecureSettingFingerprintProvider>();
 
             return services;
         }
