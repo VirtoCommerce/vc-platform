@@ -771,6 +771,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return ChangeUserPasswordAsync(userName, changePassword, ownNeedsUpdate: true);
         }
 
+        /// <summary>
+        /// Who may change the password of the user, and whether the user can have it changed: an account locked out cannot.
+        /// </summary>
+        private async Task<ObjectResult> RefusePasswordChangeAsync(ApplicationUser user, bool ownNeedsUpdate)
+        {
+            if (await RefuseCredentialsChangeAsync(user) is { } refusal)
+            {
+                return refusal;
+            }
+
+            if (ownNeedsUpdate && await RefuseOwnPasswordWithoutUpdateAsync(user) is { } ownRefusal)
+            {
+                return ownRefusal;
+            }
+
+            return await UserManager.IsLockedOutAsync(user)
+                ? BadRequest(new SecurityResult { Errors = ["Your account is locked."] })
+                : null;
+        }
+
         private async Task<ActionResult<SecurityResult>> ChangeUserPasswordAsync(string userName, ChangePasswordRequest changePassword, bool ownNeedsUpdate)
         {
             var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
@@ -798,19 +818,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefuseCredentialsChangeAsync(user) is { } refusal)
+            if (await RefusePasswordChangeAsync(user, ownNeedsUpdate) is { } refusal)
             {
                 return refusal;
-            }
-
-            if (ownNeedsUpdate && await RefuseOwnPasswordWithoutUpdateAsync(user) is { } ownRefusal)
-            {
-                return ownRefusal;
-            }
-
-            if (await UserManager.IsLockedOutAsync(user))
-            {
-                return BadRequest(new SecurityResult { Errors = ["Your account is locked."] });
             }
 
             var hasPassword = await UserManager.HasPasswordAsync(user);
@@ -1862,7 +1872,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
             }
 
-            if (RefuseOwnMethodsTurnedOn(user, knownMethods, states) is { } ownRefusal)
+            if (await RefuseOwnMethodsTurnedOnAsync(user, knownMethods, states) is { } ownRefusal)
             {
                 return ownRefusal;
             }
@@ -2534,34 +2544,44 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// The password endpoints for any user (<c>users/{userName}/changepassword</c>, <c>resetpassword</c>) need only
-        /// <see cref="PlatformPermissions.SecurityQuery"/>, and another user's password the permission of the action. For the
-        /// user's own account they keep needing <see cref="PlatformPermissions.SecurityUpdate"/>, as before: the account's own
-        /// endpoint is <c>currentuser/changepassword</c>.
-        /// </summary>
-        /// <summary>
         /// The user of an account may turn its methods off, but not on, also not back to a default that is on: a method an
-        /// administrator turned off stays off. An administrator may turn its own methods on.
+        /// administrator turned off stays off. Nor may it store a method as on that is on only by default: its own row would
+        /// keep the method on when the account type defaults turn it off. A method its own row already keeps on may be sent
+        /// on again. An administrator may turn its own methods on.
         /// </summary>
-        private ObjectResult RefuseOwnMethodsTurnedOn(ApplicationUser user, IList<SignInMethod> knownMethods, IList<UserSignInMethodState> states)
+        private async Task<ObjectResult> RefuseOwnMethodsTurnedOnAsync(ApplicationUser user, IList<SignInMethod> knownMethods, IList<UserSignInMethodState> states)
         {
             if (!IsCurrentUser(user) || User.IsInRole(PlatformConstants.Security.SystemRoles.Administrator))
             {
                 return null;
             }
 
-            var turnedOn = states
-                .Where(state => state.IsActive != false
-                    && knownMethods.Any(method => method.Name.EqualsIgnoreCase(state.Name) && !method.IsActive)
-                    && (state.IsActive == true || _userSignInMethodValidator.IsActiveByDefault(user, state.Name)))
-                .Select(state => state.Name)
+            var storedOn = (await _userAuthenticationService.GetUserSchemesAsync(user.Id, clone: false) ?? [])
+                .Where(scheme => scheme.IsActive)
+                .Select(scheme => scheme.Name)
                 .ToList();
+
+            bool IsTurnedOn(UserSignInMethodState state) => state.IsActive switch
+            {
+                true => !storedOn.Exists(name => name.EqualsIgnoreCase(state.Name)),
+                null => knownMethods.Any(method => method.Name.EqualsIgnoreCase(state.Name) && !method.IsActive) &&
+                        _userSignInMethodValidator.IsActiveByDefault(user, state.Name),
+                _ => false,
+            };
+
+            var turnedOn = states.Where(IsTurnedOn).Select(state => state.Name).ToList();
 
             return turnedOn.Count > 0
                 ? Forbidden($"Sign-in methods of your own account can be turned off, not on: {string.Join(", ", turnedOn)}.")
                 : null;
         }
 
+        /// <summary>
+        /// The password endpoints for any user (<c>users/{userName}/changepassword</c>, <c>resetpassword</c>) need only
+        /// <see cref="PlatformPermissions.SecurityQuery"/>, and another user's password the permission of the action. For the
+        /// user's own account they keep needing <see cref="PlatformPermissions.SecurityUpdate"/>, as before: the account's own
+        /// endpoint is <c>currentuser/changepassword</c>.
+        /// </summary>
         private async Task<ObjectResult> RefuseOwnPasswordWithoutUpdateAsync(ApplicationUser user)
         {
             return IsCurrentUser(user) && !await HasPermissionAsync(PlatformPermissions.SecurityUpdate)

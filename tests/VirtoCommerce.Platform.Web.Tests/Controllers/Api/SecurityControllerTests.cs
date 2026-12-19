@@ -3220,7 +3220,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_EmailChange_WithPasswordPermissionForAnotherAccountType_IsForbidden()
+        public async Task UpdateUser_EmailChange_WithCredentialsPermissionForAnotherAccountType_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Customer"));
@@ -3234,7 +3234,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_EmailChange_WithPasswordPermissionForTheAccountType_IsSaved()
+        public async Task UpdateUser_EmailChange_WithCredentialsPermissionForTheAccountType_IsSaved()
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.SetEmailAsync(It.IsAny<ApplicationUser>(), "new@example.com")).ReturnsAsync(IdentityResult.Success);
@@ -3266,7 +3266,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [InlineData("passwordReset")]
         [InlineData("userToken")]
         [InlineData("userTokenOtherCase")]
-        public async Task GeneratePasswordResetToken_ForAnotherUser_WithoutPasswordPermission_IsForbidden(string kind)
+        public async Task GeneratePasswordResetToken_ForAnotherUser_WithoutCredentialsPermission_IsForbidden(string kind)
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(Credentials, "Customer"));
@@ -3284,7 +3284,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateUserToken_OtherPurpose_NeedsNoPasswordPermission()
+        public async Task GenerateUserToken_OtherPurpose_NeedsNoCredentialsPermission()
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "SomethingElse")).ReturnsAsync("token");
@@ -3313,7 +3313,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_AddingALoginToAnotherUser_WithoutPasswordPermission_IsForbidden()
+        public async Task UpdateUser_AddingALoginToAnotherUser_WithoutCredentialsPermission_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SignInKeys, "Manager"));
@@ -3357,7 +3357,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateChangeEmailToken_WithoutPasswordPermission_IsForbidden()
+        public async Task GenerateChangeEmailToken_WithoutCredentialsPermission_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
@@ -3421,7 +3421,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task CreateUser_WithPassword_WithoutPasswordPermission_IsForbiddenAndNotCreated()
+        public async Task CreateUser_WithPassword_WithoutCredentialsPermission_IsForbiddenAndNotCreated()
         {
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
 
@@ -3433,7 +3433,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task CreateUser_WithPassword_WithPasswordPermissionForTheAccountType_IsCreatedWithPassword()
+        public async Task CreateUser_WithPassword_WithCredentialsPermissionForTheAccountType_IsCreatedWithPassword()
         {
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "Secret#1234")).ReturnsAsync(IdentityResult.Success);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(Credentials, "Customer"));
@@ -3446,7 +3446,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task CreateUser_WithPassword_WithPasswordPermissionForAnotherAccountType_IsForbidden()
+        public async Task CreateUser_WithPassword_WithCredentialsPermissionForAnotherAccountType_IsForbidden()
         {
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(Credentials, "Manager"));
 
@@ -3761,7 +3761,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_RenamingAnotherUser_WithoutPasswordPermission_IsForbidden()
+        public async Task UpdateUser_RenamingAnotherUser_WithoutCredentialsPermission_IsForbidden()
         {
             // An SSO sign-in links an unlinked identity to the account with its user name
             var stored = SetupStoredUser("Manager");
@@ -3776,7 +3776,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_UserNameCaseOnly_NeedsNoPasswordPermission()
+        public async Task UpdateUser_UserNameCaseOnly_NeedsNoCredentialsPermission()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
@@ -3789,7 +3789,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateUserToken_ChangeEmailPurpose_WithoutPasswordPermission_IsForbidden()
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithoutCredentialsPermission_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
@@ -3801,7 +3801,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateUserToken_ChangeEmailPurpose_WithPasswordPermission_IsAllowed()
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithCredentialsPermission_IsAllowed()
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "changeemail:new@example.com")).ReturnsAsync("token");
@@ -3813,7 +3813,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task SaveUserApiKey_ForAnotherUser_WithoutPasswordPermission_IsForbidden()
+        public async Task SaveUserApiKey_ForAnotherUser_WithoutCredentialsPermission_IsForbidden()
         {
             var owner = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
@@ -3825,7 +3825,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task RegenerateUserApiKey_ForAnotherUser_WithoutPasswordPermission_IsForbidden()
+        public async Task RegenerateUserApiKey_ForAnotherUser_WithoutCredentialsPermission_IsForbidden()
         {
             var owner = SetupStoredUser("Manager");
             _userApiKeyServiceMock.Setup(x => x.GetApiKeyByIdAsync("key-2")).ReturnsAsync(new UserApiKey { Id = "key-2", UserId = owner.Id, IsActive = true });
@@ -3838,7 +3838,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task SaveUserApiKey_ForAnotherUser_WithPasswordPermissionForTheAccountType_IsSaved()
+        public async Task SaveUserApiKey_ForAnotherUser_WithCredentialsPermissionForTheAccountType_IsSaved()
         {
             var owner = SetupStoredUser("Manager");
             _userApiKeyServiceMock.Setup(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>())).ReturnsAsync((UserApiKey[] keys) => keys);
@@ -4134,6 +4134,40 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             ShouldBeForbidden(result.Result, "Password");
             _storedSchemes.Should().ContainSingle(x => x.Name == "Password" && !x.IsActive);
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_PinningAMethodOfTheOwnAccountThatIsOnByDefault_IsForbidden()
+        {
+            // An own row would keep the method on after the account type defaults turn it off
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id, [new UserSignInMethodState { Name = "Password", IsActive = true }]);
+
+            ShouldBeForbidden(result.Result, "Password");
+            _storedSchemes.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_KeepingAnOwnMethodOnThatIsStoredOn_IsSaved()
+        {
+            // The blade sends every switch: a method already on by the account's own row is sent on again
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            _storedSchemes.Add(new UserAuthenticationScheme { UserId = current.Id, Name = "Password", IsActive = true });
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(current.Id,
+                [new UserSignInMethodState { Name = "Password", IsActive = true }, new UserSignInMethodState { Name = "AzureAD", IsActive = false }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().Contain(x => x.Name == "Password" && x.IsActive).And.Contain(x => x.Name == "AzureAD" && !x.IsActive);
         }
 
         [Fact]
