@@ -124,6 +124,21 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         }
 
         [Fact]
+        public async Task CreateWithPassword_WhenPasswordSignInIsOffForTheAccountType_FailsAndCreatesNothing()
+        {
+            // Arrange: a new account has no setting of its own, so the defaults of its account type decide
+            var user = new ApplicationUser { Id = "new-user", UserName = "new-user", UserType = "Manager" };
+            var userManager = CreateUserManager(CreateUser(passwordHash: null), passwordAllowed: false);
+
+            // Act
+            var result = await userManager.CreateAsync(user, NewPassword);
+
+            // Assert
+            ShouldBePasswordSignInDisabled(result);
+            user.PasswordHash.Should().BeNull();
+        }
+
+        [Fact]
         public async Task ChangePassword_AsksTheValidatorAboutTheConfiguredPasswordMethod()
         {
             // Arrange

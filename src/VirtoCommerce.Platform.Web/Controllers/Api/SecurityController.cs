@@ -73,6 +73,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IUserSignInMethodsAuthorizer _userSignInMethodsAuthorizer;
         private readonly IUserSignInMethodValidator _userSignInMethodValidator;
 
+        // UserManager.GetChangeEmailTokenPurpose: "ChangeEmail:" and the new address
+        private const string ChangeEmailTokenPurposePrefix = "ChangeEmail:";
+
         public SecurityController(
             SignInManager<ApplicationUser> signInManager,
             RoleManager<Role> roleManager,
@@ -801,7 +804,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 ? await UserManager.ChangePasswordAsync(user, changePassword.OldPassword, changePassword.NewPassword)
                 : await UserManager.AddPasswordAsync(user, changePassword.NewPassword);
 
-            if (result.Succeeded && (!IsCurrentUser(user) || user.PasswordExpired))
+            if (result.Succeeded)
             {
                 await SetPasswordExpiredAsync(user, MustChangePasswordAtNextSignIn(user, forceChange: false));
                 await UserManager.ResetAccessFailedCountAsync(user);
@@ -966,7 +969,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             //Do not permit rejected users and customers
             if (user.Email != null &&
                 IsUserEditable(user.UserName) &&
-                !(await UserManager.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer)) &&
+                !IsCustomerAccountType(user.UserType) &&
                 await IsPasswordSignInAllowedAsync(user))
             {
                 var token = await UserManager.GeneratePasswordResetTokenAsync(user);
@@ -1075,6 +1078,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (await RefuseLoginsChangeAsync(applicationUser, user.Logins) is { } loginsRefusal)
             {
                 return loginsRefusal;
+            }
+
+            // An SSO sign-in links an unlinked external identity to the account with its user name: renaming another
+            // user's account is like adding a login to it
+            if (!applicationUser.UserName.EqualsIgnoreCase(user.UserName) && await RefusePasswordSettingAsync(applicationUser) is { } userNameRefusal)
+            {
+                return userNameRefusal;
             }
 
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
@@ -1309,7 +1319,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 userApiKey.UserId = storedApiKey.UserId;
             }
 
-            var (owner, denied) = await AuthorizeApiKeyOwnerAsync(userApiKey.UserId);
+            var (owner, denied) = await AuthorizeApiKeyOwnerAsync(userApiKey.UserId, givesSignIn: true);
             if (denied != null)
             {
                 return denied;
@@ -1393,7 +1403,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return ApiKeyNotFound();
             }
 
-            var (_, denied) = await AuthorizeApiKeyOwnerAsync(storedApiKey.UserId);
+            var (_, denied) = await AuthorizeApiKeyOwnerAsync(storedApiKey.UserId, givesSignIn: true);
             if (denied != null)
             {
                 return denied;
@@ -1452,9 +1462,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <summary>
         /// Whether the current user may create, change or delete keys of the given user. An administrator's key passes
         /// every permission policy, so only another administrator may manage one; users listed as non-editable are
-        /// refused like everywhere else in this controller.
+        /// refused like everywhere else in this controller. A key signs in as its owner: creating, changing or regenerating
+        /// another user's key (<paramref name="givesSignIn"/>) also needs <see cref="PlatformPermissions.SecurityUpdatePassword"/>
+        /// for the owner's account type, like setting a password.
         /// </summary>
-        private async Task<(ApplicationUser Owner, ActionResult Denied)> AuthorizeApiKeyOwnerAsync(string userId)
+        private async Task<(ApplicationUser Owner, ActionResult Denied)> AuthorizeApiKeyOwnerAsync(string userId, bool givesSignIn = false)
         {
             var owner = string.IsNullOrEmpty(userId) ? null : await UserManager.FindByIdAsync(userId);
             if (owner == null)
@@ -1474,6 +1486,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 _logger.LogWarning("User {CurrentUser} was refused access to the API keys of user {UserId}.",
                     UserManager.SanitizeUserName(User.Identity?.Name), owner.Id);
                 return (owner, Forbid());
+            }
+
+            if (givesSignIn && await RefusePasswordSettingAsync(owner) is { } refusal)
+            {
+                return (owner, refusal);
             }
 
             return (owner, null);
@@ -1820,49 +1837,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
             }
 
-            await SetSignInMethodStatesAsync(user.Id, states);
-
-            // A method returned to the defaults can be disabled by them: check what each changed method is now
-            var disabledNames = new List<string>();
-            foreach (var name in knownMethods.Where(x => x.IsActive && states.Exists(state => state.Name.EqualsIgnoreCase(x.Name))).Select(x => x.Name))
+            var (changedUser, error) = await ApplySignInMethodStatesAsync(user, knownMethods, states);
+            if (error != null)
             {
-                if (!await _userSignInMethodValidator.IsAllowedAsync(user, name))
-                {
-                    disabledNames.Add(name);
-                }
+                return error;
             }
 
-            if (disabledNames.Count > 0)
-            {
-                // A disabled Password method keeps no password: enabling it again needs a new one, set by link or by a support user
-                var removesPassword = disabledNames.Exists(x => x.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) && await UserManager.HasPasswordAsync(user);
-                if (removesPassword)
-                {
-                    // Removing the password also issues a new security stamp
-                    var removeResult = await UserManager.RemovePasswordAsync(user);
-                    if (!removeResult.Succeeded)
-                    {
-                        return BadRequest(removeResult.ToSecurityResult());
-                    }
-                }
-
-                user = await UserManager.FindByIdAsync(userId);
-                if (removesPassword)
-                {
-                    // No password, nothing to expire: a temporary password set before must not show as expired
-                    await SetPasswordExpiredAsync(user, false);
-                }
-                else
-                {
-                    // A new security stamp ends the cookie sessions too: the tokens are revoked below, a cookie lives on until
-                    // its stamp is validated again
-                    await UserManager.UpdateSecurityStampAsync(user);
-                }
-
-                await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
-            }
-
-            return Ok(await GetUserSignInMethodsResultAsync(user));
+            return Ok(await GetUserSignInMethodsResultAsync(changedUser));
         }
 
         /// <summary>
@@ -1893,7 +1874,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return refusal;
             }
 
-            var result = await _signInMethodService.RemoveUserKeyAsync(user, name, id);
+            // A user's own last key is kept, as in DELETE currentuser/sign-in-methods/{name}/keys/{id}
+            var result = IsCurrentUser(user)
+                ? await _signInMethodService.DeleteKeyAsync(user, name, id)
+                : await _signInMethodService.RemoveUserKeyAsync(user, name, id);
             if (!result.Succeeded)
             {
                 return BadRequest(result.ToSecurityResult());
@@ -1931,7 +1915,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             // The link opens the back office, as for a reset the user requests: customers reset passwords in the storefront
-            if (await UserManager.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer))
+            if (IsCustomerAccountType(user.UserType))
             {
                 return BadRequest(new SecurityResult { Errors = ["The link opens the back office: a customer sets a password in the storefront."] });
             }
@@ -2095,11 +2079,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            // A token for the reset purpose sets the password, whichever provider makes it
-            var refusal = purpose.EqualsIgnoreCase(UserManager<ApplicationUser>.ResetPasswordTokenPurpose)
-                ? await RefusePasswordSettingAsync(user)
-                : await RefuseUserManagementAsync(user);
-            if (refusal != null)
+            if (await RefuseTokenPurposeAsync(user, purpose) is { } refusal)
             {
                 return refusal;
             }
@@ -2332,6 +2312,130 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             return (user, null);
+        }
+
+        /// <summary>
+        /// Saves the states of the methods, then ends what the methods turned off let the user do: removes the password when
+        /// Password is off, issues a new security stamp, which ends the cookie sessions too, and revokes the tokens. When
+        /// the password cannot be removed, or the change would turn off every method of the caller's own account, the
+        /// states are put back as they were.
+        /// </summary>
+        private async Task<(ApplicationUser User, ActionResult Error)> ApplySignInMethodStatesAsync(ApplicationUser user,
+            IList<SignInMethod> methodsBefore, IList<UserSignInMethodState> states)
+        {
+            var schemesBefore = await _userAuthenticationService.GetUserSchemesAsync(user.Id);
+            await SetSignInMethodStatesAsync(user.Id, states);
+
+            if (IsCurrentUser(user) && !await HasAllowedSignInMethodAsync(user, methodsBefore))
+            {
+                await RestoreSignInMethodStatesAsync(user.Id, states, schemesBefore);
+                return (null, BadRequest(new SecurityResult { Errors = ["At least one sign-in method of your own account must stay on."] }));
+            }
+
+            // A method returned to the defaults can be disabled by them: check what each changed method is now
+            var disabledNames = await GetDisabledMethodNamesAsync(user, methodsBefore, states);
+
+            // A Password method turned off keeps no password: enabling it again needs a new one, set by link or by a support
+            // user. A request that changes Password also removes a password an earlier failed request left.
+            var removesPassword = states.Any(x => x.Name.EqualsIgnoreCase(_passwordLoginOptions.AuthenticationType)) &&
+                !await IsPasswordSignInAllowedAsync(user) &&
+                await UserManager.HasPasswordAsync(user);
+
+            if (disabledNames.Count == 0 && !removesPassword)
+            {
+                return (user, null);
+            }
+
+            IdentityResult stampResult;
+            if (removesPassword)
+            {
+                // Removing the password also issues a new security stamp
+                stampResult = await UserManager.RemovePasswordAsync(user);
+                if (!stampResult.Succeeded)
+                {
+                    await RestoreSignInMethodStatesAsync(user.Id, states, schemesBefore);
+                    return (null, BadRequest(stampResult.ToSecurityResult()));
+                }
+
+                // No password, nothing to expire: a temporary password set before must not show as expired
+                user = await UserManager.FindByIdAsync(user.Id);
+                await SetPasswordExpiredAsync(user, false);
+            }
+            else
+            {
+                user = await UserManager.FindByIdAsync(user.Id);
+                stampResult = await UserManager.UpdateSecurityStampAsync(user);
+            }
+
+            await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
+
+            return stampResult.Succeeded ? (user, null) : (null, BadRequest(stampResult.ToSecurityResult()));
+        }
+
+        /// <summary>
+        /// The methods enabled before a change that are disabled after it.
+        /// </summary>
+        private async Task<IList<string>> GetDisabledMethodNamesAsync(ApplicationUser user, IList<SignInMethod> methodsBefore, IList<UserSignInMethodState> states)
+        {
+            var changedNames = methodsBefore
+                .Where(x => x.IsActive && states.Any(state => state.Name.EqualsIgnoreCase(x.Name)))
+                .Select(x => x.Name);
+
+            var disabledNames = new List<string>();
+            foreach (var name in changedNames)
+            {
+                if (!await _userSignInMethodValidator.IsAllowedAsync(user, name))
+                {
+                    disabledNames.Add(name);
+                }
+            }
+
+            return disabledNames;
+        }
+
+        private async Task<bool> HasAllowedSignInMethodAsync(ApplicationUser user, IList<SignInMethod> methods)
+        {
+            foreach (var method in methods)
+            {
+                if (await _userSignInMethodValidator.IsAllowedAsync(user, method.Name))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Puts the stored states of the methods back: the schemes stored before, and the defaults for the methods that had none.
+        /// </summary>
+        private Task RestoreSignInMethodStatesAsync(string userId, IList<UserSignInMethodState> states, IList<UserAuthenticationScheme> schemesBefore)
+        {
+            var names = states.Select(x => x.Name).ToList();
+            var restoredSchemes = schemesBefore.Where(x => names.ContainsIgnoreCase(x.Name)).ToList();
+            var resetNames = names.Where(name => !schemesBefore.Any(x => x.Name.EqualsIgnoreCase(name))).ToList();
+
+            return _userAuthenticationService.SaveUserSchemesAsync(userId, restoredSchemes, resetNames);
+        }
+
+        /// <summary>
+        /// A token for the reset purpose sets the password and a token for a change-email purpose ("ChangeEmail:" and the
+        /// new address) changes the email, whichever provider makes them: for another user they need the permission
+        /// for that change.
+        /// </summary>
+        private Task<ObjectResult> RefuseTokenPurposeAsync(ApplicationUser user, string purpose)
+        {
+            if (purpose.EqualsIgnoreCase(UserManager<ApplicationUser>.ResetPasswordTokenPurpose))
+            {
+                return RefusePasswordSettingAsync(user);
+            }
+
+            if (purpose?.StartsWith(ChangeEmailTokenPurposePrefix, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return RefuseEmailChangeAsync(user);
+            }
+
+            return RefuseUserManagementAsync(user);
         }
 
         private bool IsCurrentUser(ApplicationUser user)

@@ -13,7 +13,8 @@ namespace VirtoCommerce.Platform.Core.Security.SignInMethods;
 ///   "*": { "Password": true }
 /// }
 /// </code>
-/// "*" applies to the account types without an entry of their own. A method without a value is enabled, as without
+/// "*" gives the value of each method that has no value for the account type, so with the example above a Manager has
+/// Password off and every other type has it on. A method without a value for the type or "*" is enabled, as without
 /// these options. Administrators are not affected: a method is disabled for an administrator only by a setting of
 /// the account itself.
 /// </summary>

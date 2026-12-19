@@ -1360,7 +1360,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         public async Task RequestPasswordReset_LinkOpensTheAngularJsAdminWhereverItIs(string angularJsAdminUrl, string pathBase, string expectedLink)
         {
             // Arrange
-            var user = new ApplicationUser { Id = "user-reset", UserName = "reset@test.com", Email = "reset@test.com" };
+            var user = new ApplicationUser { Id = "user-reset", UserName = "reset@test.com", Email = "reset@test.com", UserType = "Manager" };
             _userManagerMock.Setup(x => x.FindByNameAsync("reset@test.com")).ReturnsAsync(user);
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token-1");
             _userManagerMock.Setup(x => x.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
@@ -1391,7 +1391,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         public async Task RequestPasswordReset_NoAdminUIAtTheRoot_LinkOpensAnInstalledAdminUI()
         {
             // Arrange: RootApp = none, Admin Shell installed (not at the root), no AngularJS admin
-            var user = new ApplicationUser { Id = "user-reset", UserName = "reset@test.com", Email = "reset@test.com" };
+            var user = new ApplicationUser { Id = "user-reset", UserName = "reset@test.com", Email = "reset@test.com", UserType = "Manager" };
             _userManagerMock.Setup(x => x.FindByNameAsync("reset@test.com")).ReturnsAsync(user);
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token-1");
             _userManagerMock.Setup(x => x.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
@@ -1422,6 +1422,12 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         private void SetupApiKeyUsers(ApplicationUser currentUser)
         {
             SetCurrentUser(currentUser);
+
+            // A key signs in as its owner: giving another user a key needs update:password, like setting a password
+            if (currentUser?.UserName != null)
+            {
+                AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdatePassword);
+            }
             _userManagerMock.Setup(x => x.FindByIdAsync(_apiKeyOwner.Id)).ReturnsAsync(_apiKeyOwner);
             _userManagerMock.Setup(x => x.FindByIdAsync(_administrator.Id)).ReturnsAsync(_administrator);
             _userApiKeyServiceMock
@@ -2916,9 +2922,10 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task SaveUserApiKey_AdministratorsKey_WithUpdateAdministrator_IsSaved()
         {
-            // update:administrator opens an administrator account for every action, its API keys too
+            // update:administrator opens an administrator account for every action, its API keys too; a key signs in as
+            // its owner, so it also takes update:password, as a password for the administrator would
             SetupApiKeyUsers(SecurityManager());
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateAdministrator, SetPassword);
 
             var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = _administrator.Id });
 
@@ -2982,6 +2989,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var validator = new UserSignInMethodValidator(_userAuthenticationServiceMock.Object, Options.Create(_signInMethodDefaults));
             _signInMethodValidator.Inner = validator;
+            _userManagerMock.Setup(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
 
             _signInMethodServiceMock
                 .Setup(x => x.GetSignInMethodsAsync(user))
@@ -3621,12 +3629,244 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
+        // VCST-7360 review (alexeyshibanov): paths around the new permissions
+
+        [Fact]
+        public async Task SendSetPasswordLink_ToAManagerWithARoleTheCallerCannotGrant_IsForbidden()
+        {
+            // Managing another account needs every role of it to be grantable (VCST-7205), not only signInKeys
+            var user = SetupStoredUser("Manager", false, "Security manager");
+            SetCurrentPermissions(Scoped(SignInKeys, "Manager"));
+
+            var result = await _controller.SendSetPasswordLink(user.Id);
+
+            ShouldBeForbidden(result.Result, "update:role");
+        }
+
+        [Fact]
+        public async Task RequestPasswordReset_CustomerAccount_SendsNoBackOfficeLink()
+        {
+            var user = new ApplicationUser { Id = "customer-reset", UserName = "buyer@test.com", Email = "buyer@test.com", UserType = "Customer" };
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+
+            await _controller.RequestPasswordReset(user.UserName);
+
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_RenamingAnotherUser_WithoutPasswordPermission_IsForbidden()
+        {
+            // An SSO sign-in links an unlinked identity to the account with its user name
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            var request = Request(stored);
+            request.UserName = "someone-elses-sso-name";
+
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUser_UserNameCaseOnly_NeedsNoPasswordPermission()
+        {
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            var request = Request(stored);
+            request.UserName = stored.UserName.ToUpperInvariant();
+
+            var result = await _controller.Update(request);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithoutEmailPermission_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
+
+            var result = await _controller.GenerateUserToken(stored.Id, "Default", "ChangeEmail:attacker@example.com");
+
+            ShouldBeForbidden(result.Result, ChangeEmail);
+            _userManagerMock.Verify(x => x.GenerateUserTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithEmailPermission_IsAllowed()
+        {
+            var stored = SetupStoredUser("Manager");
+            _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "changeemail:new@example.com")).ReturnsAsync("token");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"));
+
+            var result = await _controller.GenerateUserToken(stored.Id, "Default", "changeemail:new@example.com");
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task SaveUserApiKey_ForAnotherUser_WithoutPasswordPermission_IsForbidden()
+        {
+            var owner = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = owner.Id });
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task RegenerateUserApiKey_ForAnotherUser_WithoutPasswordPermission_IsForbidden()
+        {
+            var owner = SetupStoredUser("Manager");
+            _userApiKeyServiceMock.Setup(x => x.GetApiKeyByIdAsync("key-2")).ReturnsAsync(new UserApiKey { Id = "key-2", UserId = owner.Id, IsActive = true });
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            var result = await _controller.RegenerateUserApiKey("key-2", Mock.Of<IApiKeyGenerator>());
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task SaveUserApiKey_ForAnotherUser_WithPasswordPermissionForTheAccountType_IsSaved()
+        {
+            var owner = SetupStoredUser("Manager");
+            _userApiKeyServiceMock.Setup(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>())).ReturnsAsync((UserApiKey[] keys) => keys);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SetPassword, "Manager"));
+
+            var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = owner.Id });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_PasswordCannotBeRemoved_PutsTheSwitchesBack()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            _userManagerMock.Setup(x => x.HasPasswordAsync(user)).ReturnsAsync(true);
+            _userManagerMock.Setup(x => x.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "InvalidUserName", Description = "bad name" }));
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = false }]);
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _storedSchemes.Should().BeEmpty("Password follows its default again, as before the request");
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.IsAny<TerminateUserSessionsRequest>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_PasswordAlreadyOffWithAPasswordLeft_RemovesItOnRetry()
+        {
+            // An earlier request turned Password off but could not remove the password: the same request repairs it
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user, passwordActive: false);
+            _userManagerMock.Setup(x => x.HasPasswordAsync(user)).ReturnsAsync(true);
+            _userManagerMock.Setup(x => x.RemovePasswordAsync(user)).ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "Password", IsActive = false }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userManagerMock.Verify(x => x.RemovePasswordAsync(user), Times.Once());
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_StampCannotBeUpdated_IsBadRequest()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            _userManagerMock.Setup(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "Concurrency" }));
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "AzureAD", IsActive = false }]);
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_EveryMethodOfTheOwnAccountOff_IsBadRequestAndPutBack()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentUser(user);
+            AddCurrentPermissions(Scoped(SignInMethods, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(user.Id);
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id,
+            [
+                new UserSignInMethodState { Name = "Password", IsActive = false },
+                new UserSignInMethodState { Name = "AzureAD", IsActive = false },
+                new UserSignInMethodState { Name = "OTP", IsActive = false },
+            ]);
+
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _storedSchemes.Should().BeEmpty();
+            _userManagerMock.Verify(x => x.RemovePasswordAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_EveryMethodOfAnotherAccountOff_IsSaved()
+        {
+            // An integration account may work with API keys only
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(Scoped(SignInMethods, "Manager"));
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id,
+            [
+                new UserSignInMethodState { Name = "Password", IsActive = false },
+                new UserSignInMethodState { Name = "AzureAD", IsActive = false },
+                new UserSignInMethodState { Name = "OTP", IsActive = false },
+            ]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().HaveCount(3);
+        }
+
+        [Fact]
+        public async Task RemoveUserSignInKey_OwnAccount_KeepsTheLastKeyGuard()
+        {
+            var user = SetupStoredUser("Manager");
+            SetCurrentUser(user);
+            AddCurrentPermissions(Scoped(SignInKeys, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(user.Id);
+            _signInMethodServiceMock.Setup(x => x.DeleteKeyAsync(user, "AzureAD", "sso-1"))
+                .ReturnsAsync(IdentityResult.Failed(SignInMethodErrorDescriber.LastSignInKey()));
+
+            var result = await _controller.RemoveUserSignInKey(user.Id, "AzureAD", "sso-1");
+
+            result.Should().BeOfType<BadRequestObjectResult>();
+            _signInMethodServiceMock.Verify(x => x.RemoveUserKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task ChangePassword_OwnSuccessfulChange_IsNotAFailedAttempt()
+        {
+            var current = SetupStoredUser("Manager");
+            _userManagerMock.Setup(x => x.HasPasswordAsync(current)).ReturnsAsync(true);
+            _userManagerMock.Setup(x => x.ChangePasswordAsync(current, "old", "new")).ReturnsAsync(IdentityResult.Success);
+            _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            await _controller.ChangePassword(current.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
+
+            _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never());
+            _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(current), Times.Once());
+        }
+
         [Fact]
         public async Task SendSetPasswordLink_ToACustomer_IsBadRequest()
         {
+            // By account type: the __customer system role is never stored, so a role check would pass every account
             var user = SetupStoredUser("Customer");
             SetCurrentPermissions(SignInKeys);
-            _userManagerMock.Setup(x => x.IsInRoleAsync(user, PlatformConstants.Security.SystemRoles.Customer)).ReturnsAsync(true);
 
             var result = await _controller.SendSetPasswordLink(user.Id);
 

@@ -405,6 +405,12 @@ namespace VirtoCommerce.Platform.Security
 
         public override async Task<IdentityResult> CreateAsync(ApplicationUser user, string password)
         {
+            // A new account has no settings of its own: the defaults of its account type decide whether it may have a password
+            if (!await IsPasswordSignInAllowedAsync(user))
+            {
+                return IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled());
+            }
+
             var result = await base.CreateAsync(user, password);
 
             if (result.Succeeded)

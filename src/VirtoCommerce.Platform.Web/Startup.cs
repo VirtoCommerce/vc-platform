@@ -857,7 +857,6 @@ namespace VirtoCommerce.Platform.Web
                 }
             }
 
-
             app.UseEndpoints(SetupEndpoints);
 
             var toolRegistrar = app.ApplicationServices.GetService<IDeveloperToolRegistrar>();
