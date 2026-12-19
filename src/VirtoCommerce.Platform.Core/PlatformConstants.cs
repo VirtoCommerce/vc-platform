@@ -138,6 +138,25 @@ namespace VirtoCommerce.Platform.Core
                 public const string SecurityUpdateAccountType = "platform:security:update:accounttype";
                 /// <summary>Set or clear the administrator flag, and change administrator accounts.</summary>
                 public const string SecurityUpdateAdministrator = "platform:security:update:administrator";
+                /// <summary>
+                /// Enable or disable the sign-in methods of a user (Password, SSO providers, Passkey, OTP).
+                /// Can be limited with <see cref="VirtoCommerce.Platform.Core.Security.AccountTypeScope"/>.
+                /// </summary>
+                public const string SecurityUpdateSignInMethods = "platform:security:update:signInMethods";
+                /// <summary>
+                /// Manage the sign-in keys of a user within the methods enabled for it: send a set-password link to the user's
+                /// email, unlink an SSO login, revoke a passkey. Can be limited with <see cref="VirtoCommerce.Platform.Core.Security.AccountTypeScope"/>.
+                /// </summary>
+                public const string SecurityUpdateSignInKeys = "platform:security:update:signInKeys";
+                /// <summary>
+                /// Give another user a new way in that the caller can use: set its password (a temporary password, a password
+                /// reset, a new account with a password), change its user name or email (an SSO sign-in links an unlinked
+                /// external identity to the account with that user name or email, and a set-password link goes to the email),
+                /// add an external login, create or regenerate its API key. Whoever sets a password knows it, so the user must
+                /// always change it at the next sign-in.
+                /// Can be limited with <see cref="VirtoCommerce.Platform.Core.Security.AccountTypeScope"/>.
+                /// </summary>
+                public const string SecurityUpdateCredentials = "platform:security:update:credentials";
 
                 public const string BackgroundJobsManage = "background_jobs:manage";
 
@@ -163,6 +182,7 @@ namespace VirtoCommerce.Platform.Core
                     SecurityOAuthApplicationsCreate, SecurityOAuthApplicationsRead, SecurityOAuthApplicationsUpdate, SecurityOAuthApplicationsDelete,
                     SecurityRolesCreate, SecurityRolesUpdate, SecurityRolesDelete,
                     SecurityUpdateRole, SecurityUpdateAccountType, SecurityUpdateAdministrator,
+                    SecurityUpdateSignInMethods, SecurityUpdateSignInKeys, SecurityUpdateCredentials,
                     BackgroundJobsManage,
                     // platform:export / platform:import / platform:exportImport:access are now registered
                     // by the VirtoCommerce.BackupRestore module (same string values) — see ModuleConstants there.

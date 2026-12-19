@@ -11,4 +11,13 @@ public interface ISignInMethodService
     Task<IdentityResult> RenameKeyAsync(ApplicationUser user, string signInMethodName, string keyId, string name);
 
     Task<IdentityResult> DeleteKeyAsync(ApplicationUser user, string signInMethodName, string keyId);
+
+    /// <summary>
+    /// Removes a sign-in key of a user on behalf of another user, such as a security officer who unlinks an SSO login
+    /// or revokes a passkey. Unlike <see cref="DeleteKeyAsync"/>, the last key of the user can be removed.
+    /// </summary>
+    Task<IdentityResult> RemoveUserKeyAsync(ApplicationUser user, string signInMethodName, string keyId)
+    {
+        return DeleteKeyAsync(user, signInMethodName, keyId);
+    }
 }

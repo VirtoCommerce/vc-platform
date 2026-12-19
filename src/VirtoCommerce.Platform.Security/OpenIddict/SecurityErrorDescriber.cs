@@ -60,6 +60,13 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             ErrorDescription = "The username/password login is disabled."
         };
 
+        public static TokenResponse SignInMethodDisabled() => new()
+        {
+            Error = Errors.InvalidGrant,
+            Code = nameof(SignInMethodDisabled).ToSnakeCase(),
+            ErrorDescription = "The sign-in method is disabled for the user."
+        };
+
         public static TokenResponse TokenInvalid() => new()
         {
             Error = Errors.InvalidGrant,

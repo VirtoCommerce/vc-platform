@@ -70,6 +70,44 @@ public class SignInMethodServiceTests
         passkeyProvider.Verify(x => x.DeleteKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    // VCST-7360 review: a key of a disabled method does not let the user sign in, so it does not count
+    [Fact]
+    public async Task DeleteKeyAsync_Should_Fail_When_KeyIsLastOfAnEnabledMethod()
+    {
+        // Arrange
+        var provider = CreateProvider(CreateMethod("Password", keyIds: ["password"]), CreateMethod("Passkey", keyIds: ["passkey-1", "passkey-2"]));
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.IsAllowedAsync(_user, "Password")).ReturnsAsync(true);
+        validator.Setup(x => x.IsAllowedAsync(_user, "Passkey")).ReturnsAsync(false);
+        var service = new SignInMethodService([provider.Object], validator.Object);
+
+        // Act
+        var result = await service.DeleteKeyAsync(_user, "Password", "password");
+
+        // Assert
+        result.Succeeded.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Code.Should().Be(SignInMethodErrorDescriber.LastSignInKey().Code);
+        provider.Verify(x => x.DeleteKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteKeyAsync_Should_AllowKeyOfADisabledMethod_When_AnEnabledKeyRemains()
+    {
+        // Arrange
+        var provider = CreateProvider(CreateMethod("Password", keyIds: ["password"]), CreateMethod("Passkey", keyIds: ["passkey-1"]));
+        provider.Setup(x => x.DeleteKeyAsync(_user, "Passkey", "passkey-1")).ReturnsAsync(IdentityResult.Success);
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.IsAllowedAsync(_user, "Password")).ReturnsAsync(true);
+        validator.Setup(x => x.IsAllowedAsync(_user, "Passkey")).ReturnsAsync(false);
+        var service = new SignInMethodService([provider.Object], validator.Object);
+
+        // Act
+        var result = await service.DeleteKeyAsync(_user, "Passkey", "passkey-1");
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+    }
+
     [Fact]
     public async Task DeleteKeyAsync_Should_PassRegisteredMethodName_When_RequestedNameDiffersInCase()
     {
@@ -125,6 +163,59 @@ public class SignInMethodServiceTests
         result.Succeeded.Should().BeTrue();
         passkeyProvider.Verify(x => x.RenameKeyAsync(_user, "Passkey", "passkey-1", "Laptop"), Times.Once);
         passwordProvider.Verify(x => x.RenameKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetSignInMethodsAsync_Should_MarkMethodsTheValidatorRefuses_AsInactive_WithoutNewKeys()
+    {
+        // Arrange
+        var password = CreateMethod("Password");
+        password.CanCreateKey = true;
+        var provider = CreateProvider(password, CreateMethod("Google"));
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.IsAllowedAsync(_user, "Password")).ReturnsAsync(false);
+        validator.Setup(x => x.IsAllowedAsync(_user, "Google")).ReturnsAsync(true);
+
+        var service = new SignInMethodService([provider.Object], validator.Object);
+
+        // Act
+        var result = await service.GetSignInMethodsAsync(_user);
+
+        // Assert
+        result.Single(x => x.Name == "Password").Should().Match<SignInMethod>(x => !x.IsActive && !x.CanCreateKey);
+        result.Single(x => x.Name == "Google").IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RemoveUserKeyAsync_Should_RemoveTheLastKey()
+    {
+        // Arrange
+        var google = CreateMethod("Google", keyIds: ["google-key"]);
+        google.CanDeleteKey = true;
+        var provider = CreateProvider(google);
+        provider.Setup(x => x.DeleteKeyAsync(_user, "Google", "google-key")).ReturnsAsync(IdentityResult.Success);
+
+        var service = new SignInMethodService([provider.Object]);
+
+        // Act
+        var result = await service.RemoveUserKeyAsync(_user, "Google", "google-key");
+
+        // Assert
+        result.Succeeded.Should().BeTrue();
+        provider.Verify(x => x.DeleteKeyAsync(_user, "Google", "google-key"), Times.Once);
+    }
+
+    [Fact]
+    public async Task UserSignInMethodValidator_Should_AllowMethodsWithoutStoredScheme()
+    {
+        // Arrange
+        var schemes = new Mock<IUserAuthenticationService>();
+        schemes.Setup(x => x.GetUserSchemesAsync(_user.Id, It.IsAny<bool>())).ReturnsAsync([new UserAuthenticationScheme { Name = "password", IsActive = false }]);
+        var validator = new UserSignInMethodValidator(schemes.Object);
+
+        // Act & Assert
+        (await validator.IsAllowedAsync(_user, "Password")).Should().BeFalse();
+        (await validator.IsAllowedAsync(_user, "AzureAD")).Should().BeTrue();
     }
 
     private static Mock<ISignInMethodProvider> CreateProvider(params SignInMethod[] signInMethods)
