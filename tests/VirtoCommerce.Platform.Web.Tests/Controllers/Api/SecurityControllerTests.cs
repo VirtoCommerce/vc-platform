@@ -3237,7 +3237,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.SetEmailAsync(It.IsAny<ApplicationUser>(), "new@example.com")).ReturnsAsync(IdentityResult.Success);
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Manager"), Scoped(SetPassword, "Manager"));
             var request = Request(stored);
             request.Email = "new@example.com";
 
@@ -3804,7 +3804,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "changeemail:new@example.com")).ReturnsAsync("token");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"), Scoped(SetPassword, "Manager"));
 
             var result = await _controller.GenerateUserToken(stored.Id, "Default", "changeemail:new@example.com");
 
@@ -3882,8 +3882,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUserSignInMethods_StampCannotBeUpdated_IsBadRequest()
+        public async Task UpdateUserSignInMethods_StampCannotBeUpdated_IsBadRequestAndPutBack()
         {
+            // Left off with the old stamp, a retry would find nothing newly disabled and keep the cookie sessions
             var user = SetupStoredUser("Manager");
             SetupSignInMethods(user);
             _userManagerMock.Setup(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "Concurrency" }));
@@ -3892,6 +3893,63 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "AzureAD", IsActive = false }]);
 
             result.Result.Should().BeOfType<BadRequestObjectResult>();
+            _storedSchemes.Should().BeEmpty();
+        }
+
+        // VCST-7360 review, round 2 (alexeyshibanov)
+
+        [Fact]
+        public async Task RequestPasswordReset_SeededAdministratorWithoutAccountType_SendsTheLink()
+        {
+            // The initial security migrations insert the admin account with no account type
+            var user = new ApplicationUser { Id = "seeded-admin", UserName = "seeded-admin", Email = "admin@example.com", IsAdministrator = true, UserType = null };
+            _userManagerMock.Setup(x => x.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token");
+            _userManagerMock.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+            _adminUIAppServiceMock.Setup(x => x.GetAdminUIs()).Returns([new AdminUIApp { Id = "platform", Url = "/apps/platform/" }]);
+
+            await _controller.RequestPasswordReset(user.UserName);
+
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<UserRequestPasswordResetEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task SendSetPasswordLink_ToAnAdministratorWithoutAccountType_SendsTheLink()
+        {
+            var user = SetupStoredUser(null, true);
+            SetCurrentUser(new ApplicationUser { UserName = "admin", IsAdministrator = true });
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token");
+            _adminUIAppServiceMock.Setup(x => x.GetAdminUIs()).Returns([new AdminUIApp { Id = "platform", Url = "/apps/platform/" }]);
+
+            var result = await _controller.SendSetPasswordLink(user.Id);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        [Fact]
+        public async Task UpdateUser_EmailChange_WithEmailPermissionOnly_IsForbidden()
+        {
+            // An SSO sign-in links an unlinked identity to the account with its email, as with its user name
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Manager"));
+            var request = Request(stored);
+            request.Email = "someone-elses-sso@example.com";
+
+            var result = await _controller.Update(request);
+
+            ShouldBeForbidden(result.Result, SetPassword);
+            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GenerateChangeEmailToken_WithEmailPermissionOnly_IsForbidden()
+        {
+            var stored = SetupStoredUser("Manager");
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"));
+
+            var result = await _controller.GenerateChangeEmailToken(stored.Id, "someone-elses-sso@example.com");
+
+            ShouldBeForbidden(result.Result, SetPassword);
         }
 
         [Fact]

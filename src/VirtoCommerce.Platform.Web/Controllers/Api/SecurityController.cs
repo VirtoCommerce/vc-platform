@@ -977,7 +977,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             //Do not permit rejected users and customers
             if (user.Email != null &&
                 IsUserEditable(user.UserName) &&
-                !IsCustomerAccountType(user.UserType) &&
+                !IsCustomerAccount(user) &&
                 await IsPasswordSignInAllowedAsync(user))
             {
                 var token = await UserManager.GeneratePasswordResetTokenAsync(user);
@@ -1077,7 +1077,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbidden(securityChangeDenials);
             }
 
-            // A set-password link goes to the email: changing another user's email needs its own permission
+            // A set-password link goes to the email, and an SSO sign-in links an unlinked identity by email: see RefuseEmailChangeAsync
             if (!applicationUser.Email.EqualsIgnoreCase(user.Email) && await RefuseEmailChangeAsync(applicationUser) is { } emailRefusal)
             {
                 return emailRefusal;
@@ -1923,7 +1923,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             // The link opens the back office, as for a reset the user requests: customers reset passwords in the storefront
-            if (IsCustomerAccountType(user.UserType))
+            if (IsCustomerAccount(user))
             {
                 return BadRequest(new SecurityResult { Errors = ["The link opens the back office: a customer sets a password in the storefront."] });
             }
@@ -2373,11 +2373,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 user = await UserManager.FindByIdAsync(user.Id);
                 stampResult = await UserManager.UpdateSecurityStampAsync(user);
+                if (!stampResult.Succeeded)
+                {
+                    // Left off with the old stamp, a retry would find nothing newly disabled and keep the cookie sessions
+                    await RestoreSignInMethodStatesAsync(user.Id, states, schemesBefore);
+                    return (null, BadRequest(stampResult.ToSecurityResult()));
+                }
             }
 
             await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
 
-            return stampResult.Succeeded ? (user, null) : (null, BadRequest(stampResult.ToSecurityResult()));
+            return (user, null);
         }
 
         /// <summary>
@@ -2499,14 +2505,20 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Changing another user's email needs <see cref="PlatformPermissions.SecurityUpdateEmail"/> for the account type: a
-        /// set-password link goes to that email. A user's own account needs no extra permission.
+        /// Changing another user's email needs <see cref="PlatformPermissions.SecurityUpdateEmail"/> for the account type, as
+        /// a set-password link goes to that email, and <see cref="PlatformPermissions.SecurityUpdatePassword"/>, as an SSO
+        /// sign-in links an unlinked external identity to the account with its email, like a renamed account.
+        /// A user's own account needs no extra permission.
         /// </summary>
-        private Task<ObjectResult> RefuseEmailChangeAsync(ApplicationUser user)
+        private async Task<ObjectResult> RefuseEmailChangeAsync(ApplicationUser user)
         {
-            return IsCurrentUser(user)
-                ? RefuseUserManagementAsync(user)
-                : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateEmail);
+            if (IsCurrentUser(user))
+            {
+                return await RefuseUserManagementAsync(user);
+            }
+
+            return await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateEmail)
+                ?? await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdatePassword);
         }
 
         /// <summary>
@@ -2584,6 +2596,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private Task<bool> IsPasswordSignInAllowedAsync(ApplicationUser user)
         {
             return _userSignInMethodValidator.IsAllowedAsync(user, _passwordLoginOptions.AuthenticationType);
+        }
+
+        /// <summary>
+        /// A back-office password link is not for customers. The administrator the initial migrations insert has no account
+        /// type, and the link is the way back in for it.
+        /// </summary>
+        private static bool IsCustomerAccount(ApplicationUser user)
+        {
+            return !user.IsAdministrator && IsCustomerAccountType(user.UserType);
         }
 
         private static bool IsCustomerAccountType(string accountType)
