@@ -702,6 +702,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbidden(denials);
             }
 
+            // An external login lets whoever owns that identity sign in to the new account
+            if (newUser.Logins?.Length > 0 && !User.IsInRole(PlatformConstants.Security.SystemRoles.Administrator))
+            {
+                return Forbidden("Linking external logins to a new account requires an administrator.");
+            }
+
             // Only a user who may set passwords for the account type may give a new account a password
             var hasPassword = !string.IsNullOrEmpty(newUser.Password);
             if (hasPassword)
@@ -712,6 +718,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return Forbidden(["PasswordNotAllowed: setting a password for a new account requires the " + PlatformPermissions.SecurityUpdatePassword + " permission.", .. passwordDenials]);
                 }
             }
+
+            ClearServerOwnedFields(newUser);
 
             var identityResult = hasPassword
                 ? await UserManager.CreateAsync(newUser, newUser.Password)
@@ -2647,6 +2655,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Drops what the server sets on a new account: a request body must not choose the password hash,
+        /// the stamps or role memberships.
+        /// </summary>
+        private static void ClearServerOwnedFields(ApplicationUser newUser)
+        {
+            newUser.UserRoles = null;
+            newUser.PasswordHash = null;
+            newUser.SecurityStamp = null;
+            newUser.ConcurrencyStamp = Guid.NewGuid().ToString();
         }
 
         private ObjectResult Forbidden(string error)
