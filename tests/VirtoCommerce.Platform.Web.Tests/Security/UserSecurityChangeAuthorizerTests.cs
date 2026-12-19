@@ -275,8 +275,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         [Theory]
         [InlineData(Permissions.SecurityUpdateSignInMethods)]
         [InlineData(Permissions.SecurityUpdateSignInKeys)]
-        [InlineData(Permissions.SecurityUpdatePassword)]
-        [InlineData(Permissions.SecurityUpdateEmail)]
+        [InlineData(Permissions.SecurityUpdateCredentials)]
         public void RolePermissionsChange_AddingASignInPermissionTheEditorLacks_IsRefused(string permission)
         {
             var editor = Principal(Permissions.SecurityRolesUpdate);
@@ -290,23 +289,23 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
         [Fact]
         public void RolePermissionsChange_WideningAnAccountTypeScopedPasswordPermission_IsRefused()
         {
-            var editor = Principal(Permissions.SecurityRolesUpdate, Scoped(Permissions.SecurityUpdatePassword, (nameof(AccountTypeScope), "Customer")));
-            var stored = Role("Support", Permission(Permissions.SecurityUpdatePassword, (nameof(AccountTypeScope), "Customer")));
+            var editor = Principal(Permissions.SecurityRolesUpdate, Scoped(Permissions.SecurityUpdateCredentials, (nameof(AccountTypeScope), "Customer")));
+            var stored = Role("Support", Permission(Permissions.SecurityUpdateCredentials, (nameof(AccountTypeScope), "Customer")));
 
             var authorizer = CreateAuthorizer();
-            authorizer.GetRolePermissionsChangeDenialReasons(editor, stored, Role("Support", Permission(Permissions.SecurityUpdatePassword)))
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, stored, Role("Support", Permission(Permissions.SecurityUpdateCredentials)))
                 .Should().ContainSingle();
-            authorizer.GetRolePermissionsChangeDenialReasons(editor, null, Role("New", Permission(Permissions.SecurityUpdatePassword, (nameof(AccountTypeScope), "Customer"))))
+            authorizer.GetRolePermissionsChangeDenialReasons(editor, null, Role("New", Permission(Permissions.SecurityUpdateCredentials, (nameof(AccountTypeScope), "Customer"))))
                 .Should().BeEmpty();
         }
 
         [Fact]
         public void RolesChange_RoleWithASignInPermissionThePrincipalLacks_IsRefused()
         {
-            var support = Role("Support", Permission(Permissions.SecurityUpdatePassword));
+            var support = Role("Support", Permission(Permissions.SecurityUpdateCredentials));
 
             CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdateRole), RolesChange("Customer", [support]))
-                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdatePassword);
+                .Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateCredentials);
         }
 
         // Review 4: PUT roles without permissions keeps the stored ones, so it changes none

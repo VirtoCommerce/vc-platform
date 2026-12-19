@@ -32,7 +32,7 @@ public class UserSignInMethodsResult
     public bool CanUpdateKeys { get; set; }
 
     /// <summary>
-    /// The current user may set a temporary password (platform:security:update:password).
+    /// The current user may set a temporary password (platform:security:update:credentials).
     /// </summary>
     public bool CanSetPassword { get; set; }
 

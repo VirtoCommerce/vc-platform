@@ -712,10 +712,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var hasPassword = !string.IsNullOrEmpty(newUser.Password);
             if (hasPassword)
             {
-                var passwordDenials = _userSignInMethodsAuthorizer.GetDenialReasons(User, PlatformPermissions.SecurityUpdatePassword, newUser.UserType, newUser.IsAdministrator);
+                var passwordDenials = _userSignInMethodsAuthorizer.GetDenialReasons(User, PlatformPermissions.SecurityUpdateCredentials, newUser.UserType, newUser.IsAdministrator);
                 if (passwordDenials.Count > 0)
                 {
-                    return Forbidden(["PasswordNotAllowed: setting a password for a new account requires the " + PlatformPermissions.SecurityUpdatePassword + " permission.", .. passwordDenials]);
+                    return Forbidden(["PasswordNotAllowed: setting a password for a new account requires the " + PlatformPermissions.SecurityUpdateCredentials + " permission.", .. passwordDenials]);
                 }
             }
 
@@ -752,11 +752,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbid();
             }
 
-            return await ChangePassword(User.Identity.Name, changePassword);
+            return await ChangeUserPasswordAsync(User.Identity.Name, changePassword, ownNeedsUpdate: false);
         }
 
         /// <summary>
-        /// Change password
+        /// Change password. Another user's password needs <see cref="PlatformPermissions.SecurityUpdateCredentials"/> for its
+        /// account type, the user's own needs <see cref="PlatformPermissions.SecurityUpdate"/>.
         /// </summary>
         /// <param name="userName">user name</param>
         /// <param name="changePassword">Old and new passwords.</param>
@@ -764,8 +765,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("users/{userName}/changepassword")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [Authorize(PlatformPermissions.SecurityUpdate)]
-        public async Task<ActionResult<SecurityResult>> ChangePassword([FromRoute] string userName, [FromBody] ChangePasswordRequest changePassword)
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public Task<ActionResult<SecurityResult>> ChangePassword([FromRoute] string userName, [FromBody] ChangePasswordRequest changePassword)
+        {
+            return ChangeUserPasswordAsync(userName, changePassword, ownNeedsUpdate: true);
+        }
+
+        private async Task<ActionResult<SecurityResult>> ChangeUserPasswordAsync(string userName, ChangePasswordRequest changePassword, bool ownNeedsUpdate)
         {
             var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
 
@@ -792,9 +798,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            if (await RefusePasswordSettingAsync(user) is { } refusal)
+            if (await RefuseCredentialsChangeAsync(user) is { } refusal)
             {
                 return refusal;
+            }
+
+            if (ownNeedsUpdate && await RefuseOwnPasswordWithoutUpdateAsync(user) is { } ownRefusal)
+            {
+                return ownRefusal;
             }
 
             if (await UserManager.IsLockedOutAsync(user))
@@ -832,14 +843,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Reset password confirmation
+        /// Reset password confirmation. Another user's password needs <see cref="PlatformPermissions.SecurityUpdateCredentials"/>
+        /// for its account type, the user's own needs <see cref="PlatformPermissions.SecurityUpdate"/>.
         /// </summary>
         /// <param name="userName"></param>
         /// <param name="request">Password reset information.</param>
         /// <returns>Result of password reset.</returns>
         [HttpPost]
         [Route("users/{userName}/resetpassword")]
-        [Authorize(PlatformPermissions.SecurityUpdate)]
+        [Authorize(PlatformPermissions.SecurityQuery)]
         public async Task<ActionResult<SecurityResult>> ResetPassword([FromRoute] string userName, [FromBody] ResetPasswordRequest request)
         {
             var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
@@ -862,9 +874,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
             }
 
-            if (await RefusePasswordSettingAsync(user) is { } refusal)
+            if (await RefuseCredentialsChangeAsync(user) is { } refusal)
             {
                 return refusal;
+            }
+
+            if (await RefuseOwnPasswordWithoutUpdateAsync(user) is { } ownRefusal)
+            {
+                return ownRefusal;
             }
 
             var result = await SetPasswordAsync(currentUser, user, request.NewPassword, request.ForcePasswordChangeOnNextSignIn);
@@ -1090,7 +1107,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             // An SSO sign-in links an unlinked external identity to the account with its user name: renaming another
             // user's account is like adding a login to it
-            if (!applicationUser.UserName.EqualsIgnoreCase(user.UserName) && await RefusePasswordSettingAsync(applicationUser) is { } userNameRefusal)
+            if (!applicationUser.UserName.EqualsIgnoreCase(user.UserName) && await RefuseCredentialsChangeAsync(applicationUser) is { } userNameRefusal)
             {
                 return userNameRefusal;
             }
@@ -1471,7 +1488,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// Whether the current user may create, change or delete keys of the given user. An administrator's key passes
         /// every permission policy, so only another administrator may manage one; users listed as non-editable are
         /// refused like everywhere else in this controller. A key signs in as its owner: creating, changing or regenerating
-        /// another user's key (<paramref name="givesSignIn"/>) also needs <see cref="PlatformPermissions.SecurityUpdatePassword"/>
+        /// another user's key (<paramref name="givesSignIn"/>) also needs <see cref="PlatformPermissions.SecurityUpdateCredentials"/>
         /// for the owner's account type, like setting a password.
         /// </summary>
         private async Task<(ApplicationUser Owner, ActionResult Denied)> AuthorizeApiKeyOwnerAsync(string userId, bool givesSignIn = false)
@@ -1496,7 +1513,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return (owner, Forbid());
             }
 
-            if (givesSignIn && await RefusePasswordSettingAsync(owner) is { } refusal)
+            if (givesSignIn && await RefuseCredentialsChangeAsync(owner) is { } refusal)
             {
                 return (owner, refusal);
             }
@@ -1959,7 +1976,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = ["The password is required."] });
             }
 
-            var (user, error) = await GetUserForPasswordKeyAsync(userId, PlatformPermissions.SecurityUpdatePassword);
+            var (user, error) = await GetUserForPasswordKeyAsync(userId, PlatformPermissions.SecurityUpdateCredentials);
             if (error != null)
             {
                 return error;
@@ -2065,8 +2082,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
-            // A reset token sets the password (resetpasswordconfirm): for another user it needs update:password
-            if (await RefusePasswordSettingAsync(user) is { } refusal)
+            // A reset token sets the password (resetpasswordconfirm): for another user it needs update:credentials
+            if (await RefuseCredentialsChangeAsync(user) is { } refusal)
             {
                 return refusal;
             }
@@ -2261,7 +2278,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             var canUpdateMethods = IsAllowed(PlatformPermissions.SecurityUpdateSignInMethods);
             var canUpdateKeys = IsAllowed(PlatformPermissions.SecurityUpdateSignInKeys);
-            var canSetPassword = IsAllowed(PlatformPermissions.SecurityUpdatePassword);
+            var canSetPassword = IsAllowed(PlatformPermissions.SecurityUpdateCredentials);
 
             foreach (var method in methods)
             {
@@ -2441,7 +2458,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         {
             if (purpose.EqualsIgnoreCase(UserManager<ApplicationUser>.ResetPasswordTokenPurpose))
             {
-                return RefusePasswordSettingAsync(user);
+                return RefuseCredentialsChangeAsync(user);
             }
 
             if (purpose?.StartsWith(ChangeEmailTokenPurposePrefix, StringComparison.OrdinalIgnoreCase) == true)
@@ -2494,37 +2511,43 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Setting another user's password, like a temporary password, needs <see cref="PlatformPermissions.SecurityUpdatePassword"/>
+        /// Setting another user's password, like a temporary password, needs <see cref="PlatformPermissions.SecurityUpdateCredentials"/>
         /// for the account type. A user's own account needs no extra permission.
         /// </summary>
-        private Task<ObjectResult> RefusePasswordSettingAsync(ApplicationUser user)
+        private Task<ObjectResult> RefuseCredentialsChangeAsync(ApplicationUser user)
         {
             return IsCurrentUser(user)
                 ? RefuseUserManagementAsync(user)
-                : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdatePassword);
+                : RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateCredentials);
         }
 
         /// <summary>
-        /// Changing another user's email needs <see cref="PlatformPermissions.SecurityUpdateEmail"/> for the account type, as
-        /// a set-password link goes to that email, and <see cref="PlatformPermissions.SecurityUpdatePassword"/>, as an SSO
-        /// sign-in links an unlinked external identity to the account with its email, like a renamed account.
-        /// A user's own account needs no extra permission.
+        /// The password endpoints for any user (<c>users/{userName}/changepassword</c>, <c>resetpassword</c>) need only
+        /// <see cref="PlatformPermissions.SecurityQuery"/>, and another user's password the permission of the action. For the
+        /// user's own account they keep needing <see cref="PlatformPermissions.SecurityUpdate"/>, as before: the account's own
+        /// endpoint is <c>currentuser/changepassword</c>.
         /// </summary>
-        private async Task<ObjectResult> RefuseEmailChangeAsync(ApplicationUser user)
+        private async Task<ObjectResult> RefuseOwnPasswordWithoutUpdateAsync(ApplicationUser user)
         {
-            if (IsCurrentUser(user))
-            {
-                return await RefuseUserManagementAsync(user);
-            }
+            return IsCurrentUser(user) && !await HasPermissionAsync(PlatformPermissions.SecurityUpdate)
+                ? Forbidden($"The {PlatformPermissions.SecurityUpdate} permission is required.")
+                : null;
+        }
 
-            return await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdateEmail)
-                ?? await RefuseSignInManagementAsync(user, PlatformPermissions.SecurityUpdatePassword);
+        /// <summary>
+        /// Changing another user's email needs <see cref="PlatformPermissions.SecurityUpdateCredentials"/> for the account type,
+        /// like a rename: an SSO sign-in links an unlinked external identity to the account with its email, and a set-password
+        /// link goes to that email. A user's own account needs no extra permission.
+        /// </summary>
+        private Task<ObjectResult> RefuseEmailChangeAsync(ApplicationUser user)
+        {
+            return RefuseCredentialsChangeAsync(user);
         }
 
         /// <summary>
         /// External logins sent with a user update replace the stored ones. For another user, removing one is unlinking a
         /// sign-in key (<see cref="PlatformPermissions.SecurityUpdateSignInKeys"/>), and adding one lets its owner sign in as
-        /// the user, like setting a password (<see cref="PlatformPermissions.SecurityUpdatePassword"/>). No logins in the
+        /// the user, like setting a password (<see cref="PlatformPermissions.SecurityUpdateCredentials"/>). No logins in the
         /// request keeps the stored ones.
         /// </summary>
         private async Task<ObjectResult> RefuseLoginsChangeAsync(ApplicationUser storedUser, IList<ApplicationUserLogin> requestedLogins)
@@ -2545,7 +2568,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             if (requestedLogins.Any(x => !storedLogins.Any(y => Same(x, y))))
             {
-                return await RefuseSignInManagementAsync(storedUser, PlatformPermissions.SecurityUpdatePassword);
+                return await RefuseSignInManagementAsync(storedUser, PlatformPermissions.SecurityUpdateCredentials);
             }
 
             return null;

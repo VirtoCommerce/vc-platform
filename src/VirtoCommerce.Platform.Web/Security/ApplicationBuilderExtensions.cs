@@ -34,8 +34,7 @@ namespace VirtoCommerce.Platform.Web.Security
             permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateSignInMethods, new AccountTypeScope());
             permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateSignInKeys, new AccountTypeScope());
             // So can setting the password and changing the email of other users
-            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdatePassword, new AccountTypeScope());
-            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateEmail, new AccountTypeScope());
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateCredentials, new AccountTypeScope());
             return appBuilder;
         }
 

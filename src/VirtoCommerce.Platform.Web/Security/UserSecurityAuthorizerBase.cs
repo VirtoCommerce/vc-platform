@@ -32,7 +32,7 @@ public abstract class UserSecurityAuthorizerBase(IOptions<MvcNewtonsoftJsonOptio
         SecurityUpdateRole, SecurityUpdateAccountType, SecurityUpdateAdministrator,
         SecurityRolesCreate, SecurityRolesUpdate, SecurityRolesDelete,
         SecurityGenerateToken, SecurityRevokeToken, SecurityLoginOnBehalf,
-        SecurityUpdateSignInMethods, SecurityUpdateSignInKeys, SecurityUpdatePassword, SecurityUpdateEmail,
+        SecurityUpdateSignInMethods, SecurityUpdateSignInKeys, SecurityUpdateCredentials,
     ];
 
     /// <summary>

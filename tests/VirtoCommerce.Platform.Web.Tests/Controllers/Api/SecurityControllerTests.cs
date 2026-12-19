@@ -1146,7 +1146,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
 
             SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "operator" });
-            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdatePassword);
+            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateCredentials);
 
             // Act
             var actual = await _controller.ChangePassword(user.UserName, new ChangePasswordRequest { NewPassword = "new" });
@@ -1177,7 +1177,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
 
             SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "operator" });
-            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdatePassword);
+            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateCredentials);
 
             // Act
             var actual = await _controller.ChangePassword(user.UserName, new ChangePasswordRequest { OldPassword = oldPassword, NewPassword = "new" });
@@ -1423,10 +1423,10 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             SetCurrentUser(currentUser);
 
-            // A key signs in as its owner: giving another user a key needs update:password, like setting a password
+            // A key signs in as its owner: giving another user a key needs update:credentials, like setting a password
             if (currentUser?.UserName != null)
             {
-                AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdatePassword);
+                AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateCredentials);
             }
             _userManagerMock.Setup(x => x.FindByIdAsync(_apiKeyOwner.Id)).ReturnsAsync(_apiKeyOwner);
             _userManagerMock.Setup(x => x.FindByIdAsync(_administrator.Id)).ReturnsAsync(_administrator);
@@ -2312,8 +2312,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
                 .Callback((ApplicationUser user, string _) => created = user)
                 .ReturnsAsync(IdentityResult.Success);
-            // a password for a new account also needs update:password (VCST-7360)
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, SetPassword);
+            // a password for a new account also needs update:credentials (VCST-7360)
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Credentials);
 
             var result = await _controller.Create(new ApplicationUser { UserName = "new-user", Password = "Password1!", PasswordHash = "chosen-hash" });
 
@@ -2867,7 +2867,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var stored = SetupStoredUser("Manager", false);
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(stored)).ReturnsAsync("token");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(Credentials, "Manager"));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
 
@@ -2894,7 +2894,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var stored = SetupStoredUser("Customer", false, "Security manager");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityGenerateToken,
-                Scoped(SetPassword, "Customer"),
+                Scoped(Credentials, "Customer"),
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
@@ -2910,7 +2910,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(stored)).ReturnsAsync("token");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityGenerateToken,
-                Scoped(SetPassword, "Customer"),
+                Scoped(Credentials, "Customer"),
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
             var result = await _controller.GeneratePasswordResetToken(stored.Id);
@@ -2924,7 +2924,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var stored = SetupStoredUser("Manager", false, "Store admin");
             _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
             SetCurrentUser(new ApplicationUser { Id = "support-id", UserName = "support" });
-            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdatePassword);
+            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateCredentials);
 
             var result = await _controller.ResetPassword(stored.UserName, new ResetPasswordRequest { NewPassword = "new" });
 
@@ -2986,6 +2986,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.ChangePasswordAsync(current, "old", "new")).ReturnsAsync(IdentityResult.Success);
             _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
             SetCurrentUser(current);
+            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
             _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
 
             await _controller.ChangePassword(current.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
@@ -3028,9 +3029,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         public async Task SaveUserApiKey_AdministratorsKey_WithUpdateAdministrator_IsSaved()
         {
             // update:administrator opens an administrator account for every action, its API keys too; a key signs in as
-            // its owner, so it also takes update:password, as a password for the administrator would
+            // its owner, so it also takes update:credentials, as a password for the administrator would
             SetupApiKeyUsers(SecurityManager());
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateAdministrator, SetPassword);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdateAdministrator, Credentials);
 
             var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = _administrator.Id });
 
@@ -3055,8 +3056,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
         private const string SignInMethods = PlatformConstants.Security.Permissions.SecurityUpdateSignInMethods;
         private const string SignInKeys = PlatformConstants.Security.Permissions.SecurityUpdateSignInKeys;
-        private const string SetPassword = PlatformConstants.Security.Permissions.SecurityUpdatePassword;
-        private const string ChangeEmail = PlatformConstants.Security.Permissions.SecurityUpdateEmail;
+        private const string Credentials = PlatformConstants.Security.Permissions.SecurityUpdateCredentials;
 
         private static string Scoped(string permission, params string[] accountTypes)
         {
@@ -3115,7 +3115,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 ]);
         }
 
-        // Setting another user's password (temporary, reset or change) needs update:password for the account type,
+        // Setting another user's password (temporary, reset or change) needs update:credentials for the account type,
         // so update alone is no longer a way around it.
         private ApplicationUser SetupPasswordSetter(params string[] permissions)
         {
@@ -3128,7 +3128,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task SetTemporaryPassword_AlwaysRequiresAChangeAtTheNextSignIn()
         {
-            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityQuery, SetPassword);
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityQuery, Credentials);
             user.PasswordExpired = false;
             SetupSignInMethods(user);
             _userManagerMock.Setup(x => x.FindByIdAsync(user.Id)).ReturnsAsync(user);
@@ -3149,14 +3149,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.ResetPassword(user.UserName, new ResetPasswordRequest { NewPassword = "new" });
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Fact]
         public async Task ResetPassword_WithSetPasswordForAnotherAccountType_IsForbidden()
         {
-            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SetPassword, "Customer"));
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Customer"));
 
             var result = await _controller.ResetPassword(user.UserName, new ResetPasswordRequest { NewPassword = "new" });
 
@@ -3167,7 +3167,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task ResetPassword_WithSetPasswordForTheAccountType_SetsThePassword()
         {
-            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SetPassword, "Manager"));
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Manager"));
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token");
             _userManagerMock.Setup(x => x.ResetPasswordAsync(user, "token", "new")).ReturnsAsync(IdentityResult.Success);
 
@@ -3179,7 +3179,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task ResetPassword_OfAnotherUser_IgnoresForcePasswordChangeFalse()
         {
-            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, SetPassword);
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Credentials);
             user.PasswordExpired = false;
             _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("token");
             _userManagerMock.Setup(x => x.ResetPasswordAsync(user, "token", "new")).ReturnsAsync(IdentityResult.Success);
@@ -3192,7 +3192,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task ChangePassword_OfAnotherUser_RequiresAChangeAtTheNextSignIn()
         {
-            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, SetPassword);
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityUpdate, Credentials);
             user.PasswordExpired = false;
             _userManagerMock.Setup(x => x.HasPasswordAsync(user)).ReturnsAsync(false);
             _userManagerMock.Setup(x => x.AddPasswordAsync(user, "new")).ReturnsAsync(IdentityResult.Success);
@@ -3202,7 +3202,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.UpdateAsync(It.Is<ApplicationUser>(u => u.Id == user.Id && u.PasswordExpired)), Times.Once());
         }
 
-        // A set-password link goes to the user's email: changing another user's email needs update:email for the account type
+        // A set-password link goes to the user's email, and an SSO sign-in links by email: changing another user's email needs
+        // update:credentials for the account type
         [Fact]
         public async Task UpdateUser_EmailChange_WithUpdateOnly_IsForbiddenAndNotSaved()
         {
@@ -3213,16 +3214,16 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.Update(request);
 
-            ShouldBeForbidden(result.Result, ChangeEmail);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.SetEmailAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never());
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
         [Fact]
-        public async Task UpdateUser_EmailChange_WithEmailPermissionForAnotherAccountType_IsForbidden()
+        public async Task UpdateUser_EmailChange_WithPasswordPermissionForAnotherAccountType_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Customer"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Customer"));
             var request = Request(stored);
             request.Email = "attacker@example.com";
 
@@ -3233,11 +3234,11 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task UpdateUser_EmailChange_WithEmailPermissionForTheAccountType_IsSaved()
+        public async Task UpdateUser_EmailChange_WithPasswordPermissionForTheAccountType_IsSaved()
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.SetEmailAsync(It.IsAny<ApplicationUser>(), "new@example.com")).ReturnsAsync(IdentityResult.Success);
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Manager"), Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Manager"));
             var request = Request(stored);
             request.Email = "new@example.com";
 
@@ -3260,7 +3261,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         // VCST-7360 security review: a reset token lets its holder set the password (resetpasswordconfirm), so for another
-        // user it needs update:password for the account type, like a temporary password
+        // user it needs update:credentials for the account type, like a temporary password
         [Theory]
         [InlineData("passwordReset")]
         [InlineData("userToken")]
@@ -3268,7 +3269,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         public async Task GeneratePasswordResetToken_ForAnotherUser_WithoutPasswordPermission_IsForbidden(string kind)
         {
             var stored = SetupStoredUser("Manager");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(SetPassword, "Customer"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(Credentials, "Customer"));
 
             var result = kind switch
             {
@@ -3277,7 +3278,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 _ => await _controller.GenerateUserToken(stored.Id, "Default", "resetpassword"),
             };
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
             _userManagerMock.Verify(x => x.GenerateUserTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
@@ -3321,7 +3322,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.Update(request);
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
@@ -3345,7 +3346,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var stored = SetupStoredUser("Manager");
             stored.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "old-key" }];
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SignInKeys, "Manager"), Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SignInKeys, "Manager"), Scoped(Credentials, "Manager"));
             var request = Request(stored);
             request.Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "new-key" }];
 
@@ -3356,14 +3357,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateChangeEmailToken_WithoutEmailPermission_IsForbidden()
+        public async Task GenerateChangeEmailToken_WithoutPasswordPermission_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
 
             var result = await _controller.GenerateChangeEmailToken(stored.Id, "attacker@example.com");
 
-            ShouldBeForbidden(result.Result, ChangeEmail);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.GenerateChangeEmailTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never());
         }
 
@@ -3374,7 +3375,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.ChangePassword(user.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.ChangePasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
             _userManagerMock.Verify(x => x.AddPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never());
         }
@@ -3435,7 +3436,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         public async Task CreateUser_WithPassword_WithPasswordPermissionForTheAccountType_IsCreatedWithPassword()
         {
             _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "Secret#1234")).ReturnsAsync(IdentityResult.Success);
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(SetPassword, "Customer"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(Credentials, "Customer"));
 
             var result = await _controller.Create(new ApplicationUser { UserName = "new-user", UserType = "Customer", Password = "Secret#1234" });
 
@@ -3447,7 +3448,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task CreateUser_WithPassword_WithPasswordPermissionForAnotherAccountType_IsForbidden()
         {
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate, Scoped(Credentials, "Manager"));
 
             var result = await _controller.Create(new ApplicationUser { UserName = "new-user", UserType = "Customer", Password = "Secret#1234" });
 
@@ -3770,7 +3771,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.Update(request);
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
@@ -3788,23 +3789,23 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task GenerateUserToken_ChangeEmailPurpose_WithoutEmailPermission_IsForbidden()
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithoutPasswordPermission_IsForbidden()
         {
             var stored = SetupStoredUser("Manager");
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken);
 
             var result = await _controller.GenerateUserToken(stored.Id, "Default", "ChangeEmail:attacker@example.com");
 
-            ShouldBeForbidden(result.Result, ChangeEmail);
+            ShouldBeForbidden(result.Result, Credentials);
             _userManagerMock.Verify(x => x.GenerateUserTokenAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Fact]
-        public async Task GenerateUserToken_ChangeEmailPurpose_WithEmailPermission_IsAllowed()
+        public async Task GenerateUserToken_ChangeEmailPurpose_WithPasswordPermission_IsAllowed()
         {
             var stored = SetupStoredUser("Manager");
             _userManagerMock.Setup(x => x.GenerateUserTokenAsync(stored, "Default", "changeemail:new@example.com")).ReturnsAsync("token");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"), Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(Credentials, "Manager"));
 
             var result = await _controller.GenerateUserToken(stored.Id, "Default", "changeemail:new@example.com");
 
@@ -3819,7 +3820,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = owner.Id });
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never());
         }
 
@@ -3832,7 +3833,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             var result = await _controller.RegenerateUserApiKey("key-2", Mock.Of<IApiKeyGenerator>());
 
-            ShouldBeForbidden(result.Result, SetPassword);
+            ShouldBeForbidden(result.Result, Credentials);
             _userApiKeyServiceMock.Verify(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>()), Times.Never());
         }
 
@@ -3841,7 +3842,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var owner = SetupStoredUser("Manager");
             _userApiKeyServiceMock.Setup(x => x.SaveApiKeysAsync(It.IsAny<UserApiKey[]>())).ReturnsAsync((UserApiKey[] keys) => keys);
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(SetPassword, "Manager"));
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(Credentials, "Manager"));
 
             var result = await _controller.SaveUserApiKey(new UserApiKey { UserId = owner.Id });
 
@@ -3926,31 +3927,6 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             result.Result.Should().BeOfType<OkObjectResult>();
         }
 
-        [Fact]
-        public async Task UpdateUser_EmailChange_WithEmailPermissionOnly_IsForbidden()
-        {
-            // An SSO sign-in links an unlinked identity to the account with its email, as with its user name
-            var stored = SetupStoredUser("Manager");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, Scoped(ChangeEmail, "Manager"));
-            var request = Request(stored);
-            request.Email = "someone-elses-sso@example.com";
-
-            var result = await _controller.Update(request);
-
-            ShouldBeForbidden(result.Result, SetPassword);
-            _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never());
-        }
-
-        [Fact]
-        public async Task GenerateChangeEmailToken_WithEmailPermissionOnly_IsForbidden()
-        {
-            var stored = SetupStoredUser("Manager");
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityGenerateToken, Scoped(ChangeEmail, "Manager"));
-
-            var result = await _controller.GenerateChangeEmailToken(stored.Id, "someone-elses-sso@example.com");
-
-            ShouldBeForbidden(result.Result, SetPassword);
-        }
 
         [Fact]
         public async Task UpdateUserSignInMethods_EveryMethodOfTheOwnAccountOff_IsBadRequestAndPutBack()
@@ -4016,12 +3992,85 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.ChangePasswordAsync(current, "old", "new")).ReturnsAsync(IdentityResult.Success);
             _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
             SetCurrentUser(current);
+            AddCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
             _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
 
             await _controller.ChangePassword(current.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
 
             _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never());
             _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(current), Times.Once());
+        }
+
+        // The password endpoints for any user need security:query as base and the permission of the action; the user's own
+        // password through them still needs security:update. API keys keep security:update: a key is not checked against the
+        // account's sign-in methods.
+
+        [Theory]
+        [InlineData(nameof(SecurityController.ChangePassword))]
+        [InlineData(nameof(SecurityController.ResetPassword))]
+        [InlineData(nameof(SecurityController.SetTemporaryPassword))]
+        [InlineData(nameof(SecurityController.SendSetPasswordLink))]
+        public void PasswordEndpoint_NeedsSecurityQueryAsBase(string methodName)
+        {
+            BasePermissionOf(methodName).Should().Be(PlatformConstants.Security.Permissions.SecurityQuery);
+        }
+
+        [Theory]
+        [InlineData(nameof(SecurityController.SaveUserApiKey))]
+        [InlineData(nameof(SecurityController.RegenerateUserApiKey))]
+        [InlineData(nameof(SecurityController.UpdateUserApiKey))]
+        public void ApiKeyEndpoint_KeepsSecurityUpdateAsBase(string methodName)
+        {
+            BasePermissionOf(methodName).Should().Be(PlatformConstants.Security.Permissions.SecurityUpdate);
+        }
+
+        private static string BasePermissionOf(string methodName)
+        {
+            return typeof(SecurityController).GetMethods().Single(x => x.Name == methodName)
+                .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>().Single().Policy;
+        }
+
+        [Fact]
+        public async Task ChangePassword_OwnAccountThroughUsersEndpoint_WithoutSecurityUpdate_IsForbidden()
+        {
+            var current = SetupStoredUser("Manager");
+            _userManagerMock.Setup(x => x.HasPasswordAsync(current)).ReturnsAsync(true);
+            _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.ChangePassword(current.UserName, new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock.Verify(x => x.ChangePasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task ChangeCurrentUserPassword_WithoutSecurityUpdate_ChangesIt()
+        {
+            var current = SetupStoredUser("Manager");
+            _userManagerMock.Setup(x => x.HasPasswordAsync(current)).ReturnsAsync(true);
+            _userManagerMock.Setup(x => x.ChangePasswordAsync(current, "old", "new")).ReturnsAsync(IdentityResult.Success);
+            _controller = CreateSecurityController(securityOptions: CreateSecurityOptions());
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            await _controller.ChangeCurrentUserPassword(new ChangePasswordRequest { OldPassword = "old", NewPassword = "new" });
+
+            _userManagerMock.Verify(x => x.ChangePasswordAsync(current, "old", "new"), Times.Once());
+        }
+
+        [Fact]
+        public async Task ResetPassword_OwnAccount_WithoutSecurityUpdate_IsForbidden()
+        {
+            var current = SetupStoredUser("Manager");
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            var result = await _controller.ResetPassword(current.UserName, new ResetPasswordRequest { NewPassword = "new" });
+
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Fact]
