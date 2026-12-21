@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -25,6 +26,7 @@ namespace VirtoCommerce.Platform.Web.Security
     public static class ServiceCollectionExtensions
     {
         private const string _scpFormActionUriKey = "Content-Security-Policy-Form-Action-Uri";
+        private const string _sandboxKey = "Security-Headers-Sandbox";
         private static readonly ConcurrentDictionary<string, HeaderPolicyCollection> _policyCache = new();
 
         public static IServiceCollection AddSecurityServices(this IServiceCollection services, Action<AuthorizationOptions> setupAction = null)
@@ -154,7 +156,10 @@ namespace VirtoCommerce.Platform.Web.Security
                     var options = context.HttpContext.RequestServices.GetService<IOptions<SecurityHeadersOptions>>().Value;
                     var formActionUri = context.HttpContext.GetScpFormActionUri() ?? string.Empty;
 
-                    if (_policyCache.TryGetValue(formActionUri, out var policies))
+                    var sandbox = context.HttpContext.IsSandboxRequested();
+                    var cacheKey = sandbox ? $"{formActionUri} sandbox" : formActionUri;
+
+                    if (_policyCache.TryGetValue(cacheKey, out var policies))
                     {
                         return policies;
                     }
@@ -191,9 +196,14 @@ namespace VirtoCommerce.Platform.Web.Security
                         {
                             builder.AddFrameAncestors().From(options.FrameAncestors);
                         }
+
+                        if (sandbox)
+                        {
+                            builder.AddSandbox();
+                        }
                     });
 
-                    _policyCache.AddOrUpdate(formActionUri, policies, (_, _) => policies);
+                    _policyCache.AddOrUpdate(cacheKey, policies, (_, _) => policies);
 
                     return policies;
                 });
@@ -203,6 +213,42 @@ namespace VirtoCommerce.Platform.Web.Security
         public static void OverrideScpFormActionUri(this HttpContext httpContext, string uri)
         {
             httpContext.Items[_scpFormActionUriKey] = uri;
+        }
+
+        /// <summary>
+        /// The response is a document that must not run script or share the platform's origin when opened:
+        /// its Content-Security-Policy gets the sandbox directive (uploaded content and asset files).
+        /// </summary>
+        public static void SandboxDocument(this HttpContext httpContext)
+        {
+            httpContext.Items[_sandboxKey] = true;
+        }
+
+        /// <summary>
+        /// True when the response must get the sandbox directive: <see cref="SandboxDocument"/> was called, or the endpoint
+        /// already set a Content-Security-Policy with the sandbox directive (for example, a module returning an uploaded
+        /// file). The platform's policy replaces that header when the response starts and keeps the directive.
+        /// </summary>
+        public static bool IsSandboxRequested(this HttpContext httpContext)
+        {
+            if (httpContext.Items.ContainsKey(_sandboxKey))
+            {
+                return true;
+            }
+
+            var policy = httpContext.Response.Headers.ContentSecurityPolicy.ToString();
+
+            return policy
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(directive => GetDirectiveName(directive).Equals("sandbox", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // a directive is its name, then its values separated by spaces
+        private static string GetDirectiveName(string directive)
+        {
+            var separator = directive.IndexOf(' ');
+
+            return separator < 0 ? directive : directive[..separator];
         }
 
         public static string GetScpFormActionUri(this HttpContext httpContext)
