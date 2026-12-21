@@ -221,11 +221,13 @@ namespace VirtoCommerce.Platform.Data.Settings
 
             var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
 
-            // Ignore unregistered settings, fixed settings, and settings without values
+            // Ignore unregistered settings, fixed settings, settings without values,
+            // and secret settings sent back with the placeholder that API responses carry instead of their value
             var settings = objectSettings
                 .Where(x => _registeredSettingsByNameDict.ContainsKey(x.Name) &&
                             !_fixedSettingsDict.ContainsKey(x.Name) &&
-                            x.ItHasValues)
+                            x.ItHasValues &&
+                            !IsUnchangedSecureValue(x))
                 .ToArray();
 
             // If a setting is forced by configuration, ignore incoming value and restore to config
@@ -323,6 +325,15 @@ namespace VirtoCommerce.Platform.Data.Settings
         }
 
         #endregion ISettingsManager Members
+
+        /// <summary>
+        /// A secret setting whose value is the API placeholder keeps the value already stored.
+        /// The registered descriptor decides whether the setting is secret, not the value type in the request.
+        /// </summary>
+        protected virtual bool IsUnchangedSecureValue(ObjectSettingEntry setting)
+        {
+            return SecureSettingValues.IsSecure(_registeredSettingsByNameDict[setting.Name]) && SecureSettingValues.IsMask(setting.Value);
+        }
 
         protected virtual void ClearCache(IEnumerable<ObjectSettingEntry> objectSettings)
         {

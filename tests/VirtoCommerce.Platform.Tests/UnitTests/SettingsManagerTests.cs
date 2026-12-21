@@ -5,8 +5,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MockQueryable;
 using Moq;
 using VirtoCommerce.Platform.Core.Caching;
+using VirtoCommerce.Platform.Core.Domain;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.Model;
@@ -183,6 +185,124 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
 
             Assert.Equal(false, setting.Value);
             Assert.Equal(0, WarningCount());
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_SecureStringWithMaskedValue_KeepsStoredValue()
+        {
+            List<SettingEntity> rows = [Row("Secret", "Store", "s1", "real-secret")];
+            var (sut, added, _) = CreateSavingManager(rows, SecureDescriptor("Secret"));
+
+            await sut.SaveObjectSettingsAsync([SecureEntry("Secret", "Store", "s1", SecureSettingValues.Mask)]);
+
+            Assert.Equal("real-secret", rows[0].SettingValues.Single().GetValue());
+            Assert.Empty(added);
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_SecureStringWithMaskedValue_DoesNotCreateRow()
+        {
+            List<SettingEntity> rows = [];
+            var (sut, added, _) = CreateSavingManager(rows, SecureDescriptor("Secret"));
+
+            await sut.SaveObjectSettingsAsync([SecureEntry("Secret", "Store", "s1", SecureSettingValues.Mask)]);
+
+            Assert.Empty(added);
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_SecureStringTypeSentAsShortText_StillKeepsStoredValue()
+        {
+            // the registered descriptor decides, not the value type the caller sends
+            List<SettingEntity> rows = [Row("Secret", "Store", "s1", "real-secret")];
+            var (sut, _, _) = CreateSavingManager(rows, SecureDescriptor("Secret"));
+
+            var entry = SecureEntry("Secret", "Store", "s1", SecureSettingValues.Mask);
+            entry.ValueType = SettingValueType.ShortText;
+            await sut.SaveObjectSettingsAsync([entry]);
+
+            Assert.Equal("real-secret", rows[0].SettingValues.Single().GetValue());
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_SecureStringWithNewValue_SavesIt()
+        {
+            List<SettingEntity> rows = [Row("Secret", "Store", "s1", "real-secret")];
+            var (sut, _, _) = CreateSavingManager(rows, SecureDescriptor("Secret"));
+
+            await sut.SaveObjectSettingsAsync([SecureEntry("Secret", "Store", "s1", "new-secret")]);
+
+            Assert.Equal("new-secret", rows[0].SettingValues.Single().GetValue());
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_SecureStringCleared_RemovesStoredValue()
+        {
+            List<SettingEntity> rows = [Row("Secret", "Store", "s1", "real-secret")];
+            var (sut, _, _) = CreateSavingManager(rows, SecureDescriptor("Secret"));
+
+            await sut.SaveObjectSettingsAsync([SecureEntry("Secret", "Store", "s1", string.Empty)]);
+
+            Assert.True(string.IsNullOrEmpty(rows[0].SettingValues.SingleOrDefault()?.GetValue() as string));
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_NotSecureSettingWithMaskText_SavesIt()
+        {
+            List<SettingEntity> rows = [Row("A", null, null, "old")];
+            var (sut, _, _) = CreateSavingManager(rows);
+
+            await sut.SaveObjectSettingsAsync([Entry("A", null, null, SecureSettingValues.Mask)]);
+
+            Assert.Equal(SecureSettingValues.Mask, rows[0].SettingValues.Single().GetValue());
+        }
+
+        // a manager over a fixed set of setting rows; returns the rows it adds
+        // (line adaptation: on this line the save path reads repository.Settings)
+        private (SettingsManager, List<SettingEntity>, object) CreateSavingManager(List<SettingEntity> rows, params SettingDescriptor[] extraDescriptors)
+        {
+            var added = new List<SettingEntity>();
+            var repositoryMock = new Mock<IPlatformRepository>();
+            repositoryMock.Setup(x => x.Settings).Returns(() => rows.BuildMock());
+            repositoryMock.Setup(x => x.UnitOfWork).Returns(new Mock<IUnitOfWork>().Object);
+            repositoryMock.Setup(x => x.Add(It.IsAny<SettingEntity>())).Callback<SettingEntity>(added.Add);
+
+            var sut = new SettingsManager(
+                () => repositoryMock.Object,
+                MemoryCacheMockHelper.GetPlatformMemoryCache(),
+                new Mock<IEventPublisher>().Object,
+                Options.Create(new FixedSettings { Settings = [] }),
+                new Mock<ISettingsOverrideProvider>().Object,
+                _loggerMock.Object);
+            sut.RegisterSettings([Descriptor("A"), .. extraDescriptors]);
+            return (sut, added, null);
+        }
+
+        private static SettingEntity Row(string name, string objectType, string objectId, string value)
+        {
+            return new SettingEntity
+            {
+                Id = Guid.NewGuid().ToString(),
+                Name = name,
+                ObjectType = objectType,
+                ObjectId = objectId,
+                SettingValues = [new SettingValueEntity().SetValue(SettingValueType.ShortText, value)],
+            };
+        }
+
+        private static ObjectSettingEntry Entry(string name, string objectType, string objectId, string value)
+        {
+            return new ObjectSettingEntry(Descriptor(name)) { ObjectType = objectType, ObjectId = objectId, Value = value };
+        }
+
+        private static SettingDescriptor SecureDescriptor(string name)
+        {
+            return new SettingDescriptor { Name = name, ValueType = SettingValueType.SecureString };
+        }
+
+        private static ObjectSettingEntry SecureEntry(string name, string objectType, string objectId, string value)
+        {
+            return new ObjectSettingEntry(SecureDescriptor(name)) { ObjectType = objectType, ObjectId = objectId, Value = value };
         }
 
         private SettingsManager CreateManager(Func<string, SettingValueEntity> valueFactory = null, ObjectSettingEntry[] fixedSettings = null)

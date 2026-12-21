@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Settings;
@@ -94,6 +95,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         public async Task<ActionResult<object[]>> GetArrayAsync(string name)
         {
             var setting = await _settingsManager.GetObjectSettingAsync(name);
+
+            // This endpoint feeds value lists for any back-office user; a secure value needs the settings read permission
+            if (setting?.ValueType == SettingValueType.SecureString && !await CanQuerySettingsAsync())
+            {
+                return Forbid();
+            }
+
             object[] result = null;
             if (setting != null)
             {
@@ -110,8 +118,21 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     result = new[] { setting.DefaultValue };
                 }
 
+                // the response holds bare values, which the API response settings cannot recognize as secret
+                if (result != null && SecureSettingValues.IsSecure(setting))
+                {
+                    result = new object[] { SecureSettingValues.Mask };
+                }
             }
             return Ok(result);
+        }
+
+        private async Task<bool> CanQuerySettingsAsync()
+        {
+            var authorizationService = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+            var authorizationResult = await authorizationService.AuthorizeAsync(User, PlatformConstants.Security.Permissions.SettingQuery);
+
+            return authorizationResult.Succeeded;
         }
 
         /// <summary>
