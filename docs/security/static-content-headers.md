@@ -28,5 +28,6 @@ The folders are request paths, set in `VirtoCommerce:StaticFilesSandboxPaths`:
 - Not set: the defaults `/cms-content` and `/assets` apply.
 - A list: replaces the defaults. Add the request path of every folder that holds uploaded files, for example a custom `PublicUrl` of a file system provider.
 - An empty list (`[]`): no folder gets the headers.
+- A file is matched by where it lies in `wwwroot`, so every spelling of its request path (for example `//cms-content/...`) gets the headers.
 
 Files stored in Azure Blob Storage or another external store are served by that store and are not affected by this setting; set equivalent headers there if the store serves files from a domain shared with the platform.

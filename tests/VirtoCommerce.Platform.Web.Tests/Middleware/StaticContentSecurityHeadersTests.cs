@@ -14,6 +14,9 @@ public class StaticContentSecurityHeadersTests
     [InlineData("/cms-content/Themes/B2B-store/default/templates/index.liquid")]
     [InlineData("/assets/catalog/logo.svg")]
     [InlineData("/CMS-Content/upload.html")]
+    [InlineData("//cms-content/upload.html")]
+    [InlineData("/\\cms-content/upload.html")]
+    [InlineData("/cms-content//upload.html")]
     public void OnPrepareResponse_UploadedContent_IsSandboxed(string path)
     {
         var context = Prepare(new StaticContentSecurityHeaders(null), path);
