@@ -103,6 +103,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbid();
             }
 
+            return Ok(GetValues(setting));
+        }
+
+        private static object[] GetValues(ObjectSettingEntry setting)
+        {
             object[] result = null;
             if (setting != null)
             {
@@ -118,15 +123,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 {
                     result = new[] { setting.DefaultValue };
                 }
-
-                // the response holds bare values, which the API response settings cannot recognize as secret;
-                // an empty value stays empty, as in every other settings response
-                if (result != null && SecureSettingValues.IsSecure(setting))
-                {
-                    result = result.Select(x => SecureSettingValues.HasValue(x) ? SecureSettingValues.Mask : x).ToArray();
-                }
             }
-            return Ok(result);
+
+            // the response holds bare values, which the API response settings cannot recognize as secret;
+            // an empty value stays empty, as in every other settings response
+            if (result != null && SecureSettingValues.IsSecure(setting))
+            {
+                result = result.Select(x => SecureSettingValues.HasValue(x) ? SecureSettingValues.Mask : x).ToArray();
+            }
+
+            return result;
         }
 
         private async Task<bool> CanQuerySettingsAsync()
