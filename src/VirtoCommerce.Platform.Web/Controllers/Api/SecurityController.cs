@@ -2012,13 +2012,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Forbidden("The password of your own account is changed with the current one: currentuser/changepassword.");
             }
 
-            if (!await IsAllowedToSetPasswordsAsync())
+            var currentUser = await GetCurrentUserAsync();
+            if (!IsAllowedToSetPasswords(currentUser))
             {
                 return Forbidden(AdministratorsMayNotSetPasswords);
             }
 
             // A temporary password must always be replaced at the next sign-in
-            var result = await SetPasswordAsync(await GetCurrentUserAllowedToSetPasswordsAsync(), user, request.NewPassword, forceChange: true);
+            var result = await SetPasswordAsync(currentUser, user, request.NewPassword, forceChange: true);
 
             return result.Succeeded ? Ok(result.ToSecurityResult()) : BadRequest(result.ToSecurityResult());
         }
@@ -2242,7 +2243,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         {
             var currentUser = await GetCurrentUserAsync() ?? throw new PlatformException("Can't find current user.");
 
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
+            if (!IsAllowedToSetPasswords(currentUser))
             {
                 throw new PlatformException(AdministratorsMayNotSetPasswords);
             }
@@ -2255,9 +2256,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <summary>
         /// Whether the signed-in user may set passwords for other users: administrators only when PasswordChangeByAdminEnabled is set.
         /// </summary>
-        private async Task<bool> IsAllowedToSetPasswordsAsync()
+        private bool IsAllowedToSetPasswords(ApplicationUser currentUser)
         {
-            var currentUser = await GetCurrentUserAsync();
             return currentUser != null && (!currentUser.IsAdministrator || _passwordOptions.PasswordChangeByAdminEnabled);
         }
 
@@ -2325,7 +2325,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var canUpdateMethods = IsAllowed(PlatformPermissions.SecurityUpdateSignInMethods);
             var canUpdateKeys = IsAllowed(PlatformPermissions.SecurityUpdateSignInKeys);
             // The own password is changed with the current one (currentuser/changepassword), not set
-            var canSetPassword = !IsCurrentUser(user) && IsAllowed(PlatformPermissions.SecurityUpdateCredentials) && await IsAllowedToSetPasswordsAsync();
+            var canSetPassword = !IsCurrentUser(user) && IsAllowed(PlatformPermissions.SecurityUpdateCredentials) && IsAllowedToSetPasswords(await GetCurrentUserAsync());
 
             foreach (var method in methods)
             {

@@ -589,7 +589,7 @@ public class AuthorizationControllerSignInLogTests
         var controller = BuildController(PasswordRequest(_buyer, password: "right"),
             passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
         SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
-        _userManager.Setup(x => x.CheckPasswordAsync(_buyer, "right")).ReturnsAsync(true);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(_buyer, "right", true)).ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Success);
 
         // Act
         var actionResult = await controller.Exchange();
@@ -597,19 +597,19 @@ public class AuthorizationControllerSignInLogTests
         // Assert
         actionResult.Should().BeOfType<BadRequestObjectResult>()
             .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("sign_in_method_disabled");
-        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        _published.Should().ContainSingle().Which.Succeeded.Should().BeFalse();
     }
 
     [Fact]
-    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrorsAndWrongPassword_ReturnsLoginFailed()
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrorsAndWrongPassword_CountsTheFailure()
     {
         // Arrange
-        // Without the right password, detailed errors do not tell that the account exists and its password sign-in is off
+        // Without the right password, detailed errors do not tell that the account exists and its password sign-in is off.
+        // The password is checked as on any sign-in: a wrong one counts toward the lockout, so it cannot be guessed freely.
         var controller = BuildController(PasswordRequest(_buyer, password: "wrong"),
             passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
         SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
-        _userManager.Setup(x => x.CheckPasswordAsync(_buyer, "wrong")).ReturnsAsync(false);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(_buyer, "wrong", true)).ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.Failed);
 
         // Act
         var actionResult = await controller.Exchange();
@@ -617,8 +617,27 @@ public class AuthorizationControllerSignInLogTests
         // Assert
         actionResult.Should().BeOfType<BadRequestObjectResult>()
             .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
-        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(_buyer, "wrong", true), Times.Once);
+        _userManager.Verify(x => x.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrorsAndLockedOut_ReturnsTheLockout()
+    {
+        // Arrange
+        // A locked-out account does not confirm its password, even the right one
+        var controller = BuildController(PasswordRequest(_buyer, password: "right"),
+            passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
+        SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
+        _signInManager.Setup(x => x.CheckPasswordSignInAsync(_buyer, "right", true)).ReturnsAsync(Microsoft.AspNetCore.Identity.SignInResult.LockedOut);
+        _userManager.Setup(x => x.CheckPasswordAsync(_buyer, "right")).ReturnsAsync(true);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be(SecurityErrorDescriber.GetLockoutError(_buyer).Code);
     }
 
     [Fact]
