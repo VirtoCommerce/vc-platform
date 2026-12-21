@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using VirtoCommerce.Platform.Core.ChangeLog;
@@ -34,7 +35,7 @@ namespace VirtoCommerce.Platform.Security.Handlers
                 if (changedEntry.EntryState == EntryState.Added)
                 {
                     await SaveOperationLogAsync(changedEntry.NewEntry.Id, "Created", EntryState.Added);
-                    if (!changedEntry.NewEntry.LockoutEnd.IsEmpty())
+                    if (changedEntry.NewEntry.IsLockoutActive(DateTimeOffset.UtcNow))
                     {
                         await SaveOperationLogAsync(changedEntry.NewEntry.Id, "User locked", EntryState.Modified);
                     }
