@@ -18,7 +18,7 @@ public class RevokeUserTokenEventHandler(Func<(IUserSessionsService SessionServi
         {
             if (changedEntry.EntryState == EntryState.Added || changedEntry.EntryState == EntryState.Modified)
             {
-                if (!changedEntry.NewEntry.LockoutEnd.IsEmpty())
+                if (changedEntry.NewEntry.IsLockoutActive(DateTimeOffset.UtcNow))
                 {
                     await RevokeUserTokensAsync(changedEntry.NewEntry.Id);
                 }
