@@ -585,9 +585,11 @@ public class AuthorizationControllerSignInLogTests
     public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrors_ReturnsSignInMethodDisabled()
     {
         // Arrange
-        var controller = BuildController(PasswordRequest(_buyer),
+        // Only a caller who gives the right password learns that the method is disabled
+        var controller = BuildController(PasswordRequest(_buyer, password: "right"),
             passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
         SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
+        _userManager.Setup(x => x.CheckPasswordAsync(_buyer, "right")).ReturnsAsync(true);
 
         // Act
         var actionResult = await controller.Exchange();
@@ -596,6 +598,27 @@ public class AuthorizationControllerSignInLogTests
         actionResult.Should().BeOfType<BadRequestObjectResult>()
             .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("sign_in_method_disabled");
         _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrorsAndWrongPassword_ReturnsLoginFailed()
+    {
+        // Arrange
+        // Without the right password, detailed errors do not tell that the account exists and its password sign-in is off
+        var controller = BuildController(PasswordRequest(_buyer, password: "wrong"),
+            passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
+        SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
+        _userManager.Setup(x => x.CheckPasswordAsync(_buyer, "wrong")).ReturnsAsync(false);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
     }
 
     [Fact]

@@ -838,9 +838,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 await SetPasswordExpiredAsync(user, MustChangePasswordAtNextSignIn(user, forceChange: false));
                 await UserManager.ResetAccessFailedCountAsync(user);
             }
-            else
+            else if (!result.Errors.Any(x => x.Code == nameof(SignInMethodErrorDescriber.PasswordSignInDisabled)))
             {
-                // Register failed attempt
+                // Register failed attempt. A refusal for a disabled Password method guesses no password, and counting it would
+                // let repeated calls lock the account out, SSO sign-ins too.
                 await UserManager.AccessFailedAsync(user);
             }
 
@@ -1872,6 +1873,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(new SecurityResult { Errors = [$"Unknown sign-in methods: {string.Join(", ", unknown)}."] });
             }
 
+            // Stored with the method's own name, whatever the case of the request: some queries compare names exactly
+            states = states
+                .Select(x => new UserSignInMethodState { Name = knownMethods.First(m => m.Name.EqualsIgnoreCase(x.Name)).Name, IsActive = x.IsActive })
+                .ToList();
+
             if (await RefuseOwnMethodsTurnedOnAsync(user, knownMethods, states) is { } ownRefusal)
             {
                 return ownRefusal;
@@ -1925,10 +1931,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             await _eventPublisher.Publish(new UserSignInKeyRemovedEvent(user.Id, name, id, User.Identity?.Name));
             user = await UserManager.FindByIdAsync(userId);
-            await UserManager.UpdateSecurityStampAsync(user);
+            var stampResult = await UserManager.UpdateSecurityStampAsync(user);
             await TryTerminateUserSessions(await GetCurrentUserAsync(), user);
 
-            return NoContent();
+            // The key is gone and nothing is put back, but the caller must know that cookie sessions of the user still work
+            return stampResult.Succeeded
+                ? NoContent()
+                : BadRequest(new SecurityResult { Errors = ["The key was removed, but the user's sessions were not ended: the security stamp could not be updated."] });
         }
 
         /// <summary>
@@ -2001,6 +2010,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (IsCurrentUser(user))
             {
                 return Forbidden("The password of your own account is changed with the current one: currentuser/changepassword.");
+            }
+
+            if (!await IsAllowedToSetPasswordsAsync())
+            {
+                return Forbidden(AdministratorsMayNotSetPasswords);
             }
 
             // A temporary password must always be replaced at the next sign-in
@@ -2230,10 +2244,21 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
             {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
+                throw new PlatformException(AdministratorsMayNotSetPasswords);
             }
 
             return currentUser;
+        }
+
+        private const string AdministratorsMayNotSetPasswords = "Administrators are not allowed to set passwords for users in the system.";
+
+        /// <summary>
+        /// Whether the signed-in user may set passwords for other users: administrators only when PasswordChangeByAdminEnabled is set.
+        /// </summary>
+        private async Task<bool> IsAllowedToSetPasswordsAsync()
+        {
+            var currentUser = await GetCurrentUserAsync();
+            return currentUser != null && (!currentUser.IsAdministrator || _passwordOptions.PasswordChangeByAdminEnabled);
         }
 
         private async Task<IList<KeyValue>> GetSettingValuesAsync(SettingDescriptor descriptor, string languageCode)
@@ -2300,7 +2325,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var canUpdateMethods = IsAllowed(PlatformPermissions.SecurityUpdateSignInMethods);
             var canUpdateKeys = IsAllowed(PlatformPermissions.SecurityUpdateSignInKeys);
             // The own password is changed with the current one (currentuser/changepassword), not set
-            var canSetPassword = !IsCurrentUser(user) && IsAllowed(PlatformPermissions.SecurityUpdateCredentials);
+            var canSetPassword = !IsCurrentUser(user) && IsAllowed(PlatformPermissions.SecurityUpdateCredentials) && await IsAllowedToSetPasswordsAsync();
 
             foreach (var method in methods)
             {

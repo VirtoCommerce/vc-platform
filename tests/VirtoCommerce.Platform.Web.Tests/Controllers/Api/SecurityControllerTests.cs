@@ -3670,6 +3670,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         {
             var user = SetupStoredUser("Manager");
             _signInMethodServiceMock.Setup(x => x.RemoveUserKeyAsync(user, "AzureAD", "sso-1")).ReturnsAsync(IdentityResult.Success);
+            _userManagerMock.Setup(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
             SetCurrentPermissions(SignInKeys);
 
             var result = await _controller.RemoveUserSignInKey(user.Id, "AzureAD", "sso-1");
@@ -3982,6 +3983,80 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
 
             result.Should().BeOfType<BadRequestObjectResult>();
             _signInMethodServiceMock.Verify(x => x.RemoveUserKeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        // VCST-7360 review (third round)
+
+        [Fact]
+        public async Task ChangePassword_PasswordOffForTheAccount_IsNotAFailedAttempt()
+        {
+            // A refusal for a disabled method says nothing about a guessed password: counting it would let repeated calls lock the account out
+            var user = SetupPasswordSetter(PlatformConstants.Security.Permissions.SecurityQuery, Credentials);
+            _userManagerMock.Setup(x => x.HasPasswordAsync(user)).ReturnsAsync(false);
+            _userManagerMock.Setup(x => x.AddPasswordAsync(user, "new")).ReturnsAsync(IdentityResult.Failed(SignInMethodErrorDescriber.PasswordSignInDisabled()));
+
+            var result = await _controller.ChangePassword(user.UserName, new ChangePasswordRequest { NewPassword = "new" });
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeFalse();
+            _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task RemoveUserSignInKey_StampCannotBeUpdated_IsBadRequest()
+        {
+            var user = SetupStoredUser("Manager");
+            _signInMethodServiceMock.Setup(x => x.RemoveUserKeyAsync(user, "AzureAD", "sso-1")).ReturnsAsync(IdentityResult.Success);
+            _userManagerMock.Setup(x => x.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "Concurrency" }));
+            SetCurrentPermissions(SignInKeys);
+
+            var result = await _controller.RemoveUserSignInKey(user.Id, "AzureAD", "sso-1");
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<SecurityResult>()
+                .Which.Errors.Should().ContainSingle().Which.Should().Contain("sessions");
+        }
+
+        [Fact]
+        public async Task SetTemporaryPassword_AdministratorWhenPasswordChangeByAdminIsOff_IsForbidden()
+        {
+            var passwordOptions = new Mock<IOptions<PasswordOptionsExtended>>();
+            passwordOptions.Setup(x => x.Value).Returns(new PasswordOptionsExtended { PasswordChangeByAdminEnabled = false });
+            _controller = CreateSecurityController(passwordOptions: passwordOptions, securityOptions: CreateSecurityOptions());
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+
+            var result = await _controller.SetTemporaryPassword(user.Id, new TemporaryPasswordRequest { NewPassword = "temp" });
+
+            result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task GetUserSignInMethods_AdministratorWhenPasswordChangeByAdminIsOff_OffersNoTemporaryPassword()
+        {
+            var passwordOptions = new Mock<IOptions<PasswordOptionsExtended>>();
+            passwordOptions.Setup(x => x.Value).Returns(new PasswordOptionsExtended { PasswordChangeByAdminEnabled = false });
+            _controller = CreateSecurityController(passwordOptions: passwordOptions, securityOptions: CreateSecurityOptions());
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+
+            var result = await _controller.GetUserSignInMethods(user.Id);
+
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<UserSignInMethodsResult>().Which.CanSetPassword.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task UpdateUserSignInMethods_StoresTheMethodNameAsTheMethodHasIt()
+        {
+            var user = SetupStoredUser("Manager");
+            SetupSignInMethods(user);
+            SetCurrentPermissions(SignInMethods);
+
+            var result = await _controller.UpdateUserSignInMethods(user.Id, [new UserSignInMethodState { Name = "azuread", IsActive = false }]);
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _storedSchemes.Should().ContainSingle().Which.Name.Should().Be("AzureAD");
         }
 
         [Fact]
