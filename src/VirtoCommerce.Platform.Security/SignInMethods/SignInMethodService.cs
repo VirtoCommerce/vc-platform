@@ -98,6 +98,11 @@ public class SignInMethodService(
         return activeKeyCount == 1;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Calls the method's provider directly, not <see cref="DeleteKeyAsync"/> (which keeps the last key): an override of
+    /// <see cref="DeleteKeyAsync"/> does not apply here.
+    /// </remarks>
     public virtual async Task<IdentityResult> RemoveUserKeyAsync(ApplicationUser user, string signInMethodName, string keyId)
     {
         var signInMethods = await GetProviderSignInMethodsAsync(user);
