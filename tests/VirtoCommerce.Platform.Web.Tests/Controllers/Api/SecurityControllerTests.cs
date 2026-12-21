@@ -2248,6 +2248,110 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             result.Result.Should().BeOfType<OkObjectResult>();
         }
 
+        // Role memberships come from Roles only
+        [Fact]
+        public async Task CreateUser_WithUserRoles_DoesNotPassThemToTheUserManager()
+        {
+            var created = CaptureCreatedUser();
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser
+            {
+                UserName = "new-user",
+                UserRoles = [new IdentityUserRole<string> { RoleId = "escalation-target" }],
+            });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            created().UserRoles.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task CreateUser_WithPasswordHashAndStamps_DoesNotKeepThem()
+        {
+            var created = CaptureCreatedUser();
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser
+            {
+                UserName = "new-user",
+                PasswordHash = "AQAAAAIAAYagAAAAEchosenhash",
+                SecurityStamp = "chosen-security-stamp",
+                ConcurrencyStamp = "chosen-concurrency-stamp",
+            });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            created().PasswordHash.Should().BeNull();
+            created().SecurityStamp.Should().BeNull();
+            created().ConcurrencyStamp.Should().NotBe("chosen-concurrency-stamp");
+        }
+
+        [Fact]
+        public async Task CreateUser_WithPasswordAndPasswordHash_SetsOnlyThePassword()
+        {
+            ApplicationUser created = null;
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
+                .Callback((ApplicationUser user, string _) => created = user)
+                .ReturnsAsync(IdentityResult.Success);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser { UserName = "new-user", Password = "Password1!", PasswordHash = "chosen-hash" });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            created.PasswordHash.Should().BeNull();
+            _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>(), "Password1!"), Times.Once());
+        }
+
+        [Fact]
+        public async Task CreateUser_WithExternalLogins_NotAnAdministrator_IsForbiddenAndNotCreated()
+        {
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser
+            {
+                UserName = "new-user",
+                Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "someone-else" }],
+            });
+
+            ShouldBeForbidden(result.Result, "external logins");
+            _userManagerMock.Verify(x => x.CreateAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task CreateUser_WithExternalLogins_AsAdministrator_KeepsThem()
+        {
+            var created = CaptureCreatedUser();
+            SetCurrentUser(new ApplicationUser { UserName = "admin", IsAdministrator = true });
+
+            var result = await _controller.Create(new ApplicationUser
+            {
+                UserName = "new-user",
+                Logins = [new ApplicationUserLogin { LoginProvider = "AzureAD", ProviderKey = "new-user-key" }],
+            });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+            created().Logins.Should().ContainSingle(x => x.ProviderKey == "new-user-key");
+        }
+
+        [Fact]
+        public async Task CreateUser_WithEmptyExternalLogins_NeedsOnlySecurityCreate()
+        {
+            CaptureCreatedUser();
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityCreate);
+
+            var result = await _controller.Create(new ApplicationUser { UserName = "new-user", Logins = [] });
+
+            result.Result.Should().BeOfType<OkObjectResult>();
+        }
+
+        private Func<ApplicationUser> CaptureCreatedUser()
+        {
+            ApplicationUser created = null;
+            _userManagerMock.Setup(x => x.CreateAsync(It.IsAny<ApplicationUser>()))
+                .Callback((ApplicationUser user) => created = user)
+                .ReturnsAsync(IdentityResult.Success);
+            return () => created;
+        }
+
         private void SetupStoredRole(string name, params string[] permissionNames)
         {
             _roleManagerMock
