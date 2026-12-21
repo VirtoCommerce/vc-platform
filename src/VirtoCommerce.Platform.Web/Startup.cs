@@ -918,7 +918,7 @@ namespace VirtoCommerce.Platform.Web
             }
 
             // Uploaded content and asset files are served without script rights in the platform's origin
-            var staticContentSecurityHeaders = new StaticContentSecurityHeaders(platformOptions.StaticFilesSandboxPaths);
+            var staticContentSecurityHeaders = new StaticContentSecurityHeaders(platformOptions.StaticFilesSandboxPaths, webHostEnvironment.WebRootPath);
 
             app.UseStaticFiles(new StaticFileOptions
             {
