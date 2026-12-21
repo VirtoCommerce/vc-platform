@@ -40,6 +40,20 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Theory]
+        [InlineData("")]
+        [InlineData(null)]
+        public async Task GetArrayAsync_SecureStringWithoutValue_StaysEmpty(string value)
+        {
+            // an unset secret reads empty here too, as in the other settings responses
+            var controller = CreateController(SettingValueType.SecureString, value, canQuerySettings: true, defaultValue: "");
+
+            var result = await controller.GetArrayAsync(SettingName);
+
+            result.Result.Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().BeEquivalentTo(new object[] { "" });
+        }
+
+        [Theory]
         [InlineData(SettingValueType.ShortText, "en-US")]
         [InlineData(SettingValueType.PositiveInteger, 100)]
         public async Task GetArrayAsync_OtherTypesWithoutSettingQuery_ReturnsValue(SettingValueType valueType, object value)
@@ -52,9 +66,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 .Which.Value.Should().BeEquivalentTo(new[] { value });
         }
 
-        private static SettingController CreateController(SettingValueType valueType, object value, bool canQuerySettings)
+        private static SettingController CreateController(SettingValueType valueType, object value, bool canQuerySettings, object defaultValue = null)
         {
-            var setting = new ObjectSettingEntry { Name = SettingName, ValueType = valueType, Value = value };
+            var setting = new ObjectSettingEntry { Name = SettingName, ValueType = valueType, Value = value, DefaultValue = defaultValue };
 
             var settingsManager = new Mock<ISettingsManager>();
             settingsManager.Setup(x => x.GetObjectSettingAsync(SettingName, null, null)).ReturnsAsync(setting);

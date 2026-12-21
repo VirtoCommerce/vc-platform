@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -118,10 +119,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     result = new[] { setting.DefaultValue };
                 }
 
-                // the response holds bare values, which the API response settings cannot recognize as secret
+                // the response holds bare values, which the API response settings cannot recognize as secret;
+                // an empty value stays empty, as in every other settings response
                 if (result != null && SecureSettingValues.IsSecure(setting))
                 {
-                    result = new object[] { SecureSettingValues.Mask };
+                    result = result.Select(x => SecureSettingValues.HasValue(x) ? SecureSettingValues.Mask : x).ToArray();
                 }
             }
             return Ok(result);
