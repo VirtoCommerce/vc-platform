@@ -2390,7 +2390,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
             _userLockoutServiceMock
                 .Setup(x => x.LockAsync(stored))
-                .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "SessionsNotTerminated", Description = "sessions" }));
+                .ReturnsAsync(IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated()));
 
             // Act
             var result = await _controller.LockUser(stored.Id);
@@ -2398,7 +2398,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             // Assert
             var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
             security.Succeeded.Should().BeFalse();
-            security.Errors.Should().Contain("sessions");
+            security.Errors.Should().Contain(CommonErrorDescriber.SessionsNotTerminated().Description);
         }
 
         [Fact]

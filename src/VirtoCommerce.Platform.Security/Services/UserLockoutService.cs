@@ -12,8 +12,6 @@ public class UserLockoutService(
     ILogger<UserLockoutService> logger)
     : IUserLockoutService
 {
-    public const string SessionsNotTerminatedErrorCode = "SessionsNotTerminated";
-
     public virtual async Task<IdentityResult> LockAsync(ApplicationUser user)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -33,11 +31,7 @@ public class UserLockoutService(
         {
             logger.LogError(ex, "User {UserId} is locked, but its sessions could not be terminated", user.Id);
 
-            return IdentityResult.Failed(new IdentityError
-            {
-                Code = SessionsNotTerminatedErrorCode,
-                Description = "The user is locked, but its sessions could not be terminated. Repeat the operation.",
-            });
+            return IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated());
         }
 
         return result;

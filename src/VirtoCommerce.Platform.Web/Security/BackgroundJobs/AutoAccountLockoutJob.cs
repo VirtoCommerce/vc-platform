@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Jobs;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Security;
 
 namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
 {
@@ -108,6 +110,14 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
                 }
 
                 var errors = result.Errors;
+
+                if (errors.Any(x => x.Code == CommonErrorDescriber.SessionsNotTerminated().Code))
+                {
+                    _logger.LogWarning(
+                        "AutoAccountLockoutJob: user {UserId} {UserName} is locked, but its sessions could not be terminated",
+                        user.Id, user.UserName);
+                    return true;
+                }
 
                 _logger.LogWarning(
                     "AutoAccountLockoutJob: failed to lock user {UserId} {UserName}: {@Errors}",

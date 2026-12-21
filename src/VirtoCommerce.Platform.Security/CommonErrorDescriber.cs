@@ -23,6 +23,15 @@ public static class CommonErrorDescriber
         };
     }
 
+    public static IdentityError SessionsNotTerminated()
+    {
+        return new IdentityError
+        {
+            Code = nameof(SessionsNotTerminated).ToSnakeCase(),
+            Description = "The user is locked, but its sessions could not be terminated. Repeat the operation.",
+        };
+    }
+
     public static IdentityError UserNotFound()
     {
         return new IdentityError

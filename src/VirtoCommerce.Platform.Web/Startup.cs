@@ -541,14 +541,21 @@ namespace VirtoCommerce.Platform.Web
 
             services.AddTransient<IUserSessionsSearchService, UserSessionsSearchService>();
 
-            // Func<(IUserSessionsService, IServiceScope)> - need to dispose the scope inside the singleton consumer 
             services.AddScoped<IUserSessionsService, UserSessionsService>();
             services.AddScoped<IUserLockoutService, UserLockoutService>();
+
+            // Func<(IUserSessionsService, IServiceScope)> - need to dispose the scope inside the singleton consumer 
             services.AddSingleton<Func<(IUserSessionsService SessionService, IServiceScope Scope)>>(provider => () =>
                 {
                     var scope = provider.CreateScope();
                     var sessionService = scope.ServiceProvider.GetRequiredService<IUserSessionsService>();
                     return (SessionService: sessionService, Scope: scope);
+                });
+            services.AddSingleton<Func<(IUserLockoutService LockoutService, IServiceScope Scope)>>(provider => () =>
+                {
+                    var scope = provider.CreateScope();
+                    var lockoutService = scope.ServiceProvider.GetRequiredService<IUserLockoutService>();
+                    return (LockoutService: lockoutService, Scope: scope);
                 });
 
             services.Configure<IdentityOptions>(Configuration.GetSection("IdentityOptions"));

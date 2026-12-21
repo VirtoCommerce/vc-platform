@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Web.Security.BackgroundJobs;
 using Xunit;
 
@@ -130,6 +131,35 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             Assert.Equal(0, capturedCriterias[0].Skip);
             Assert.Equal(1, capturedCriterias[1].Skip);
             Assert.Equal(1, capturedCriterias[2].Skip);
+        }
+
+        [Fact]
+        public async Task Process_SessionsNotTerminated_DoesNotSkipNextUsers()
+        {
+            // Arrange
+            var (search, lockoutService, job) = BuildJob(new LockoutOptionsExtended { AutoAccountsLockoutJobBatchSize = 0 });
+
+            var capturedSkips = new List<int>();
+            var queue = new Queue<UserSearchResult>(new[]
+            {
+                PageOf(new[] { User("ok-1"), User("sessions"), User("ok-2") }),
+                PageOf(new[] { User("ok-3") }),
+                PageOf(Array.Empty<ApplicationUser>()),
+            });
+
+            search.Setup(s => s.SearchUsersAsync(It.IsAny<UserSearchCriteria>()))
+                .Callback<UserSearchCriteria>(c => capturedSkips.Add(c.Skip))
+                .ReturnsAsync(() => queue.Dequeue());
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id == "sessions")))
+                .ReturnsAsync(IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated()));
+            lockoutService.Setup(u => u.LockAsync(It.Is<ApplicationUser>(x => x.Id != "sessions")))
+                .ReturnsAsync(IdentityResult.Success);
+
+            // Act
+            await job.Process(CancellationToken.None);
+
+            // Assert
+            Assert.Equal(new[] { 0, 0, 0 }, capturedSkips);
         }
 
         [Fact]
