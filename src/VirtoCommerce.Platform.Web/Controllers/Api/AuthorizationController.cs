@@ -20,6 +20,7 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.Captcha;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
@@ -58,6 +59,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IOpenIddictAuthorizationManager _authorizationManager;
         private readonly IOpenIddictScopeManager _scopeManager;
         private readonly IOAuthLoginPathProvider _oauthLoginPathProvider;
+        private readonly ICaptchaGuard _captchaGuard;
 
         public AuthorizationController(
             OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication> applicationManager,
@@ -75,7 +77,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IExternalSignInService externalSignInService,
             IOpenIddictAuthorizationManager authorizationManager,
             IOpenIddictScopeManager scopeManager,
-            IOAuthLoginPathProvider oauthLoginPathProvider)
+            IOAuthLoginPathProvider oauthLoginPathProvider,
+            ICaptchaGuard captchaGuard = null)
         {
             _applicationManager = applicationManager;
             _identityOptions = identityOptions.Value;
@@ -94,6 +97,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             _authorizationManager = authorizationManager;
             _scopeManager = scopeManager;
             _oauthLoginPathProvider = oauthLoginPathProvider;
+            // Optional so code that builds the controller itself keeps compiling; the platform always registers a guard
+            _captchaGuard = captchaGuard ?? new NullCaptchaGuard();
         }
 
         [HttpPost("~/revoke/token")]
@@ -148,6 +153,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         {
             var request = new OpenIddictRequest(parameters ?? []);
 
+            var captchaRefusal = await CheckCaptchaAsync(request);
+            if (captchaRefusal != null)
+            {
+                return captchaRefusal;
+            }
+
             var grantTypeHandler = _grantTypeHandlers.LastOrDefault(x => x.GrantType == request.GrantType);
             if (grantTypeHandler == null)
             {
@@ -190,6 +201,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 Request = openIdConnectRequest,
                 DetailedErrors = _passwordLoginOptions.DetailedErrors,
             };
+
+            var captchaRefusal = await CheckCaptchaAsync(openIdConnectRequest);
+            if (captchaRefusal != null)
+            {
+                return captchaRefusal;
+            }
 
             var grantTypeHandler = _grantTypeHandlers.LastOrDefault(x => x.GrantType == openIdConnectRequest.GrantType);
             if (grantTypeHandler != null)
@@ -995,6 +1012,54 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return request.MaxAge != null &&
                    result.Properties?.IssuedUtc != null &&
                    DateTimeOffset.UtcNow - result.Properties.IssuedUtc > TimeSpan.FromSeconds(request.MaxAge.Value);
+        }
+
+        /// <summary>
+        /// Asks the captcha guard about an interactive sign-in before any credential is checked. Refresh tokens, authorization codes
+        /// and client credentials are not interactive and skip the check. Returns the refusal to send, or null to go on.
+        /// </summary>
+        private async Task<ActionResult> CheckCaptchaAsync(OpenIddictRequest request)
+        {
+            if (string.IsNullOrEmpty(request.GrantType) ||
+                request.IsRefreshTokenGrantType() ||
+                request.IsAuthorizationCodeGrantType() ||
+                request.IsClientCredentialsGrantType() ||
+                request.IsDeviceCodeGrantType())
+            {
+                return null;
+            }
+
+            var storeId = (string)request["storeId"];
+            var formToken = (string)request[CaptchaConstants.TokenParameterName];
+
+            var result = await _captchaGuard.CheckAsync(new CaptchaRequest
+            {
+                Operation = CaptchaConstants.Operations.SignInPrefix + request.GrantType,
+                ScopeType = string.IsNullOrEmpty(storeId) ? null : "Store",
+                ScopeId = storeId,
+                Subject = request.Username,
+                Token = string.IsNullOrWhiteSpace(formToken) ? Request.GetCaptchaToken() : formToken,
+            }, HttpContext.RequestAborted);
+
+            if (!result.IsRejected)
+            {
+                return null;
+            }
+
+            Response.AddCaptchaResultHeader(result);
+
+            return BadRequest(new TokenResponse
+            {
+                Error = Errors.InvalidRequest,
+                Code = result.ErrorCode.ToLowerInvariant(),
+                ErrorDescription = result.Status switch
+                {
+                    CaptchaCheckStatus.Required => "Captcha is required.",
+                    CaptchaCheckStatus.Invalid => "Captcha is invalid. Please try again.",
+                    _ => "Captcha check is unavailable. Please try again later.",
+                },
+                Captcha = result.ToChallenge(),
+            });
         }
 
         /// <summary>
