@@ -13,6 +13,7 @@ namespace VirtoCommerce.Platform.Data.Localizations;
 
 public class LocalizedItemSearchService : SearchService<LocalizedItemSearchCriteria, LocalizedItemSearchResult, LocalizedItem, LocalizedItemEntity>, ILocalizedItemSearchService
 {
+#pragma warning disable VC0016 // Type or member is obsolete
     public LocalizedItemSearchService(
         Func<IPlatformRepository> repositoryFactory,
         IPlatformMemoryCache platformMemoryCache,
@@ -21,6 +22,7 @@ public class LocalizedItemSearchService : SearchService<LocalizedItemSearchCrite
         : base(repositoryFactory, platformMemoryCache, crudService, crudOptions)
     {
     }
+#pragma warning restore VC0016 // Type or member is obsolete
 
     protected override IQueryable<LocalizedItemEntity> BuildQuery(IRepository repository, LocalizedItemSearchCriteria criteria)
     {

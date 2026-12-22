@@ -135,10 +135,12 @@ namespace VirtoCommerce.Platform.Tests.GenericCrud
 
         private class ProbeCrudService<TMarker> : CrudService<ProbeModel<TMarker>, ProbeEntity<TMarker>, ProbeChangingEvent<TMarker>, ProbeChangedEvent<TMarker>>
         {
+#pragma warning disable VC0016 // Type or member is obsolete
             public ProbeCrudService()
                 : base(() => new Mock<IRepository>().Object, MemoryCacheMockHelper.GetPlatformMemoryCache(), new Mock<IEventPublisher>().Object)
             {
             }
+#pragma warning restore VC0016 // Type or member is obsolete
 
             public int LoadCalls { get; private set; }
 

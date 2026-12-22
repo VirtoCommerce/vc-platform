@@ -28,9 +28,6 @@ public sealed class ScopedService<T> : IScopedService<T>
 
     public T Service { get; }
 
-    // The scope's provider, for services that must live in the same scope as Service. Null when no scope owns the service.
-    public IServiceProvider ServiceProvider => _scope?.ServiceProvider;
-
     public void Dispose()
     {
         if (_disposed)

@@ -19,10 +19,12 @@ namespace VirtoCommerce.Platform.Security.Services
     public class ServerCertificateService : CrudService<ServerCertificate, ServerCertificateEntity, ServerCertificateChangeEvent, ServerCertificateChangedEvent>, IServerCertificateService
     {
 
+#pragma warning disable VC0016 // Type or member is obsolete
         public ServerCertificateService(Func<ISecurityRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
             : base(repositoryFactory, platformMemoryCache, eventPublisher)
         {
         }
+#pragma warning restore VC0016 // Type or member is obsolete
 
         protected override async Task<IList<ServerCertificateEntity>> LoadEntities(IRepository repository, IList<string> ids, string responseGroup)
         {

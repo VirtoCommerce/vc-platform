@@ -72,19 +72,6 @@ public class ScopedServiceTests
     }
 
     [Fact]
-    public void ServiceProvider_ResolvesFromTheSameScopeAsService()
-    {
-        // Arrange
-        using var provider = BuildProvider();
-
-        // Act
-        using var scoped = provider.CreateScopedService<Service>();
-
-        // Assert
-        scoped.ServiceProvider.GetRequiredService<DisposableDependency>().Should().BeSameAs(scoped.Service.Dependency);
-    }
-
-    [Fact]
     public void Create_ResolutionFails_DisposesScope()
     {
         // Arrange
@@ -110,7 +97,6 @@ public class ScopedServiceTests
         scoped.Dispose();
 
         // Assert
-        scoped.ServiceProvider.Should().BeNull();
         dependency.IsDisposed.Should().BeTrue();
     }
 
