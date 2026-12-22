@@ -22,11 +22,10 @@ public class MyService(IScopedFactory<ICatalogRepository> repositoryFactory)
 
 The same operation is available from startup code through `IServiceScopeFactory.CreateScopedService<T>()` and `IServiceProvider.CreateScopedService<T>()`.
 
-Unit tests of a consumer can hand it a wrapper created without a scope. Such a wrapper owns the instance itself: disposing it disposes the instance when it is disposable, and nothing else.
+Unit tests of a consumer can hand it a factory that wraps a test double without a scope. `DelegateScopedFactory<T>` turns a `Func<T>` into an `IScopedFactory<T>`; each wrapper it creates owns the instance itself, so disposing the wrapper disposes the instance when it is disposable, and nothing else:
 
 ```csharp
-var factory = new Mock<IScopedFactory<ICatalogRepository>>();
-factory.Setup(x => x.Create()).Returns(() => new ScopedService<ICatalogRepository>(repositoryMock.Object));
+IScopedFactory<ICatalogRepository> factory = new DelegateScopedFactory<ICatalogRepository>(() => repositoryMock.Object);
 ```
 
 ## Generic CRUD and search services
@@ -44,17 +43,11 @@ public class MyEntityService(
 }
 ```
 
-Each operation (`GetAsync`, `SaveChangesAsync`, `DeleteAsync`, `SearchAsync`, `GetByOuterIdsAsync`) creates the repository in a scope of its own and disposes the scope when the operation ends.
+Each operation that reaches the data source (`GetAsync` and `SearchAsync` on a cache miss, `SaveChangesAsync`, `DeleteAsync`, `GetByOuterIdsAsync`) creates the repository in a scope of its own and disposes the scope when the operation ends.
 
-## Compatibility with the `Func<T>` signatures
+## Compatibility of the `Func<IRepository>` constructors
 
-The generic bases keep their `Func<IRepository>` constructors, marked `[Obsolete]`. They delegate to the new constructor through `DelegateScopedFactory<T>`, which turns a `Func<T>` into an `IScopedFactory<T>`:
-
-```csharp
-IScopedFactory<ICatalogRepository> factory = new DelegateScopedFactory<ICatalogRepository>(() => repositoryMock.Object);
-```
-
-A service that still passes a `Func<T>` to `base(...)` keeps binding at runtime, so already-built modules and customizations are unaffected. Rebuilt, it gets the deprecation warning until it passes an `IScopedFactory<T>` instead. A `base(null, ...)` call no longer compiles, because `null` fits both constructors: cast it to the parameter type you mean.
+The generic bases keep their `Func<IRepository>` constructors, marked `[Obsolete]`; they wrap the `Func<T>` in a `DelegateScopedFactory<T>` and forward to the new constructor. A service that still passes a `Func<T>` to `base(...)` keeps binding at runtime, so already-built modules and customizations are unaffected. Rebuilt, it gets the deprecation warning until it passes an `IScopedFactory<T>` instead. A `base(null, ...)` call no longer compiles, because `null` fits both constructors: cast it to the parameter type you mean.
 
 ## Legacy `Func<T>` factories
 
