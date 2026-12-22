@@ -29,7 +29,7 @@ public class UserLockoutService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "User {UserId} is locked, but its sessions could not be terminated", user.Id);
+            logger.LogError(ex, "User {UserId} is locked, but their sessions could not be terminated", user.Id);
 
             return IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated());
         }

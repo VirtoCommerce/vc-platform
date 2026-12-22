@@ -28,7 +28,7 @@ public static class CommonErrorDescriber
         return new IdentityError
         {
             Code = nameof(SessionsNotTerminated).ToSnakeCase(),
-            Description = "The user is locked, but its sessions could not be terminated. Repeat the operation.",
+            Description = "The user is locked, but their sessions could not be terminated. Repeat the operation.",
         };
     }
 
