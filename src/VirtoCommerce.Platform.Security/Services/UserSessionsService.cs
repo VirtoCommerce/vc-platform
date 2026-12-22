@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using OpenIddict.Abstractions;
@@ -60,16 +61,29 @@ public class UserSessionsService : IUserSessionsService
 
     public virtual async Task TerminateAllUserSessions(string userId)
     {
+        var failedCount = 0;
+
         var tokens = _tokenManager.FindBySubjectAsync(userId);
         await foreach (var token in tokens)
         {
-            await _tokenManager.TryRevokeAsync(token);
+            if (!await _tokenManager.TryRevokeAsync(token))
+            {
+                failedCount++;
+            }
         }
 
         var authorizations = _authorizationManager.FindBySubjectAsync(userId);
         await foreach (var authorization in authorizations)
         {
-            await _authorizationManager.TryRevokeAsync(authorization);
+            if (!await _authorizationManager.TryRevokeAsync(authorization))
+            {
+                failedCount++;
+            }
+        }
+
+        if (failedCount > 0)
+        {
+            throw new InvalidOperationException($"{failedCount} sessions of the user {userId} could not be terminated");
         }
     }
 
