@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -30,6 +31,7 @@ namespace VirtoCommerce.Platform.Web.Security
     {
         private const string _scpFormActionUriKey = "Content-Security-Policy-Form-Action-Uri";
         private const string _denyFramingKey = "Security-Headers-Deny-Framing";
+        private const string _sandboxKey = "Security-Headers-Sandbox";
         private static readonly ConcurrentDictionary<string, HeaderPolicyCollection> _policyCache = new();
 
         public static IServiceCollection AddSecurityServices(this IServiceCollection services, Action<AuthorizationOptions> setupAction = null)
@@ -199,14 +201,15 @@ namespace VirtoCommerce.Platform.Web.Security
                     var options = context.HttpContext.RequestServices.GetService<IOptions<SecurityHeadersOptions>>().Value;
                     var formActionUri = context.HttpContext.GetScpFormActionUri() ?? string.Empty;
                     var denyFraming = context.HttpContext.Items.ContainsKey(_denyFramingKey);
-                    var cacheKey = denyFraming ? $"{formActionUri} deny-framing" : formActionUri;
+                    var sandbox = context.HttpContext.IsSandboxRequested();
+                    var cacheKey = $"{formActionUri}{(denyFraming ? " deny-framing" : string.Empty)}{(sandbox ? " sandbox" : string.Empty)}";
 
-                    return _policyCache.GetOrAdd(cacheKey, _ => CreateSecurityHeaderPolicies(options, formActionUri, denyFraming));
+                    return _policyCache.GetOrAdd(cacheKey, _ => CreateSecurityHeaderPolicies(options, formActionUri, denyFraming, sandbox));
                 });
             });
         }
 
-        private static HeaderPolicyCollection CreateSecurityHeaderPolicies(SecurityHeadersOptions options, string formActionUri, bool denyFraming)
+        private static HeaderPolicyCollection CreateSecurityHeaderPolicies(SecurityHeadersOptions options, string formActionUri, bool denyFraming, bool sandbox)
         {
             var policies = new HeaderPolicyCollection().AddDefaultSecurityHeaders();
 
@@ -228,6 +231,11 @@ namespace VirtoCommerce.Platform.Web.Security
                 builder.AddObjectSrc().None();
                 builder.AddFormAction().Self().Uri(formActionUri);
                 AddFrameAncestors(builder, options, denyFraming);
+
+                if (sandbox)
+                {
+                    builder.AddSandbox();
+                }
             });
 
             return policies;
@@ -261,6 +269,42 @@ namespace VirtoCommerce.Platform.Web.Security
         public static void DenyFraming(this HttpContext httpContext)
         {
             httpContext.Items[_denyFramingKey] = true;
+        }
+
+        /// <summary>
+        /// The response is a document that must not run script or share the platform's origin when opened:
+        /// its Content-Security-Policy gets the sandbox directive (uploaded content and asset files).
+        /// </summary>
+        public static void SandboxDocument(this HttpContext httpContext)
+        {
+            httpContext.Items[_sandboxKey] = true;
+        }
+
+        /// <summary>
+        /// True when the response must get the sandbox directive: <see cref="SandboxDocument"/> was called, or the endpoint
+        /// already set a Content-Security-Policy with the sandbox directive (for example, a module returning an uploaded
+        /// file). The platform's policy replaces that header when the response starts and keeps the directive.
+        /// </summary>
+        public static bool IsSandboxRequested(this HttpContext httpContext)
+        {
+            if (httpContext.Items.ContainsKey(_sandboxKey))
+            {
+                return true;
+            }
+
+            var policy = httpContext.Response.Headers.ContentSecurityPolicy.ToString();
+
+            return policy
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(directive => GetDirectiveName(directive).Equals("sandbox", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // a directive is its name, then its values separated by spaces
+        private static string GetDirectiveName(string directive)
+        {
+            var separator = directive.IndexOf(' ');
+
+            return separator < 0 ? directive : directive[..separator];
         }
 
         public static string GetScpFormActionUri(this HttpContext httpContext)

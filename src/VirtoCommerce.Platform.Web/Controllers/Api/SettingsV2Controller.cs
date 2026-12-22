@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using VirtoCommerce.Platform.Core;
@@ -80,7 +81,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var result = await _settingsPropertyService.GetValuesAsync(
                 modifiedOnly: modifiedOnly,
                 moduleId: moduleId);
-            return new JsonResult(result, _preserveKeysSettings);
+            return ValuesResult(result);
         }
 
         [HttpPost("global/values")]
@@ -144,7 +145,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 tenantId,
                 modifiedOnly,
                 moduleId);
-            return new JsonResult(result, _preserveKeysSettings);
+            return ValuesResult(result);
         }
 
         [HttpPost("tenant/{tenantType}/{tenantId}/values")]
@@ -226,7 +227,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 userId,
                 modifiedOnly,
                 moduleId);
-            return new JsonResult(result, _preserveKeysSettings);
+            return ValuesResult(result);
         }
 
         [HttpPost("me/values")]
@@ -252,6 +253,20 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             return await SaveValuesAsync(values, nameof(UserProfile), userId, replaceAll);
+        }
+
+        /// <summary>
+        /// The values of secret settings go out as <see cref="SecureSettingValues.Mask"/>; saving the mask back keeps the stored value.
+        /// </summary>
+        private JsonResult ValuesResult(Dictionary<string, object> values)
+        {
+            if (values != null)
+            {
+                var registrar = HttpContext.RequestServices.GetRequiredService<ISettingsRegistrar>();
+                SecureSettingValues.MaskValues(values, registrar.AllRegisteredSettings);
+            }
+
+            return new JsonResult(values, _preserveKeysSettings);
         }
 
         /// <summary>

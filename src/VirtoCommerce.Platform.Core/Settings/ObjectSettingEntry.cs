@@ -37,6 +37,13 @@ namespace VirtoCommerce.Platform.Core.Settings
 
         public object Value { get; set; }
 
+        /// <summary>
+        /// A short keyed fingerprint of the value of a <see cref="SettingValueType.SecureString"/> setting.
+        /// API responses fill it in place of the value, so a reader can tell whether two values differ without seeing them.
+        /// It is not filled in memory and is ignored on save.
+        /// </summary>
+        public string ValueFingerprint { get; set; }
+
         protected override IEnumerable<object> GetEqualityComponents()
         {
             yield return Name;
