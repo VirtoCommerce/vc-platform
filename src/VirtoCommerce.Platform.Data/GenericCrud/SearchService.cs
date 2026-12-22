@@ -118,7 +118,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
             var result = AbstractTypeFactory<GenericSearchResult<string>>.TryCreateInstance();
             result.Results = Array.Empty<string>();
 
-            using var scopedRepository = _repositoryFactory.Create();
+            await using var scopedRepository = _repositoryFactory.Create();
             var query = BuildQuery(scopedRepository.Service, criteria);
             var needExecuteCount = criteria.Take == 0;
 

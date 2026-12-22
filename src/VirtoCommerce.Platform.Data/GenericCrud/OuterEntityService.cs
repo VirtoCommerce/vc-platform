@@ -48,7 +48,7 @@ public abstract class OuterEntityService<TModel, TEntity, TChangingEvent, TChang
 
     public virtual async Task<IList<TModel>> GetByOuterIdsAsync(IList<string> outerIds, string responseGroup = null, bool clone = true)
     {
-        using var scopedRepository = _repositoryFactory.Create();
+        await using var scopedRepository = _repositoryFactory.Create();
 
         var query = GetEntitiesQuery(scopedRepository.Service);
 

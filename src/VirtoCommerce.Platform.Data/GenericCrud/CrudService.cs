@@ -113,7 +113,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
 
         protected virtual async Task<IList<TModel>> GetByIdsNoCache(IList<string> ids, string responseGroup)
         {
-            using var scopedRepository = _repositoryFactory.Create();
+            await using var scopedRepository = _repositoryFactory.Create();
             var repository = scopedRepository.Service;
 
             // Disable DBContext change tracking for better performance
@@ -221,7 +221,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
 
             var originalModels = new List<TModel>();
 
-            using (var scopedRepository = _repositoryFactory.Create())
+            await using (var scopedRepository = _repositoryFactory.Create())
             {
                 var repository = scopedRepository.Service;
                 var existingEntities = await LoadExistingEntities(repository, models);
@@ -310,7 +310,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         {
             var models = await GetAsync(ids);
 
-            using var scopedRepository = _repositoryFactory.Create();
+            await using var scopedRepository = _repositoryFactory.Create();
             var repository = scopedRepository.Service;
 
             // Raise domain events before deletion

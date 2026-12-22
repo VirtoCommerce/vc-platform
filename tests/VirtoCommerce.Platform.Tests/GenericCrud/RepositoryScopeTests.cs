@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MockQueryable.Moq;
@@ -11,8 +12,10 @@ using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Domain;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.GenericCrud;
+using VirtoCommerce.Platform.Data.Extensions;
 using VirtoCommerce.Platform.Data.GenericCrud;
 using VirtoCommerce.Platform.Tests.Common;
+using VirtoCommerce.Platform.Tests.UnitTests;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.GenericCrud;
@@ -103,6 +106,38 @@ public class RepositoryScopeTests
         models.Should().ContainSingle();
         _scopesCreated.Should().Be(2, "one scope finds the ids by outer id, another loads the models");
         _scope.Verify(x => x.Dispose(), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task EveryOperation_FactoryFromPlatformServices_DisposesTheWholeScope()
+    {
+        // Arrange
+        var asyncOnlyServices = new List<ScopedServiceTests.AsyncOnlyService>();
+        var services = new ServiceCollection();
+        services.AddPlatformServices(new ConfigurationBuilder().Build());
+        services.AddScoped<ScopedServiceTests.AsyncOnlyService>();
+        services.AddTransient<ITestRepository>(sp =>
+        {
+            asyncOnlyServices.Add(sp.GetRequiredService<ScopedServiceTests.AsyncOnlyService>());
+            return _repository.Object;
+        });
+        await using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IScopedFactory<ITestRepository>>();
+        var crudService = new ScopedCrudService(factory);
+        var searchService = new ScopedSearchService(factory, CreateCrudService());
+        var outerEntityService = new ScopedOuterEntityService(factory);
+
+        // Act
+        await crudService.GetAsync(["1"]);
+        await crudService.SaveChangesAsync([new TestModel { Id = "1", OuterId = "a", Name = "B" }]);
+        await crudService.DeleteAsync(["1"]);
+        await searchService.SearchAsync(new TestSearchCriteria { Sort = nameof(TestEntity.Name), Take = 10 });
+        await outerEntityService.GetByOuterIdsAsync(["a"]);
+
+        // Assert
+        asyncOnlyServices.Should().HaveCountGreaterThanOrEqualTo(5)
+            .And.OnlyContain(x => x.IsDisposed, "a scope that holds a service implementing only IAsyncDisposable must be disposed asynchronously");
+        _repository.Verify(x => x.Dispose(), Times.Exactly(asyncOnlyServices.Count), "each scope disposes the repository it created");
     }
 
     [Fact]
