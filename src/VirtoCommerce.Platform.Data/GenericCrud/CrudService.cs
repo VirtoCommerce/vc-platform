@@ -46,7 +46,6 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         private readonly bool _isToModelOverridden;
         private readonly bool _isConfigureCacheOverridden;
 
-        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         protected CrudService(Func<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
             : this(repositoryFactory is null ? null : new DelegateScopedFactory<IRepository>(repositoryFactory), platformMemoryCache, eventPublisher)
         {

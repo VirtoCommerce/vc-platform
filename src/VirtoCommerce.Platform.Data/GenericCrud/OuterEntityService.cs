@@ -28,7 +28,6 @@ public abstract class OuterEntityService<TModel, TEntity, TChangingEvent, TChang
 {
     private readonly IScopedFactory<IRepository> _repositoryFactory;
 
-    [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
     protected OuterEntityService(Func<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
         : this(repositoryFactory is null ? null : new DelegateScopedFactory<IRepository>(repositoryFactory), platformMemoryCache, eventPublisher)
     {

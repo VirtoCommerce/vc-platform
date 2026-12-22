@@ -11,12 +11,10 @@ namespace VirtoCommerce.Platform.Tests.GenericCrud
 {
     public class CrudServiceMock : CrudService<TestModel, TestEntity, TestChangeEvent, TestChangedEvent>
     {
-#pragma warning disable VC0016 // Type or member is obsolete
         public CrudServiceMock(Func<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
             : base(repositoryFactory, platformMemoryCache, eventPublisher)
         {
         }
-#pragma warning restore VC0016 // Type or member is obsolete
 
         public int BeforeAndAfterSaveChangesCalled { get; set; }
         public bool SoftDeleteCalled { get; set; }
