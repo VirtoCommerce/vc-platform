@@ -918,9 +918,13 @@ namespace VirtoCommerce.Platform.Web
                 app.UseResponseCompression();
             }
 
+            // Uploaded content and asset files are served without script rights in the platform's origin
+            var staticContentSecurityHeaders = new StaticContentSecurityHeaders(platformOptions.StaticFilesSandboxPaths, webHostEnvironment.WebRootPath);
+
             app.UseStaticFiles(new StaticFileOptions
             {
-                ContentTypeProvider = fileExtensionContentTypeProvider
+                ContentTypeProvider = fileExtensionContentTypeProvider,
+                OnPrepareResponse = staticContentSecurityHeaders.OnPrepareResponse,
             });
 
             app.UseRouting();
