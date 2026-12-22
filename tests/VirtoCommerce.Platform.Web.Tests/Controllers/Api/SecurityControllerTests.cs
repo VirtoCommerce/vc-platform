@@ -2462,11 +2462,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task LockUser_Administrator_WithoutPermission_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", true);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
+            // Act
             var result = await _controller.LockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
             _userLockoutServiceMock.Verify(x => x.LockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
@@ -2852,11 +2855,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task UnlockUser_Administrator_WithoutPermission_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", true);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
+            // Act
             var result = await _controller.UnlockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
             _userLockoutServiceMock.Verify(x => x.UnlockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
@@ -2954,13 +2960,16 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task LockUser_UserOfAnotherAccountType_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", false, "Operator");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityUpdate,
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
+            // Act
             var result = await _controller.LockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, "Manager");
             _userLockoutServiceMock.Verify(x => x.LockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }

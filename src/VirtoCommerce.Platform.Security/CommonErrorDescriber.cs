@@ -23,11 +23,13 @@ public static class CommonErrorDescriber
         };
     }
 
+    public static readonly string SessionsNotTerminatedCode = nameof(SessionsNotTerminated).ToSnakeCase();
+
     public static IdentityError SessionsNotTerminated()
     {
         return new IdentityError
         {
-            Code = nameof(SessionsNotTerminated).ToSnakeCase(),
+            Code = SessionsNotTerminatedCode,
             Description = "The user is locked, but their sessions could not be terminated. Repeat the operation.",
         };
     }

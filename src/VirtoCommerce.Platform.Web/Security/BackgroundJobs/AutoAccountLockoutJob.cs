@@ -111,7 +111,7 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
 
                 var errors = result.Errors;
 
-                if (errors.Any(x => x.Code == CommonErrorDescriber.SessionsNotTerminated().Code))
+                if (errors.Any(x => x.Code == CommonErrorDescriber.SessionsNotTerminatedCode))
                 {
                     _logger.LogWarning(
                         "AutoAccountLockoutJob: user {UserId} {UserName} is locked, but their sessions could not be terminated",

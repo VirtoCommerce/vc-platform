@@ -77,7 +77,7 @@ public class UserLockoutServiceTests
 
         // Assert
         Assert.False(result.Succeeded);
-        Assert.Equal(CommonErrorDescriber.SessionsNotTerminated().Code, result.Errors.Single().Code);
+        Assert.Equal(CommonErrorDescriber.SessionsNotTerminatedCode, result.Errors.Single().Code);
     }
 
     [Fact]

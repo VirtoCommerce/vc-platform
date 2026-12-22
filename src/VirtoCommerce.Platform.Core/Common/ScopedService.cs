@@ -19,7 +19,7 @@ public sealed class ScopedService<T> : IDisposable, IAsyncDisposable
         _scope = scope ?? throw new ArgumentNullException(nameof(scope));
     }
 
-    // Wraps a service that no DI scope owns (legacy Func<T> factories, test doubles):
+    // Wraps a service that no DI scope owns (test doubles):
     // disposing the wrapper disposes the service itself when it is disposable.
     public ScopedService(T service)
     {
