@@ -41,7 +41,7 @@ namespace VirtoCommerce.Platform.Security
 
         public override async Task<Role> FindByNameAsync(string roleName)
         {
-            var cacheKey = CacheKey.With(GetType(), "FindByNameAsync", roleName);
+            var cacheKey = CacheKey.With(GetType(), "FindByNameAsync", NormalizeKey(roleName));
             var result = await _memoryCache.GetOrCreateExclusiveAsync(cacheKey, async (cacheEntry) =>
             {
                 cacheEntry.AddExpirationToken(SecurityCacheRegion.CreateChangeToken());
@@ -76,8 +76,9 @@ namespace VirtoCommerce.Platform.Security
             var result = await base.CreateAsync(role);
             if (result.Succeeded && !role.Permissions.IsNullOrEmpty())
             {
-                var existRole = string.IsNullOrEmpty(role.Id) ?  await base.FindByNameAsync(role.Name) : await base.FindByIdAsync(role.Id);
-                var permissionRoleClaims = role.Permissions.Select(x => new Claim(PlatformConstants.Security.Claims.PermissionClaimType, x.Name));
+                var existRole = string.IsNullOrEmpty(role.Id) ? await base.FindByNameAsync(role.Name) : await base.FindByIdAsync(role.Id);
+                // Keep the permission scopes, as UpdateAsync does
+                var permissionRoleClaims = role.Permissions.Select(x => x.ToClaim(_jsonOptions.SerializerSettings));
                 foreach (var claim in permissionRoleClaims)
                 {
                     //Need to use an existing tracked by EF entity in order to add permissions for role
@@ -94,7 +95,7 @@ namespace VirtoCommerce.Platform.Security
             {
                 throw new ArgumentNullException(nameof(updateRole));
             }
-           
+
             return UpdateInternalAsync(updateRole);
         }
 
@@ -120,7 +121,9 @@ namespace VirtoCommerce.Platform.Security
             {
                 var sourcePermissionClaims = updateRole.Permissions.Select(x => x.ToClaim(_jsonOptions.SerializerSettings)).ToList();
                 var targetPermissionClaims = (await GetClaimsAsync(existRole)).Where(x => x.Type == PlatformConstants.Security.Claims.PermissionClaimType).ToList();
-                var comparer = AnonymousComparer.Create((Claim x) => x.Value);
+                // Ignoring case, as the database compares the claims: a permission sent in another case is no change. Compared
+                // with case, it was added and its stored claim removed, and the removal took both.
+                var comparer = AnonymousComparer.Create((Claim x) => x.Value, StringComparer.OrdinalIgnoreCase);
                 //Add
                 foreach (var sourceClaim in sourcePermissionClaims.Except(targetPermissionClaims, comparer))
                 {

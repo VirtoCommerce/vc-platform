@@ -64,12 +64,13 @@ public class AuthorizationControllerGrantTypeHandlerTests
             claimProviders: [],
             requestHandlers: [],
             grantTypeHandlers: grantTypeHandlers,
+            twoFactorSignInService: null,
             tokenManager: null,
             authorizationService: null,
             externalSignInService: null,
             authorizationManager: null,
             scopeManager: null,
-            authorizationOptions: Options.Create(new AuthorizationOptions()));
+            oauthLoginPathProvider: new OAuthLoginPathProvider(Options.Create(new AuthorizationOptions())));
 
         var httpContext = new DefaultHttpContext();
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Settings;
@@ -56,11 +57,32 @@ namespace VirtoCommerce.Platform.Core
                 public const string Customer = "__customer";
                 public const string Manager = "__manager";
                 public const string Administrator = "__administrator";
+
+                /// <summary>
+                /// The roles the platform gives by the account type and the administrator flag; never stored or assigned.
+                /// </summary>
+                public static readonly IReadOnlyList<string> All = [Customer, Manager, Administrator];
+
+                /// <summary>
+                /// True for a system role name in any case.
+                /// </summary>
+                public static bool IsSystemRole(string roleName)
+                {
+                    return All.ContainsIgnoreCase(roleName);
+                }
             }
 
             public static class Permissions
             {
                 public const string ResetCache = "cache:reset";
+
+                public const string ChangesRead = "platform:changes:read";
+
+                /// <summary>
+                /// Read the operation log (changelog search). Not the same as <see cref="ChangesRead"/>, which only
+                /// gives the cache-change signals that storefront and integration accounts poll.
+                /// </summary>
+                public const string ChangeLogRead = "platform:changelog:read";
 
                 public const string AssetAccess = "platform:asset:access";
                 public const string AssetDelete = "platform:asset:delete";
@@ -101,6 +123,22 @@ namespace VirtoCommerce.Platform.Core
                 public const string SecurityOAuthApplicationsUpdate = "platform:security:oauth_applications:update";
                 public const string SecurityOAuthApplicationsDelete = "platform:security:oauth_applications:delete";
 
+                /// <summary>Create a role (PUT roles for a role that does not exist yet).</summary>
+                public const string SecurityRolesCreate = "platform:security:roles:create";
+                /// <summary>Change an existing role: its name, description and permissions.</summary>
+                public const string SecurityRolesUpdate = "platform:security:roles:update";
+                /// <summary>Delete roles.</summary>
+                public const string SecurityRolesDelete = "platform:security:roles:delete";
+                /// <summary>
+                /// Change the set of roles of a user. Can be limited with <see cref="VirtoCommerce.Platform.Core.Security.RoleScope"/> (role names)
+                /// and <see cref="VirtoCommerce.Platform.Core.Security.AccountTypeScope"/> (account types of the users); without scopes, any role for any user.
+                /// </summary>
+                public const string SecurityUpdateRole = "platform:security:update:role";
+                /// <summary>Change the account type (UserType) of a user.</summary>
+                public const string SecurityUpdateAccountType = "platform:security:update:accounttype";
+                /// <summary>Set or clear the administrator flag, and change administrator accounts.</summary>
+                public const string SecurityUpdateAdministrator = "platform:security:update:administrator";
+
                 public const string BackgroundJobsManage = "background_jobs:manage";
 
                 [Obsolete("Backup/restore moved to the VirtoCommerce.BackupRestore module, which registers this permission. Use VirtoCommerce.BackupRestore.Core.ModuleConstants.Security.Permissions.Access. The constant is kept (with its original value) for backward compatibility.", DiagnosticId = "VC0015", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
@@ -113,6 +151,8 @@ namespace VirtoCommerce.Platform.Core
                 public static string[] AllPermissions { get; } =
                 [
                     ResetCache,
+                    ChangesRead,
+                    ChangeLogRead,
                     AssetAccess, AssetDelete, AssetUpdate, AssetCreate, AssetRead,
                     ModuleQuery, ModuleAccess, ModuleManage,
                     SettingQuery, SettingAccess, SettingUpdate,
@@ -121,6 +161,8 @@ namespace VirtoCommerce.Platform.Core
                     SecurityQuery, SecurityCreate, SecurityAccess, SecurityUpdate, SecurityDelete,
                     SecurityLoginOnBehalf, SecurityVerifyEmail, SecurityConfirmEmail, SecurityGenerateToken, SecurityVerifyToken, SecurityRevokeToken, SecuritySignInLogRead,
                     SecurityOAuthApplicationsCreate, SecurityOAuthApplicationsRead, SecurityOAuthApplicationsUpdate, SecurityOAuthApplicationsDelete,
+                    SecurityRolesCreate, SecurityRolesUpdate, SecurityRolesDelete,
+                    SecurityUpdateRole, SecurityUpdateAccountType, SecurityUpdateAdministrator,
                     BackgroundJobsManage,
                     // platform:export / platform:import / platform:exportImport:access are now registered
                     // by the VirtoCommerce.BackupRestore module (same string values) — see ModuleConstants there.
@@ -334,6 +376,18 @@ namespace VirtoCommerce.Platform.Core
                     DefaultValue = "_none", // fake default value to fix empty dictionary saving issue
                 };
 
+                /// <summary>
+                /// The generated key of the fingerprints that API responses show for secret setting values.
+                /// Used when VirtoCommerce:SecureSettings:FingerprintKey is not configured.
+                /// </summary>
+                public static SettingDescriptor SecureSettingsFingerprintKey { get; } = new SettingDescriptor
+                {
+                    Name = "VirtoCommerce.Platform.Security.SecureSettingsFingerprintKey",
+                    GroupName = "Platform|Security",
+                    ValueType = SettingValueType.SecureString,
+                    IsHidden = true,
+                };
+
                 public static IEnumerable<SettingDescriptor> AllSettings
                 {
                     get
@@ -351,6 +405,7 @@ namespace VirtoCommerce.Platform.Core
                         yield return CronSignInLogCleanupJob;
                         yield return FileExtensionsBlackList;
                         yield return FileExtensionsWhiteList;
+                        yield return SecureSettingsFingerprintKey;
                     }
                 }
             }

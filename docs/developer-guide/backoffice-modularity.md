@@ -10,7 +10,7 @@ Virto Commerce's backoffice has historically come in three flavours:
 
 | Host | Tech | Status |
 |---|---|---|
-| Platform admin (a.k.a. "Commerce Manager") | AngularJS 1.8 | Mature, in production for years |
+| Platform admin (a.k.a. "Commerce Manager") | AngularJS 1.8 | Mature, in production for years. Delivered by the `VirtoCommerce.AdminAngularJs` module — see [Admin UI](./admin-ui.md) |
 | VC-Shell | Vue 3 + Module Federation | Used by Marketplace and other vertical apps |
 | Custom standalone SPAs | Anything (System Operations is Vue 3) | One-off pages served via the platform `<apps>` mechanism |
 
@@ -250,7 +250,9 @@ Each `entry` and `contentFiles` element shares the same `ContentFile` shape:
 
 For `appId == "platform"`, `remote` is omitted; `entry` points at `dist/app.js` and `contentFiles[0]` at `dist/style.css` when shipped.
 
-**Errors:** `401` unauthenticated, `403` user lacks app permission, `404` unknown `appId`.
+**Access:** the endpoint answers anonymous callers, because host apps (the AngularJS admin, Admin Shell) load their plugins before sign-in. A host app that declares a `<permission>` answers `401` to anonymous callers and `403` to callers without that permission. Callers that are not signed-in back-office users (anonymous, storefront customers) get `version` as an empty string on the app and on every plugin; loaders cache files by the per-file `hash`, not by version. This response has its own ETag.
+
+**Errors:** `401` unauthenticated (app with a permission), `403` user lacks app permission, `404` unknown `appId`.
 
 A back-compat alias `POST /api/frontend-modules { appName }` is kept for installations still running pre-migration VC-Shell builds. The alias is **deprecated** — new VC-Shell builds call the canonical `GET /api/apps/{appId}/manifest` directly, and clients should migrate at their own pace. The alias maps to the same `IAppManifestService`, so behaviour is identical; only the URL differs.
 

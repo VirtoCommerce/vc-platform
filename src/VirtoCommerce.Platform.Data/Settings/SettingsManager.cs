@@ -244,11 +244,13 @@ namespace VirtoCommerce.Platform.Data.Settings
 
             var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
 
-            // Ignore unregistered settings, fixed settings, and settings without values
+            // Ignore unregistered settings, fixed settings, settings without values,
+            // and secret settings sent back with the placeholder that API responses carry instead of their value
             var settings = objectSettings
                 .Where(x => _registeredSettingsByNameDict.ContainsKey(x.Name) &&
                             !_fixedSettingsDict.ContainsKey(x.Name) &&
-                            x.ItHasValues)
+                            x.ItHasValues &&
+                            !IsUnchangedSecureValue(x))
                 .ToArray();
 
             // If a setting is forced by configuration, ignore incoming value and restore to config
@@ -296,13 +298,14 @@ namespace VirtoCommerce.Platform.Data.Settings
                     ClearCache(forcedSettings);
                 }
 
-                var settingNames = settings.Select(x => x.Name).Distinct().ToArray();
-
-                var alreadyExistDbSettings = await repository.Settings
-                    .Include(s => s.SettingValues)
-                    .Where(x => settingNames.Contains(x.Name))
-                    .AsSplitQuery()
-                    .ToListAsync();
+                // Only the saved objects' rows, one object at a time: by name alone, a per-object setting (e.g. a user's) would load
+                // every object's row for that name. The match below compares Name, ObjectType and ObjectId, so those couldn't match anyway.
+                var alreadyExistDbSettings = new List<SettingEntity>();
+                foreach (var scope in settings.GroupBy(x => (x.ObjectType, x.ObjectId)))
+                {
+                    var names = scope.Select(x => x.Name).Distinct().ToArray();
+                    alreadyExistDbSettings.AddRange(await repository.GetObjectSettingsByNamesAsync(names, scope.Key.ObjectType, scope.Key.ObjectId));
+                }
 
                 var validator = new ObjectSettingEntryValidator();
 
@@ -347,6 +350,15 @@ namespace VirtoCommerce.Platform.Data.Settings
         }
 
         #endregion ISettingsManager Members
+
+        /// <summary>
+        /// A secret setting whose value is the API placeholder keeps the value already stored.
+        /// The registered descriptor decides whether the setting is secret, not the value type in the request.
+        /// </summary>
+        protected virtual bool IsUnchangedSecureValue(ObjectSettingEntry setting)
+        {
+            return SecureSettingValues.IsSecure(_registeredSettingsByNameDict[setting.Name]) && SecureSettingValues.IsMask(setting.Value);
+        }
 
         protected virtual void ClearCache(IEnumerable<ObjectSettingEntry> objectSettings)
         {

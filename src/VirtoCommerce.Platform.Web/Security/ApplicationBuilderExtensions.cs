@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Threading;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,12 +7,10 @@ using Microsoft.Extensions.DependencyInjection;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
-using VirtoCommerce.Platform.Core.Jobs;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
-using VirtoCommerce.Platform.Security.Handlers;
-using VirtoCommerce.Platform.Web.Security.BackgroundJobs;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Security.Handlers;
 using VirtoCommerce.Platform.Security.SignInLog;
 
 namespace VirtoCommerce.Platform.Web.Security
@@ -27,6 +24,11 @@ namespace VirtoCommerce.Platform.Web.Security
 
             var permissionsProvider = appBuilder.ApplicationServices.GetRequiredService<IPermissionsRegistrar>();
             permissionsProvider.RegisterPermissions(PlatformConstants.Security.Permissions.AllPermissions.Select(x => new Permission() { GroupName = "Platform", Name = x }).ToArray());
+
+            // Role assignment can be limited to roles (by name) and to the account types of the users
+            AbstractTypeFactory<PermissionScope>.RegisterType<RoleScope>();
+            AbstractTypeFactory<PermissionScope>.RegisterType<AccountTypeScope>();
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateRole, new RoleScope(), new AccountTypeScope());
             return appBuilder;
         }
 

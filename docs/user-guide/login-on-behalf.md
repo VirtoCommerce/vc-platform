@@ -60,7 +60,9 @@ filter the sign-in log by the *On behalf* type. The log also shows the live sess
 Reading the sign-in log requires the `platform:security:sign_in_log:read` permission.
 
 !!! warning
-    The `platform:security:loginOnBehalf` permission is not limited to customer accounts. An
-    operator holding it can sign in as any user, including an administrator, and the resulting
-    session carries that user's full permissions. Grant this permission only to trusted support
-    staff. Login on behalf activity is recorded for audit, but it is not restricted.
+    The `platform:security:loginOnBehalf` permission works only when it is assigned with a scope,
+    and the scope limits login on behalf to the accounts that it covers. Without a scope the permission does not allow login on behalf, and neither does the
+    Administrator role. Nobody can log in on behalf of an administrator. When the operator loses
+    the permission or is locked out, their open login on behalf sessions end at the next token
+    refresh. While logged in on behalf of a user, the operator has all permissions of that user,
+    so grant `platform:security:loginOnBehalf` only to trusted support staff.

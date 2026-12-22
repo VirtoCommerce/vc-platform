@@ -11,9 +11,9 @@ using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
+using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
-using VirtoCommerce.Platform.Core.Security.SignInLog;
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace VirtoCommerce.Platform.Web.Security
@@ -72,7 +72,7 @@ namespace VirtoCommerce.Platform.Web.Security
 
             await _eventPublisher.Publish(new BeforeUserLoginEvent(platformUser, externalLoginInfo));
 
-            var externalLoginResult = await _signInManager.ExternalLoginSignInAsync(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey, isPersistent: false);
+            var externalLoginResult = await _signInManager.ExternalLoginSignInAsync(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey, isPersistent: false, bypassTwoFactor: true);
 
             if (externalLoginResult == SignInResult.Failed)
             {
@@ -84,12 +84,6 @@ namespace VirtoCommerce.Platform.Web.Security
             {
                 await PublishSignInAttempt(userName, platformUser, externalLoginInfo.LoginProvider, succeeded: false, SignInFailureReason.LockedOut);
                 return ExternalSignInResult.Fail();
-            }
-
-            if (externalLoginResult == SignInResult.TwoFactorRequired)
-            {
-                await PublishSignInAttempt(userName, platformUser, externalLoginInfo.LoginProvider, succeeded: false, SignInFailureReason.RequiresTwoFactor);
-                throw new NotImplementedException();
             }
 
             await SetLastLoginDate(platformUser);
@@ -150,6 +144,11 @@ namespace VirtoCommerce.Platform.Web.Security
             {
                 var newExternalLogin = new UserLoginInfo(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey, externalLoginInfo.ProviderDisplayName);
                 await _userManager.AddLoginAsync(user, newExternalLogin);
+
+                // The instance in hand predates the new login, and the user is saved again later in the sign-in
+                // (last login date). Saving it as is would remove the login just added, which also changes the
+                // security stamp and so invalidates the cookie this sign-in issues. Reload it to pick the login up.
+                user = await _userManager.FindByIdAsync(user.Id);
             }
 
             return user;
@@ -233,7 +232,8 @@ namespace VirtoCommerce.Platform.Web.Security
                 userRoles = providerConfig.Provider.GetUserRoles();
             }
 
-            return userRoles;
+            // Role names are case-insensitive: "Operator" and "operator" are one role, and adding it twice fails
+            return userRoles?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         private bool TryGetUserInfo(ExternalLoginInfo externalLoginInfo, out string userName, out string userEmail)

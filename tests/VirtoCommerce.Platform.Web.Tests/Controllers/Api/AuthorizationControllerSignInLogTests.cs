@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -22,13 +24,13 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
-using VirtoCommerce.Platform.Core.Security.Events;
+using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
+using VirtoCommerce.Platform.Security.OpenIddict.ClientRegistration;
 using VirtoCommerce.Platform.Web.Controllers.Api;
-using VirtoCommerce.Platform.Web.Security;
 using Xunit;
-using VirtoCommerce.Platform.Core.Security.SignInLog;
 
 namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api;
 
@@ -42,14 +44,18 @@ public class AuthorizationControllerSignInLogTests
     private readonly Mock<IEventPublisher> _eventPublisher = new();
     private readonly Mock<UserManager<ApplicationUser>> _userManager;
     private readonly Mock<SignInManager<ApplicationUser>> _signInManager;
+    private const string Password = "secret";
+    private const string McpResource = "https://platform.example.com/admin/mcp";
+    private readonly ApplicationUser _buyer = new() { Id = "user-1", UserName = "buyer@test.com", StoreId = "B2B-store" };
+    private readonly ApplicationUser _twoFactorBuyer = new() { Id = "user-2", UserName = "mfa-buyer@test.com", StoreId = "B2B-store", TwoFactorEnabled = true };
     private readonly Mock<IAuthorizationService> _authorizationService = new();
     private readonly Mock<IOpenIddictAuthorizationManager> _authorizationManager = new();
     private readonly Mock<OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication>> _applicationManager;
 
     public AuthorizationControllerSignInLogTests()
     {
-        // Only FindByClientIdAsync and GetIdAsync are exercised, and both are overridden below, so the
-        // cache and store are never reached - they exist because the base constructor rejects nulls.
+        // Only FindByClientIdAsync, GetIdAsync and GetPropertiesAsync are exercised, and all are overridden below, so
+        // the cache and store are never reached - they exist because the base constructor rejects nulls.
         _applicationManager = new Mock<OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication>>(
             Mock.Of<IOpenIddictApplicationCache<VirtoOpenIddictEntityFrameworkCoreApplication>>(),
             NullLogger<OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication>>.Instance,
@@ -70,6 +76,9 @@ public class AuthorizationControllerSignInLogTests
         _applicationManager
             .Setup(x => x.GetIdAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("app-1");
+        _applicationManager
+            .Setup(x => x.GetPropertiesAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ImmutableDictionary<string, JsonElement>.Empty);
 
         var authorization = new object();
 
@@ -90,6 +99,10 @@ public class AuthorizationControllerSignInLogTests
         _userManager = new Mock<UserManager<ApplicationUser>>(
             Mock.Of<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
 
+        _userManager
+            .Setup(x => x.IsLockedOutAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync((ApplicationUser u) => u.LockoutEnabled && u.LockoutEnd >= DateTimeOffset.UtcNow);
+
         _signInManager = new Mock<SignInManager<ApplicationUser>>(
             _userManager.Object,
             Mock.Of<IHttpContextAccessor>(),
@@ -100,6 +113,28 @@ public class AuthorizationControllerSignInLogTests
             .Setup(x => x.CreateUserPrincipalAsync(It.IsAny<ApplicationUser>()))
             .ReturnsAsync((ApplicationUser u) => new ClaimsPrincipal(
                 new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, u.Id ?? "x")], "test")));
+
+        // Password sign-ins are answered from the test users: their name, the password and their own two-factor flag.
+        _userManager
+            .Setup(x => x.FindByNameAsync(It.IsAny<string>()))
+            .ReturnsAsync((string userName) => new[] { _buyer, _twoFactorBuyer }.FirstOrDefault(x => x.UserName == userName));
+        _userManager
+            .Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(IdentityResult.Success);
+        _userManager
+            .SetupGet(x => x.SupportsUserTwoFactor)
+            .Returns(true);
+        _userManager
+            .Setup(x => x.GetTwoFactorEnabledAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync((ApplicationUser user) => user.TwoFactorEnabled);
+        _userManager
+            .Setup(x => x.GetValidTwoFactorProvidersAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync([TokenOptions.DefaultEmailProvider]);
+        _signInManager
+            .Setup(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((ApplicationUser _, string password, bool _) => password == Password
+                ? Microsoft.AspNetCore.Identity.SignInResult.Success
+                : Microsoft.AspNetCore.Identity.SignInResult.Failed);
     }
 
     [Fact]
@@ -266,6 +301,34 @@ public class AuthorizationControllerSignInLogTests
     }
 
     [Fact]
+    public async Task Exchange_ImpersonateGrant_TargetLockedOut_PublishesLockedOut()
+    {
+        var operatorUser = new ApplicationUser { Id = "op-1", UserName = "support@virtocommerce.com" };
+
+        var target = new ApplicationUser
+        {
+            Id = "user-1",
+            UserName = "b2badmin@test.com",
+            LockoutEnabled = true,
+            LockoutEnd = DateTime.MaxValue.ToUniversalTime(),
+        };
+
+        var controller = CreateController(operatorUser, permitted: true, targetUserId: "user-1", target: target);
+
+        var result = await controller.Exchange();
+
+        result.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>()
+            .Which.Code.Should().Be("user_is_locked_out");
+
+        var attempt = _published.Should().ContainSingle().Subject;
+        attempt.Succeeded.Should().BeFalse();
+        attempt.FailureReason.Should().Be(SignInFailureReason.LockedOut);
+        attempt.UserId.Should().Be("user-1");
+        attempt.OperatorUserId.Should().Be("op-1");
+    }
+
+    [Fact]
     public async Task Exchange_ImpersonateGrant_PublishesTheSessionIdOfTheAuthorizationItCreates()
     {
         var operatorUser = new ApplicationUser { Id = "op-1", UserName = "support@virtocommerce.com" };
@@ -363,18 +426,155 @@ public class AuthorizationControllerSignInLogTests
     }
 
     [Fact]
-    public async Task Exchange_RefreshToken_WithOperatorClaims_PublishesImpersonation()
+    public async Task Exchange_PasswordGrant_TwoFactorRequired_ReturnsChallengeInsteadOfTokens()
     {
-        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
-        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com");
+        // Arrange
+        var challengeResult = new BadRequestObjectResult("challenge");
+        TokenRequestContext challengedContext = null;
+        var handler = new Mock<ITwoFactorSignInHandler>();
+        handler
+            .Setup(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()))
+            .Callback<TokenRequestContext>(context => challengedContext = context)
+            .ReturnsAsync(challengeResult);
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer), twoFactorSignInHandlers: [handler.Object]);
 
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeSameAs(challengeResult);
+        challengedContext.User.Id.Should().Be(_twoFactorBuyer.Id);
+        challengedContext.SignInResult.Succeeded.Should().BeTrue();
+        challengedContext.DelayedResponse.Should().NotBeNull();
+        _userManager.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        var attempt = _published.Should().ContainSingle().Subject;
+        attempt.Succeeded.Should().BeFalse();
+        attempt.UserId.Should().Be(_twoFactorBuyer.Id);
+        attempt.FailureReason.Should().Be(SignInFailureReason.RequiresTwoFactor);
+        attempt.SignInType.Should().Be(SignInType.Password);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_TwoFactorChallengeSetsFailureReason_PublishesThatReason()
+    {
+        // Arrange
+        var handler = CreateTwoFactorSignInHandler(new BadRequestResult(), failureReason: "CustomReason");
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer), twoFactorSignInHandlers: [handler.Object]);
+
+        // Act
         await controller.Exchange();
 
+        // Assert
+        _published.Should().ContainSingle().Which.FailureReason.Should().Be("CustomReason");
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_TwoFactorNotRequired_IssuesTokens()
+    {
+        // Arrange
+        var handler = CreateTwoFactorSignInHandler(new BadRequestResult());
+        var controller = BuildController(PasswordRequest(_buyer), twoFactorSignInHandlers: [handler.Object]);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.SignInResult>();
+        handler.Verify(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()), Times.Never);
+        _published.Should().ContainSingle().Which.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_TwoFactorRequiredWithoutHandler_RefusesSignIn()
+    {
+        // Arrange
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer));
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        var badRequest = actionResult.Should().BeOfType<BadRequestObjectResult>().Subject;
+        badRequest.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("two_factor_unavailable");
         var attempt = _published.Should().ContainSingle().Subject;
-        attempt.SignInType.Should().Be(SignInType.Impersonation);
-        attempt.OperatorUserId.Should().Be("op-1");
-        attempt.OperatorUserName.Should().Be("support@virtocommerce.com");
-        attempt.Succeeded.Should().BeTrue();
+        attempt.Succeeded.Should().BeFalse();
+        attempt.FailureReason.Should().Be(SignInFailureReason.TwoFactorUnavailable);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_TwoFactorRequired_ChallengesBeforeTheValidators()
+    {
+        // Arrange
+        var challengeResult = new BadRequestObjectResult("challenge");
+        var handler = CreateTwoFactorSignInHandler(challengeResult);
+        var validator = new Mock<ITokenRequestValidator>();
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer), validators: [validator.Object], twoFactorSignInHandlers: [handler.Object]);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeSameAs(challengeResult);
+        validator.Verify(x => x.ValidateAsync(It.IsAny<TokenRequestContext>()), Times.Never);
+        _published.Should().ContainSingle().Which.FailureReason.Should().Be(SignInFailureReason.RequiresTwoFactor);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_WrongPassword_RefusesWithoutStartingTwoFactor()
+    {
+        // Arrange
+        var handler = CreateTwoFactorSignInHandler(new BadRequestResult());
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer, password: "wrong"), twoFactorSignInHandlers: [handler.Object]);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        var badRequest = actionResult.Should().BeOfType<BadRequestObjectResult>().Subject;
+        badRequest.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
+        handler.Verify(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()), Times.Never);
+        _published.Should().ContainSingle().Which.FailureReason.Should().Be(SignInFailureReason.InvalidPassword);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_SeveralTwoFactorHandlers_UsesTheLastRegistered()
+    {
+        // Arrange
+        var firstHandler = CreateTwoFactorSignInHandler(new BadRequestObjectResult("first"));
+        var lastHandler = CreateTwoFactorSignInHandler(new BadRequestObjectResult("last"));
+        var controller = BuildController(PasswordRequest(_twoFactorBuyer), twoFactorSignInHandlers: [firstHandler.Object, lastHandler.Object]);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be("last");
+        firstHandler.Verify(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, null)]
+    [InlineData(false, false, false, SignInFailureReason.Forbidden)]
+    [InlineData(true, true, false, SignInFailureReason.Forbidden)]
+    [InlineData(true, false, false, SignInFailureReason.Forbidden)]
+    public async Task Exchange_RefreshToken_WithOperatorClaims_SucceedsOnlyWhileOperatorAllowed(bool isOperatorDeleted, bool isLoginOnBehalfAllowed, bool expectedSucceeded, string expectedFailureReason)
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-1", UserName = "b2badmin@test.com" };
+        var controller = BuildRefreshController(user, operatorUserId: "op-1", operatorUserName: "support@virtocommerce.com", isOperatorDeleted: isOperatorDeleted, isLoginOnBehalfAllowed: isLoginOnBehalfAllowed);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        Assert.Equal(expectedSucceeded, result is Microsoft.AspNetCore.Mvc.SignInResult);
+
+        var attempt = Assert.Single(_published);
+        Assert.Equal(expectedSucceeded, attempt.Succeeded);
+        Assert.Equal(expectedFailureReason, attempt.FailureReason);
+        Assert.Equal(SignInType.Impersonation, attempt.SignInType);
+        Assert.Equal("op-1", attempt.OperatorUserId);
+        Assert.Equal("support@virtocommerce.com", attempt.OperatorUserName);
     }
 
     [Fact]
@@ -389,10 +589,147 @@ public class AuthorizationControllerSignInLogTests
         _published.Should().BeEmpty();
     }
 
-    private AuthorizationController BuildRefreshController(ApplicationUser user, string operatorUserId, string operatorUserName)
+    [Fact]
+    public async Task Exchange_RefreshToken_LockedOutUser_ReturnsTemporaryLockoutError()
+    {
+        var user = new ApplicationUser
+        {
+            Id = "user-1",
+            UserName = "b2badmin@test.com",
+            LockoutEnabled = true,
+            LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15),
+        };
+
+        var controller = BuildRefreshController(user, operatorUserId: null, operatorUserName: null);
+
+        var result = await controller.Exchange();
+
+        result.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>()
+            .Which.Code.Should().Be("user_is_temporary_locked_out");
+    }
+
+    [Fact]
+    public async Task Exchange_RefreshTokenOfSelfRegisteredClientForResourceNoLongerAllowed_ReturnsResourceNotAllowed()
+    {
+        // Arrange
+        SetUpSelfRegisteredApplication(hasResourcePermission: false);
+        var controller = BuildRefreshController(_buyer, operatorUserId: null, operatorUserName: null, tokenResources: [McpResource], requestResources: [McpResource]);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        var response = result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<TokenResponse>().Subject;
+        response.Error.Should().Be(OpenIddictConstants.Errors.InvalidGrant);
+        response.Code.Should().Be("resource_not_allowed");
+    }
+
+    [Fact]
+    public async Task Exchange_RefreshTokenOfSelfRegisteredClientWithoutRequestedResource_ChecksResourcesOfToken()
+    {
+        // Arrange
+        SetUpSelfRegisteredApplication(hasResourcePermission: false);
+        var controller = BuildRefreshController(_buyer, operatorUserId: null, operatorUserName: null, tokenResources: [McpResource]);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        result.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>()
+            .Which.Code.Should().Be("resource_not_allowed");
+        _applicationManager.Verify(x => x.GetPermissionsAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Exchange_RefreshTokenOfSelfRegisteredClientForAllowedResource_SignsIn()
+    {
+        // Arrange
+        SetUpSelfRegisteredApplication(hasResourcePermission: true);
+        var controller = BuildRefreshController(_buyer, operatorUserId: null, operatorUserName: null, tokenResources: [McpResource], requestResources: [McpResource]);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        result.Should().BeOfType<Microsoft.AspNetCore.Mvc.SignInResult>();
+    }
+
+    [Fact]
+    public async Task Exchange_RefreshTokenOfAdminRegisteredClient_ResourcesAreNotChecked()
+    {
+        // Arrange
+        var controller = BuildRefreshController(_buyer, operatorUserId: null, operatorUserName: null, tokenResources: [McpResource], requestResources: [McpResource]);
+
+        // Act
+        var result = await controller.Exchange();
+
+        // Assert
+        result.Should().BeOfType<Microsoft.AspNetCore.Mvc.SignInResult>();
+        _applicationManager.Verify(x => x.GetPermissionsAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SignIn_EmptyBody_ReturnsBadRequest()
+    {
+        // Arrange
+        var controller = BuildController(new OpenIddictRequest());
+
+        // Act
+        var result = await controller.SignIn(parameters: null);
+
+        // Assert
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _published.Should().BeEmpty();
+    }
+
+    private static OpenIddictRequest PasswordRequest(ApplicationUser user, string password = Password)
+    {
+        return new OpenIddictRequest
+        {
+            GrantType = OpenIddictConstants.GrantTypes.Password,
+            Username = user.UserName,
+            Password = password,
+            ClientId = "frontend",
+        };
+    }
+
+    private static Mock<ITwoFactorSignInHandler> CreateTwoFactorSignInHandler(ActionResult challengeResult, string failureReason = null)
+    {
+        var handler = new Mock<ITwoFactorSignInHandler>();
+        handler
+            .Setup(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()))
+            .Callback<TokenRequestContext>(context => context.FailureReason = failureReason)
+            .ReturnsAsync(challengeResult);
+
+        return handler;
+    }
+
+    private void SetUpSelfRegisteredApplication(bool hasResourcePermission)
+    {
+        _applicationManager
+            .Setup(x => x.GetPropertiesAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ImmutableDictionary<string, JsonElement>.Empty.Add(SelfRegisteredClientConstants.RegistrationProperty,
+                JsonSerializer.SerializeToElement(SelfRegisteredClientConstants.ClientIdMetadataDocument)));
+        _applicationManager
+            .Setup(x => x.GetPermissionsAsync(It.IsAny<VirtoOpenIddictEntityFrameworkCoreApplication>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(hasResourcePermission ? [OpenIddictConstants.Permissions.Prefixes.Resource + McpResource] : []);
+    }
+
+    private AuthorizationController BuildRefreshController(ApplicationUser user, string operatorUserId, string operatorUserName,
+        string[] tokenResources = null, string[] requestResources = null, bool isOperatorDeleted = false, bool isLoginOnBehalfAllowed = true)
     {
         _userManager.Setup(x => x.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(user);
         _signInManager.Setup(x => x.CanSignInAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(true);
+
+        _userManager
+            .Setup(x => x.FindByIdAsync(It.IsAny<string>()))
+            .ReturnsAsync((string id) => id == operatorUserId && !isOperatorDeleted ? new ApplicationUser { Id = operatorUserId, UserName = operatorUserName } : null);
+
+        _authorizationService
+            .Setup(x => x.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object>(), It.IsAny<IEnumerable<IAuthorizationRequirement>>()))
+            .ReturnsAsync(isLoginOnBehalfAllowed ? AuthorizationResult.Success() : AuthorizationResult.Failed());
 
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.Id) };
         if (operatorUserId != null)
@@ -402,6 +739,10 @@ public class AuthorizationControllerSignInLogTests
         }
 
         var refreshPrincipal = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+        if (tokenResources != null)
+        {
+            refreshPrincipal.SetResources(tokenResources);
+        }
 
         var authService = new Mock<IAuthenticationService>();
         authService
@@ -416,6 +757,7 @@ public class AuthorizationControllerSignInLogTests
         {
             GrantType = OpenIddictConstants.GrantTypes.RefreshToken,
             ClientId = "frontend",
+            Resources = requestResources?.ToImmutableArray(),
         });
 
         controller.ControllerContext.HttpContext.RequestServices = services.BuildServiceProvider();
@@ -472,7 +814,8 @@ public class AuthorizationControllerSignInLogTests
     private AuthorizationController BuildController(
         OpenIddictRequest request,
         IEnumerable<Claim> principalClaims = null,
-        IEnumerable<ITokenRequestValidator> validators = null)
+        IEnumerable<ITokenRequestValidator> validators = null,
+        IEnumerable<ITwoFactorSignInHandler> twoFactorSignInHandlers = null)
     {
         var controller = new AuthorizationController(
             applicationManager: _applicationManager.Object,
@@ -484,6 +827,7 @@ public class AuthorizationControllerSignInLogTests
             claimProviders: [],
             requestHandlers: [],
             grantTypeHandlers: [],
+            twoFactorSignInService: new TwoFactorSignInService(_userManager.Object, [], twoFactorSignInHandlers ?? []),
             // The audited branches never touch the token manager, and the constructor only assigns
             // fields. Passing null keeps this harness off OpenIddict's internal store plumbing.
             tokenManager: null,
@@ -491,7 +835,7 @@ public class AuthorizationControllerSignInLogTests
             externalSignInService: Mock.Of<IExternalSignInService>(),
             authorizationManager: _authorizationManager.Object,
             scopeManager: Mock.Of<IOpenIddictScopeManager>(),
-            authorizationOptions: Options.Create(new Core.Security.AuthorizationOptions()));
+            oauthLoginPathProvider: new OAuthLoginPathProvider(Options.Create(new Core.Security.AuthorizationOptions())));
 
         var claims = new List<Claim> { new(ClaimTypes.Name, "operator") };
         claims.AddRange(principalClaims ?? []);

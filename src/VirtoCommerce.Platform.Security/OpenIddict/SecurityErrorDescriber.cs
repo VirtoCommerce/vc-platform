@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Security;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace VirtoCommerce.Platform.Security.OpenIddict
@@ -11,6 +14,23 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             Code = nameof(LoginFailed).ToSnakeCase(),
             ErrorDescription = "Login attempt failed. Please check your credentials."
         };
+
+        public static TokenResponse GetLockoutError(ApplicationUser user)
+        {
+            return user.LockoutEnd == DateTime.MaxValue.ToUniversalTime()
+                ? UserIsLockedOut()
+                : UserIsTemporaryLockedOut();
+        }
+
+        public static TokenResponse MissingParameters(IEnumerable<string> parameters)
+        {
+            return new TokenResponse
+            {
+                Error = Errors.InvalidRequest,
+                Code = nameof(MissingParameters).ToSnakeCase(),
+                ErrorDescription = $"Missing required parameters: {string.Join(", ", parameters)}.",
+            };
+        }
 
         public static TokenResponse UserIsLockedOut() => new()
         {
@@ -54,6 +74,13 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             ErrorDescription = "The user is no longer allowed to sign in."
         };
 
+        public static TokenResponse TwoFactorUnavailable() => new()
+        {
+            Error = Errors.InvalidGrant,
+            Code = nameof(TwoFactorUnavailable).ToSnakeCase(),
+            ErrorDescription = "The user requires two-factor authentication, but no two-factor sign-in is available."
+        };
+
         public static TokenResponse InvalidClient() => new()
         {
             Error = Errors.InvalidClient,
@@ -66,6 +93,13 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             Error = Errors.InvalidTarget,
             Code = nameof(InvalidTarget).ToSnakeCase(),
             ErrorDescription = "The requested resource was not granted by the original authorization.",
+        };
+
+        public static TokenResponse ResourceNotAllowed() => new()
+        {
+            Error = Errors.InvalidGrant,
+            Code = nameof(ResourceNotAllowed).ToSnakeCase(),
+            ErrorDescription = "The client is no longer allowed to use the resource of this token.",
         };
 
         public static TokenResponse UnsupportedGrantType() => new()
