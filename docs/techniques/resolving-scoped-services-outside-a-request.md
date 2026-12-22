@@ -47,7 +47,7 @@ Each operation that reaches the data source (`GetAsync` and `SearchAsync` on a c
 
 ## Compatibility of the `Func<IRepository>` constructors
 
-The generic bases keep their `Func<IRepository>` constructors, marked `[Obsolete]`; they wrap the `Func<T>` in a `DelegateScopedFactory<T>` and forward to the new constructor. A service that still passes a `Func<T>` to `base(...)` keeps binding at runtime, so already-built modules and customizations are unaffected. Rebuilt, it gets the deprecation warning until it passes an `IScopedFactory<T>` instead. A `base(null, ...)` call no longer compiles, because `null` fits both constructors: cast it to the parameter type you mean.
+The generic bases keep their `Func<IRepository>` constructors; they wrap the `Func<T>` in a `DelegateScopedFactory<T>` and forward to the new constructor. A service that still passes a `Func<T>` to `base(...)` keeps compiling and working as before, and so does a module built against an earlier platform version, but the scope its legacy factory creates is still left to the garbage collector: pass an `IScopedFactory<T>` to release it. A `base(null, ...)` call no longer compiles, because `null` fits both constructors: cast it to the parameter type you mean.
 
 ## Legacy `Func<T>` factories
 
