@@ -58,6 +58,20 @@ public class ScopedServiceTests
     }
 
     [Fact]
+    public void Create_FactoryOfDerivedServiceUsedAsFactoryOfBaseService_ResolvesDerivedService()
+    {
+        // Arrange
+        using var provider = BuildProvider();
+        IScopedFactory<object> factory = provider.GetRequiredService<IScopedFactory<Service>>();
+
+        // Act
+        using var scoped = factory.Create();
+
+        // Assert
+        scoped.Service.Should().BeOfType<Service>();
+    }
+
+    [Fact]
     public void ServiceProvider_ResolvesFromTheSameScopeAsService()
     {
         // Arrange

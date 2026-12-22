@@ -6,7 +6,7 @@ namespace VirtoCommerce.Platform.Core.Common;
 
 // A service resolved from a DI scope of its own. Disposing the wrapper disposes the scope,
 // and with it the service and everything else the scope created.
-public sealed class ScopedService<T> : IDisposable, IAsyncDisposable
+public sealed class ScopedService<T> : IScopedService<T>
     where T : class
 {
     // Null when no scope owns the service; the wrapper then owns the instance itself.
