@@ -21,29 +21,19 @@ namespace VirtoCommerce.Platform.Security.Services
     {
         private static readonly TimeSpan _missingApiKeyExpiration = TimeSpan.FromSeconds(30);
 
-        private readonly IScopedFactory<ISecurityRepository> _repositoryFactory;
+        private readonly Func<ISecurityRepository> _repositoryFactory;
         private readonly IPlatformMemoryCache _memoryCache;
         private readonly IApiKeyHasher _hasher;
         private readonly IApiKeyGenerator _generator;
 
-        [Obsolete("Use the constructor that takes IScopedFactory<T>, IApiKeyHasher and IApiKeyGenerator: this one ignores the hasher and generator registered in DI.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-        protected UserApiKeyService(Func<ISecurityRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
-            : this(new DelegateScopedFactory<ISecurityRepository>(repositoryFactory), memoryCache, new Sha256ApiKeyHasher(), new DefaultApiKeyGenerator())
-        {
-        }
-
-        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-        protected UserApiKeyService(
-            Func<ISecurityRepository> repositoryFactory,
-            IPlatformMemoryCache memoryCache,
-            IApiKeyHasher hasher,
-            IApiKeyGenerator generator)
-            : this(new DelegateScopedFactory<ISecurityRepository>(repositoryFactory), memoryCache, hasher, generator)
+        [Obsolete("Use the constructor that takes IApiKeyHasher and IApiKeyGenerator: this one ignores the hasher and generator registered in DI.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
+        public UserApiKeyService(Func<ISecurityRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
+            : this(repositoryFactory, memoryCache, new Sha256ApiKeyHasher(), new DefaultApiKeyGenerator())
         {
         }
 
         public UserApiKeyService(
-            IScopedFactory<ISecurityRepository> repositoryFactory,
+            Func<ISecurityRepository> repositoryFactory,
             IPlatformMemoryCache memoryCache,
             IApiKeyHasher hasher,
             IApiKeyGenerator generator)
@@ -69,8 +59,7 @@ namespace VirtoCommerce.Platform.Security.Services
             {
                 cacheEntry.AddExpirationToken(ApiKeyCacheRegion.CreateChangeToken());
 
-                using var scopedRepository = _repositoryFactory.Create();
-                var repository = scopedRepository.Service;
+                using var repository = _repositoryFactory();
 
                 var entity = await repository.UserApiKeys
                     .Where(x => x.ApiKeyHash == apiKeyHash)
@@ -118,9 +107,8 @@ namespace VirtoCommerce.Platform.Security.Services
             {
                 //Add cache  expiration token
                 cacheEntry.AddExpirationToken(ApiKeyCacheRegion.CreateChangeToken());
-                using (var scopedRepository = _repositoryFactory.Create())
+                using (var repository = _repositoryFactory())
                 {
-                    var repository = scopedRepository.Service;
                     var result = await repository.UserApiKeys.Where(x => x.UserId == userId)
                                                         .AsNoTracking()
                                                         .ToArrayAsync();
@@ -141,9 +129,8 @@ namespace VirtoCommerce.Platform.Security.Services
             {
                 //Add cache  expiration token
                 cacheEntry.AddExpirationToken(ApiKeyCacheRegion.CreateChangeToken());
-                using (var scopedRepository = _repositoryFactory.Create())
+                using (var repository = _repositoryFactory())
                 {
-                    var repository = scopedRepository.Service;
                     var result = await repository.UserApiKeys.Where(x => ids.Contains(x.Id))
                                                              .AsNoTracking()
                                                              .ToArrayAsync();
@@ -174,9 +161,8 @@ namespace VirtoCommerce.Platform.Security.Services
             }
 
             var pkMap = new PrimaryKeyResolvingMap();
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 var ids = apiKeys.Where(x => !x.IsTransient()).Select(x => x.Id).Distinct().ToArray();
                 var apiKeysEntities = await repository.UserApiKeys.Where(x => ids.Contains(x.Id))
                                                                   .ToArrayAsync();
@@ -221,8 +207,8 @@ namespace VirtoCommerce.Platform.Security.Services
                 catch (DbUpdateException ex)
                 {
                     // Another save took one of these values between the check above and this commit.
-                    using var checkRepository = _repositoryFactory.Create();
-                    if (await IsAnyHashTakenAsync(checkRepository.Service, hashes, ids))
+                    using var checkRepository = _repositoryFactory();
+                    if (await IsAnyHashTakenAsync(checkRepository, hashes, ids))
                     {
                         throw new ApiKeyConflictException(ex);
                     }
@@ -322,9 +308,8 @@ namespace VirtoCommerce.Platform.Security.Services
                 throw new ArgumentNullException(nameof(ids));
             }
 
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 foreach (var id in ids)
                 {
                     var apiKey = new UserApiKeyEntity { Id = id };

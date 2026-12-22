@@ -14,16 +14,10 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
 {
     public class DynamicPropertyService : IDynamicPropertyService, IDynamicPropertyRegistrar
     {
-        private readonly IScopedFactory<IPlatformRepository> _repositoryFactory;
+        private readonly Func<IPlatformRepository> _repositoryFactory;
         private readonly IPlatformMemoryCache _memoryCache;
 
-        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-        protected DynamicPropertyService(Func<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
-            : this(new DelegateScopedFactory<IPlatformRepository>(repositoryFactory), memoryCache)
-        {
-        }
-
-        public DynamicPropertyService(IScopedFactory<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
+        public DynamicPropertyService(Func<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
         {
             _repositoryFactory = repositoryFactory;
             _memoryCache = memoryCache;
@@ -56,9 +50,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
             {
                 //Add cache  expiration token
                 cacheEntry.AddExpirationToken(DynamicPropertiesCacheRegion.CreateChangeToken());
-                using (var scopedRepository = _repositoryFactory.Create())
+                using (var repository = _repositoryFactory())
                 {
-                    var repository = scopedRepository.Service;
                     //Optimize performance and CPU usage
                     repository.DisableChangesTracking();
 
@@ -75,9 +68,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
                 throw new ArgumentNullException(nameof(properties));
             }
             var pkMap = new PrimaryKeyResolvingMap();
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 var dbExistProperties = (await repository.GetDynamicPropertiesForTypesAsync(properties.Select(x => x.ObjectType).Distinct().ToArray())).ToList();
                 foreach (var property in properties)
                 {
@@ -107,9 +99,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
                 throw new ArgumentNullException(nameof(propertyIds));
             }
 
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 var properties = repository.DynamicProperties.Where(p => propertyIds.Contains(p.Id))
                                            .ToList();
 

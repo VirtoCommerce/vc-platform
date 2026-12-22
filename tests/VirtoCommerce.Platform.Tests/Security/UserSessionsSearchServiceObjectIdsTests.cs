@@ -12,7 +12,6 @@ using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Security.SignInLog;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -67,6 +66,6 @@ public class UserSessionsSearchServiceObjectIdsTests
         var repository = new Mock<ISecurityRepository>();
         repository.Setup(x => x.UserSignInLogs).Returns(new List<UserSignInLogEntity>().BuildMock());
 
-        return new UserSessionsSearchService(tokenManager.Object, ScopedFactoryStub.Of(repository.Object));
+        return new UserSessionsSearchService(tokenManager.Object, () => repository.Object);
     }
 }

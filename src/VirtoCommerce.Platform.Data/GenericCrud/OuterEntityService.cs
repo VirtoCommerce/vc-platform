@@ -26,7 +26,13 @@ public abstract class OuterEntityService<TModel, TEntity, TChangingEvent, TChang
     where TChangingEvent : GenericChangedEntryEvent<TModel>
     where TChangedEvent : GenericChangedEntryEvent<TModel>
 {
-    private readonly Func<IRepository> _repositoryFactory;
+    private readonly IScopedFactory<IRepository> _repositoryFactory;
+
+    [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
+    protected OuterEntityService(Func<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
+        : this(repositoryFactory is null ? null : new DelegateScopedFactory<IRepository>(repositoryFactory), platformMemoryCache, eventPublisher)
+    {
+    }
 
     /// <summary>
     /// Construct new OuterEntityService
@@ -34,7 +40,7 @@ public abstract class OuterEntityService<TModel, TEntity, TChangingEvent, TChang
     /// <param name="repositoryFactory">Repository factory to get access to the data source</param>
     /// <param name="platformMemoryCache">The cache used to temporarily store returned values</param>
     /// <param name="eventPublisher">The publisher to propagate platform-wide events (TChangingEvent, TChangedEvent)</param>
-    protected OuterEntityService(Func<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
+    protected OuterEntityService(IScopedFactory<IRepository> repositoryFactory, IPlatformMemoryCache platformMemoryCache, IEventPublisher eventPublisher)
         : base(repositoryFactory, platformMemoryCache, eventPublisher)
     {
         _repositoryFactory = repositoryFactory;
@@ -42,9 +48,9 @@ public abstract class OuterEntityService<TModel, TEntity, TChangingEvent, TChang
 
     public virtual async Task<IList<TModel>> GetByOuterIdsAsync(IList<string> outerIds, string responseGroup = null, bool clone = true)
     {
-        using var repository = _repositoryFactory();
+        using var scopedRepository = _repositoryFactory.Create();
 
-        var query = GetEntitiesQuery(repository);
+        var query = GetEntitiesQuery(scopedRepository.Service);
 
         query = outerIds.Count == 1
             ? query.Where(x => x.OuterId.Equals(outerIds[0]))

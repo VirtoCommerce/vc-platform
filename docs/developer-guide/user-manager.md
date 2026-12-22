@@ -9,7 +9,7 @@ The custom User Manager is registered in the DI as the **UserManager<Application
 services.TryAddScoped<UserManager<ApplicationUser>, CustomUserManager>();
 ```
 
-The platform registers `IScopedFactory<T>` once as an open generic, so `IScopedFactory<UserManager<ApplicationUser>>` can be injected anywhere without further registration. Each `Create()` call resolves the manager in a DI scope of its own and returns a `ScopedService<T>`; disposing that wrapper disposes the scope, and with it the manager and its security `DbContext`. See [Resolving scoped services outside a request](../techniques/resolving-scoped-services-outside-a-request.md) for the general pattern.
+The platform registers `IScopedFactory<T>` once as an open generic, so `IScopedFactory<UserManager<ApplicationUser>>` can be injected anywhere without further registration. Each `Create()` call resolves the manager in a DI scope of its own and returns an `IScopedService<T>`; disposing that wrapper disposes the scope, and with it the manager and its security `DbContext`. See [Resolving scoped services outside a request](../techniques/resolving-scoped-services-outside-a-request.md) for the general pattern.
 
 The older `Func<UserManager<ApplicationUser>>` registration is still present for compatibility, but it does not release the scope it creates.
 
@@ -27,7 +27,7 @@ public void Initialize(IServiceCollection serviceCollection)
 **CustomRoleManager** is registered in the same way.
 
 ## Usage
-You can get both user and role managers by adding `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `ScopedService<T>` releases the manager together with its security `DbContext`:
+You can get both user and role managers by adding `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `IScopedService<T>` releases the manager together with its security `DbContext`:
 
 ```csharp
     public class MyCoolService 

@@ -30,9 +30,19 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         where TEntity : class, IEntity, IDataEntity<TEntity, TModel>
     {
         private readonly IPlatformMemoryCache _platformMemoryCache;
-        private readonly Func<IRepository> _repositoryFactory;
+        private readonly IScopedFactory<IRepository> _repositoryFactory;
         private readonly ICrudService<TModel> _crudService;
         private readonly CrudOptions _crudOptions;
+
+        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
+        protected SearchService(
+            Func<IRepository> repositoryFactory,
+            IPlatformMemoryCache platformMemoryCache,
+            ICrudService<TModel> crudService,
+            IOptions<CrudOptions> crudOptions)
+            : this(repositoryFactory is null ? null : new DelegateScopedFactory<IRepository>(repositoryFactory), platformMemoryCache, crudService, crudOptions)
+        {
+        }
 
         /// <summary>
         /// Construct new SearchService
@@ -42,7 +52,7 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         /// <param name="crudService">Crud service to get service-layer model instances (a descendant of <see cref="ICrudService{TModel}"/>)</param>
         /// <param name="crudOptions">Result window settings</param>
         protected SearchService(
-            Func<IRepository> repositoryFactory,
+            IScopedFactory<IRepository> repositoryFactory,
             IPlatformMemoryCache platformMemoryCache,
             ICrudService<TModel> crudService,
             IOptions<CrudOptions> crudOptions)
@@ -108,8 +118,8 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
             var result = AbstractTypeFactory<GenericSearchResult<string>>.TryCreateInstance();
             result.Results = Array.Empty<string>();
 
-            using var repository = _repositoryFactory();
-            var query = BuildQuery(repository, criteria);
+            using var scopedRepository = _repositoryFactory.Create();
+            var query = BuildQuery(scopedRepository.Service, criteria);
             var needExecuteCount = criteria.Take == 0;
 
             if (criteria.Take > 0)

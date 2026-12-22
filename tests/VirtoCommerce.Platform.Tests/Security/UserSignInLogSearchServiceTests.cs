@@ -10,7 +10,6 @@ using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.SignInLog;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -302,7 +301,7 @@ public class UserSignInLogSearchServiceTests
                 PlatformConstants.Settings.Security.SignInLogEnabled.Name, null, null))
             .ReturnsAsync(new ObjectSettingEntry { Value = false });
 
-        var service = new UserSignInLogSearchService(ScopedFactoryStub.Of(repository.Object), settings.Object);
+        var service = new UserSignInLogSearchService(() => repository.Object, settings.Object);
 
         var stats = await service.GetStats(new UserSignInLogSearchCriteria());
 
@@ -607,6 +606,6 @@ public class UserSignInLogSearchServiceTests
                 PlatformConstants.Settings.Security.SignInLogEnabled.Name, null, null))
             .ReturnsAsync(new ObjectSettingEntry { Value = true });
 
-        return new UserSignInLogSearchService(ScopedFactoryStub.Of(repository.Object), settings.Object);
+        return new UserSignInLogSearchService(() => repository.Object, settings.Object);
     }
 }

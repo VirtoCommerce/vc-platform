@@ -14,16 +14,10 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
 {
     public class DynamicPropertyDictionaryItemsService : IDynamicPropertyDictionaryItemsService
     {
-        private readonly IScopedFactory<IPlatformRepository> _repositoryFactory;
+        private readonly Func<IPlatformRepository> _repositoryFactory;
         private readonly IPlatformMemoryCache _memoryCache;
 
-        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-        protected DynamicPropertyDictionaryItemsService(Func<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
-            : this(new DelegateScopedFactory<IPlatformRepository>(repositoryFactory), memoryCache)
-        {
-        }
-
-        public DynamicPropertyDictionaryItemsService(IScopedFactory<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
+        public DynamicPropertyDictionaryItemsService(Func<IPlatformRepository> repositoryFactory, IPlatformMemoryCache memoryCache)
         {
             _repositoryFactory = repositoryFactory;
             _memoryCache = memoryCache;
@@ -35,9 +29,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
             return _memoryCache.GetOrCreateExclusiveAsync(cacheKey, async (cacheEntry) =>
             {
                 cacheEntry.AddExpirationToken(DynamicPropertiesCacheRegion.CreateChangeToken());
-                using (var scopedRepository = _repositoryFactory.Create())
+                using (var repository = _repositoryFactory())
                 {
-                    var repository = scopedRepository.Service;
                     //Optimize performance and CPU usage
                     repository.DisableChangesTracking();
 
@@ -58,9 +51,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
                 throw new InvalidCollectionItemException("One or more items in the collection have a null or empty Name.");
             }
 
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 var dbExistItems = await repository.GetDynamicPropertyDictionaryItemByIdsAsync(items.Where(x => !x.IsTransient()).Select(x => x.Id).ToArray());
                 foreach (var item in items)
                 {
@@ -89,9 +81,8 @@ namespace VirtoCommerce.Platform.Data.DynamicProperties
                 throw new ArgumentNullException(nameof(itemIds));
             }
 
-            using (var scopedRepository = _repositoryFactory.Create())
+            using (var repository = _repositoryFactory())
             {
-                var repository = scopedRepository.Service;
                 var items = repository.DynamicPropertyDictionaryItems
                     .Where(v => itemIds.Contains(v.Id))
                     .ToList();

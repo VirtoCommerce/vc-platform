@@ -38,16 +38,10 @@ public class UserSignInLogSearchService : IUserSignInLogSearchService
     private static readonly Expression<Func<UserSignInLogEntity, bool>> FailedAttempt =
         x => !x.Succeeded && x.FailureReason != SignInFailureReason.RequiresTwoFactor;
 
-    private readonly IScopedFactory<ISecurityRepository> _repositoryFactory;
+    private readonly Func<ISecurityRepository> _repositoryFactory;
     private readonly ISettingsManager _settingsManager;
 
-    [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-    protected UserSignInLogSearchService(Func<ISecurityRepository> repositoryFactory, ISettingsManager settingsManager)
-        : this(new DelegateScopedFactory<ISecurityRepository>(repositoryFactory), settingsManager)
-    {
-    }
-
-    public UserSignInLogSearchService(IScopedFactory<ISecurityRepository> repositoryFactory, ISettingsManager settingsManager)
+    public UserSignInLogSearchService(Func<ISecurityRepository> repositoryFactory, ISettingsManager settingsManager)
     {
         _repositoryFactory = repositoryFactory;
         _settingsManager = settingsManager;
@@ -57,8 +51,7 @@ public class UserSignInLogSearchService : IUserSignInLogSearchService
     {
         var result = AbstractTypeFactory<UserSignInLogSearchResult>.TryCreateInstance();
 
-        using var scopedRepository = _repositoryFactory.Create();
-        var repository = scopedRepository.Service;
+        using var repository = _repositoryFactory();
 
         var query = BuildQuery(repository, criteria);
 
@@ -82,8 +75,7 @@ public class UserSignInLogSearchService : IUserSignInLogSearchService
 
     public virtual async Task<UserSignInLogStats> GetStats(UserSignInLogSearchCriteria criteria)
     {
-        using var scopedRepository = _repositoryFactory.Create();
-        var repository = scopedRepository.Service;
+        using var repository = _repositoryFactory();
 
         var unwindowed = BuildFilterQuery(repository, criteria);
         var query = ApplyWindow(unwindowed, criteria.StartDate, criteria.EndDate);

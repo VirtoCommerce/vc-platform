@@ -17,7 +17,6 @@ using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security.Model;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -300,7 +299,7 @@ public class UserApiKeyServiceTests
         unitOfWork.Setup(x => x.Commit())
             .Callback(() => stored.Add(HashedRow("raced", value, "another-user")))
             .Throws(new DbUpdateException("Cannot insert duplicate key row ... IX_UserApiKey_ApiKeyHash"));
-        var service = new UserApiKeyService(ScopedFactoryStub.Of(repository.Object), new RecordingPlatformMemoryCache(), _hasher, new DefaultApiKeyGenerator());
+        var service = new UserApiKeyService(() => repository.Object, new RecordingPlatformMemoryCache(), _hasher, new DefaultApiKeyGenerator());
 
         var save = () => service.SaveApiKeysAsync([new UserApiKey { UserId = "the-user", ApiKey = value }]);
 
@@ -313,7 +312,7 @@ public class UserApiKeyServiceTests
     {
         var repository = CreateRepositoryOver([], out var unitOfWork);
         unitOfWork.Setup(x => x.Commit()).Throws(new DbUpdateException("deadlock"));
-        var service = new UserApiKeyService(ScopedFactoryStub.Of(repository.Object), new RecordingPlatformMemoryCache(), _hasher, new DefaultApiKeyGenerator());
+        var service = new UserApiKeyService(() => repository.Object, new RecordingPlatformMemoryCache(), _hasher, new DefaultApiKeyGenerator());
 
         var save = () => service.SaveApiKeysAsync([new UserApiKey { UserId = "the-user" }]);
 
@@ -377,7 +376,7 @@ public class UserApiKeyServiceTests
     {
         var repository = CreateRepository(out _, out _,
             HashedRow("c", "vc_key-c"), HashedRow("a", "vc_key-a"), HashedRow("b", "vc_key-b"));
-        var searchService = new UserApiKeySearchService(ScopedFactoryStub.Of(repository.Object));
+        var searchService = new UserApiKeySearchService(() => repository.Object);
 
         var firstPage = await searchService.SearchAsync(new Core.Security.Search.UserApiKeySearchCriteria { Skip = 0, Take = 2 });
         var secondPage = await searchService.SearchAsync(new Core.Security.Search.UserApiKeySearchCriteria { Skip = 2, Take = 2 });
@@ -450,7 +449,7 @@ public class UserApiKeyServiceTests
     private static UserApiKeyService CreateService(IPlatformMemoryCache cache, out Mock<IUnitOfWork> unitOfWork, out List<UserApiKeyEntity> added, params UserApiKeyEntity[] rows)
     {
         var repository = CreateRepository(out unitOfWork, out added, rows);
-        return new UserApiKeyService(ScopedFactoryStub.Of(repository.Object), cache, _hasher, new DefaultApiKeyGenerator());
+        return new UserApiKeyService(() => repository.Object, cache, _hasher, new DefaultApiKeyGenerator());
     }
 
     private static Mock<ISecurityRepository> CreateRepository(out Mock<IUnitOfWork> unitOfWork, out List<UserApiKeyEntity> added, params UserApiKeyEntity[] rows)

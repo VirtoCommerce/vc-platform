@@ -190,12 +190,14 @@ public class SearchServiceResultWindowTests
     /// <summary>
     /// Reads ids from memory instead of a database.
     /// </summary>
+#pragma warning disable VC0016 // Type or member is obsolete
     private sealed class WindowSearchService(List<string> ids, ICrudService<WindowModel> crudService, CrudOptions crudOptions)
         : SearchService<WindowCriteria, WindowSearchResult, WindowModel, WindowEntity>(
             () => null,
             new PlatformMemoryCache(new MemoryCache(new MemoryCacheOptions()), Options.Create(new CachingOptions()), NullLogger<PlatformMemoryCache>.Instance),
             crudService,
             Options.Create(crudOptions))
+#pragma warning restore VC0016 // Type or member is obsolete
     {
 
         protected override IQueryable<WindowEntity> BuildQuery(IRepository repository, WindowCriteria criteria)

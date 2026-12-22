@@ -18,7 +18,7 @@ public class MyService(IScopedFactory<ICatalogRepository> repositoryFactory)
 }
 ```
 
-`Create()` returns a `ScopedService<T>`. Its `Service` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. `await using` works as well. `ScopedService<T>.ServiceProvider` resolves further services from the same scope when two services must share it, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with.
+`Create()` returns an `IScopedService<T>`. Its `Service` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. `await using` works as well. `IScopedService<T>.ServiceProvider` resolves further services from the same scope when two services must share it, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with.
 
 The same operation is available from startup code through `IServiceScopeFactory.CreateScopedService<T>()` and `IServiceProvider.CreateScopedService<T>()`.
 
@@ -29,17 +29,32 @@ var factory = new Mock<IScopedFactory<ICatalogRepository>>();
 factory.Setup(x => x.Create()).Returns(() => new ScopedService<ICatalogRepository>(repositoryMock.Object));
 ```
 
+## Generic CRUD and search services
+
+`CrudService`, `SearchService` and `OuterEntityService` take an `IScopedFactory<IRepository>`. The factory is covariant, so a module service passes the factory of its own repository type to the base constructor:
+
+```csharp
+public class MyEntityService(
+    IScopedFactory<IMyRepository> repositoryFactory,
+    IPlatformMemoryCache platformMemoryCache,
+    IEventPublisher eventPublisher)
+    : CrudService<MyEntity, MyEntityEntity, MyEntityChangingEvent, MyEntityChangedEvent>(repositoryFactory, platformMemoryCache, eventPublisher)
+{
+    ...
+}
+```
+
+Each operation (`GetAsync`, `SaveChangesAsync`, `DeleteAsync`, `SearchAsync`, `GetByOuterIdsAsync`) creates the repository in a scope of its own and disposes the scope when the operation ends.
+
 ## Compatibility with the `Func<T>` signatures
 
-Platform services that used to take `Func<IPlatformRepository>`, `Func<ISecurityRepository>`, `Func<UserManager<ApplicationUser>>` or `Func<RoleManager<Role>>` keep those constructors as **protected** members marked `[Obsolete]`. They delegate to the new constructor through `DelegateScopedFactory<T>`, which turns a `Func<T>` into an `IScopedFactory<T>`:
+The generic bases keep their `Func<IRepository>` constructors, marked `[Obsolete]`. They delegate to the new constructor through `DelegateScopedFactory<T>`, which turns a `Func<T>` into an `IScopedFactory<T>`:
 
 ```csharp
 IScopedFactory<ICatalogRepository> factory = new DelegateScopedFactory<ICatalogRepository>(() => repositoryMock.Object);
 ```
 
-A derived class that still calls the old `base(...)` constructor keeps compiling (with a deprecation warning) and keeps binding at runtime, so already-built modules and customizations are unaffected. `CustomPasswordValidator` keeps its protected `_repositoryFactory` field for the same reason; new code uses `_scopedRepositoryFactory`.
-
-The legacy constructors are protected rather than public on purpose: the dependency-injection container only considers public constructors, so each service still exposes exactly one and plain `AddSingleton<TService, TImplementation>()` registrations keep working. Code that constructed one of these services directly with `new` and a `Func<T>` (in practice only unit tests) must switch to the `IScopedFactory<T>` constructor.
+A service that still passes a `Func<T>` to `base(...)` keeps binding at runtime, so already-built modules and customizations are unaffected. Rebuilt, it gets the deprecation warning until it passes an `IScopedFactory<T>` instead. A `base(null, ...)` call no longer compiles, because `null` fits both constructors: cast it to the parameter type you mean.
 
 ## Legacy `Func<T>` factories
 

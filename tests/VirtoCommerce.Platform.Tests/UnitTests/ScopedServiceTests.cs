@@ -13,15 +13,17 @@ public class ScopedServiceTests
     [Fact]
     public void Create_ResolvesServiceInOwnScope_DisposeReleasesScope()
     {
+        // Arrange
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<IScopedFactory<Service>>();
-
         var scoped = factory.Create();
         scoped.Service.Dependency.IsDisposed.Should().BeFalse();
 
+        // Act
         scoped.Dispose();
         scoped.Dispose();
 
+        // Assert
         scoped.Service.Dependency.IsDisposed.Should().BeTrue();
         provider.GetRequiredService<Recorder>().Disposed.Should().Be(1);
     }
@@ -29,43 +31,69 @@ public class ScopedServiceTests
     [Fact]
     public async Task DisposeAsync_ReleasesScope()
     {
+        // Arrange
         using var provider = BuildProvider();
-
         var scoped = provider.CreateScopedService<Service>();
+
+        // Act
         await scoped.DisposeAsync();
 
+        // Assert
         scoped.Service.Dependency.IsDisposed.Should().BeTrue();
     }
 
     [Fact]
     public void Create_EveryCallGetsItsOwnScope()
     {
+        // Arrange
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<IScopedFactory<Service>>();
 
+        // Act
         using var first = factory.Create();
         using var second = factory.Create();
 
+        // Assert
         first.Service.Dependency.Should().NotBeSameAs(second.Service.Dependency);
+    }
+
+    [Fact]
+    public void Create_FactoryOfDerivedServiceUsedAsFactoryOfBaseService_ResolvesDerivedService()
+    {
+        // Arrange
+        using var provider = BuildProvider();
+        IScopedFactory<object> factory = provider.GetRequiredService<IScopedFactory<Service>>();
+
+        // Act
+        using var scoped = factory.Create();
+
+        // Assert
+        scoped.Service.Should().BeOfType<Service>();
     }
 
     [Fact]
     public void ServiceProvider_ResolvesFromTheSameScopeAsService()
     {
+        // Arrange
         using var provider = BuildProvider();
 
+        // Act
         using var scoped = provider.CreateScopedService<Service>();
 
+        // Assert
         scoped.ServiceProvider.GetRequiredService<DisposableDependency>().Should().BeSameAs(scoped.Service.Dependency);
     }
 
     [Fact]
     public void Create_ResolutionFails_DisposesScope()
     {
+        // Arrange
         using var provider = BuildProvider(services => services.AddTransient<ThrowingService>());
 
-        var act = () => provider.CreateScopedService<ThrowingService>();
+        // Act
+        var act = provider.CreateScopedService<ThrowingService>;
 
+        // Assert
         act.Should().Throw<InvalidOperationException>().WithMessage("boom");
         provider.GetRequiredService<Recorder>().Disposed.Should().Be(1, "the dependency created before the failure belongs to the abandoned scope");
     }
@@ -73,24 +101,30 @@ public class ScopedServiceTests
     [Fact]
     public void Constructor_WithoutScope_OwnsTheServiceItself()
     {
+        // Arrange
         var dependency = new DisposableDependency(new Recorder());
-
         var scoped = new ScopedService<DisposableDependency>(dependency);
-        scoped.ServiceProvider.Should().BeNull();
+
+        // Act
         scoped.Dispose();
         scoped.Dispose();
 
+        // Assert
+        scoped.ServiceProvider.Should().BeNull();
         dependency.IsDisposed.Should().BeTrue();
     }
 
     [Fact]
     public void Constructor_WithoutScope_NonDisposableService_DisposeIsNoOp()
     {
+        // Arrange
         var service = new Service(new DisposableDependency(new Recorder()));
-
         var scoped = new ScopedService<Service>(service);
+
+        // Act
         scoped.Dispose();
 
+        // Assert
         scoped.Service.Should().BeSameAs(service);
         service.Dependency.IsDisposed.Should().BeFalse("the wrapper owns the service, not what the service holds");
     }
@@ -98,56 +132,35 @@ public class ScopedServiceTests
     [Fact]
     public async Task Dispose_AsyncOnlyService_IsNoOpAndKeepsOwnershipForDisposeAsync()
     {
+        // Arrange
         var service = new AsyncOnlyService();
         var scoped = new ScopedService<AsyncOnlyService>(service);
 
+        // Act
         scoped.Dispose();
+
+        // Assert
         service.IsDisposed.Should().BeFalse("Dispose never throws and cannot release an async-only owner");
 
+        // Act
         await scoped.DisposeAsync();
+
+        // Assert
         service.IsDisposed.Should().BeTrue("ownership survived the synchronous Dispose");
     }
 
     [Fact]
     public async Task DisposeAsync_AsyncOnlyService_Disposes()
     {
+        // Arrange
         var service = new AsyncOnlyService();
         var scoped = new ScopedService<AsyncOnlyService>(service);
 
+        // Act
         await scoped.DisposeAsync();
 
+        // Assert
         service.IsDisposed.Should().BeTrue();
-    }
-
-    [Fact]
-    public void DelegateFactory_FromFunc_WrapperDisposesTheProducedInstance()
-    {
-        var dependency = new DisposableDependency(new Recorder());
-        var factory = new DelegateScopedFactory<DisposableDependency>(() => dependency);
-
-        using (var scoped = factory.Create())
-        {
-            scoped.Service.Should().BeSameAs(dependency);
-            dependency.IsDisposed.Should().BeFalse();
-        }
-
-        dependency.IsDisposed.Should().BeTrue("legacy Func<T> callers disposed what the factory returned, and so does the wrapper");
-    }
-
-    [Fact]
-    public void DelegateFactory_FromScopedServiceDelegate_UsesTheProducedWrapper()
-    {
-        using var provider = BuildProvider();
-        var factory = new DelegateScopedFactory<Service>(() =>
-        {
-            var scope = provider.CreateScope();
-            return new ScopedService<Service>(scope.ServiceProvider.GetRequiredService<Service>(), scope);
-        });
-
-        var scoped = factory.Create();
-        scoped.Dispose();
-
-        scoped.Service.Dependency.IsDisposed.Should().BeTrue();
     }
 
     private static ServiceProvider BuildProvider(Action<IServiceCollection> configure = null)

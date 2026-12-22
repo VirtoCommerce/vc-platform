@@ -202,7 +202,9 @@ public class CacheMetricsBenchmarks
 
     public sealed class BenchEvent(IEnumerable<GenericChangedEntry<BenchModel>> entries) : GenericChangedEntryEvent<BenchModel>(entries);
 
-    public sealed class BenchCrudService() : CrudService<BenchModel, BenchEntity, BenchEvent, BenchEvent>(null, null, null)
+#pragma warning disable VC0016 // Type or member is obsolete
+    public sealed class BenchCrudService() : CrudService<BenchModel, BenchEntity, BenchEvent, BenchEvent>((Func<IRepository>)null, null, null)
+#pragma warning restore VC0016 // Type or member is obsolete
     {
         protected override Task<IList<BenchEntity>> LoadEntities(IRepository repository, IList<string> ids, string responseGroup)
             => throw new NotSupportedException();

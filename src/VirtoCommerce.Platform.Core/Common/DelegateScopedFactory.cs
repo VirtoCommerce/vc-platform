@@ -3,13 +3,13 @@ using System;
 namespace VirtoCommerce.Platform.Core.Common;
 
 // Bridges legacy factories to IScopedFactory<T>: a Func<T> whose result the wrapper then owns itself,
-// or any delegate that already produces a ScopedService<T>. Used by the [Obsolete] constructors that keep the Func<T> signatures alive.
+// or any delegate that already produces an IScopedService<T>. Used by the [Obsolete] constructors that keep the Func<T> signatures alive.
 public sealed class DelegateScopedFactory<T> : IScopedFactory<T>
     where T : class
 {
-    private readonly Func<ScopedService<T>> _create;
+    private readonly Func<IScopedService<T>> _create;
 
-    public DelegateScopedFactory(Func<ScopedService<T>> create)
+    public DelegateScopedFactory(Func<IScopedService<T>> create)
     {
         _create = create ?? throw new ArgumentNullException(nameof(create));
     }
@@ -20,7 +20,7 @@ public sealed class DelegateScopedFactory<T> : IScopedFactory<T>
         _create = () => new ScopedService<T>(factory());
     }
 
-    public ScopedService<T> Create()
+    public IScopedService<T> Create()
     {
         return _create();
     }

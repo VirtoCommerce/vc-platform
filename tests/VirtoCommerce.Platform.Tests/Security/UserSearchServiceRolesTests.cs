@@ -7,7 +7,6 @@ using MockQueryable;
 using Moq;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security.Services;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -50,6 +49,6 @@ public class UserSearchServiceRolesTests
         roleManager.SetupGet(x => x.Roles).Returns(roles.BuildMock());
         roleManager.Setup(x => x.NormalizeKey(It.IsAny<string>())).Returns((string key) => key?.ToUpperInvariant());
 
-        return new UserSearchService(ScopedFactoryStub.Of(userManager.Object), ScopedFactoryStub.Of(roleManager.Object));
+        return new UserSearchService(() => userManager.Object, () => roleManager.Object);
     }
 }

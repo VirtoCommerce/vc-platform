@@ -12,7 +12,6 @@ using VirtoCommerce.Platform.Data.Model;
 using VirtoCommerce.Platform.Data.Repositories;
 using VirtoCommerce.Platform.Data.Settings;
 using VirtoCommerce.Platform.Tests.Common;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.UnitTests
@@ -146,7 +145,7 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
                 new ConfigurationBuilder().AddInMemoryCollection(configuration).Build());
 
             var manager = new SettingsManager(
-                ScopedFactoryStub.Of(repositoryMock.Object),
+                () => repositoryMock.Object,
                 MemoryCacheMockHelper.GetPlatformMemoryCache(),
                 new Mock<IEventPublisher>().Object,
                 Options.Create(new FixedSettings { Settings = [] }),

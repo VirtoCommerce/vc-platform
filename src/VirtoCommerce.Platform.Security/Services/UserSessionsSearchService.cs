@@ -16,15 +16,9 @@ namespace VirtoCommerce.Platform.Security.Services;
 public class UserSessionsSearchService : IUserSessionsSearchService
 {
     private readonly IOpenIddictTokenManager _tokenManager;
-    private readonly IScopedFactory<ISecurityRepository> _repositoryFactory;
+    private readonly Func<ISecurityRepository> _repositoryFactory;
 
-    [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
-    protected UserSessionsSearchService(IOpenIddictTokenManager tokenManager, Func<ISecurityRepository> repositoryFactory)
-        : this(tokenManager, new DelegateScopedFactory<ISecurityRepository>(repositoryFactory))
-    {
-    }
-
-    public UserSessionsSearchService(IOpenIddictTokenManager tokenManager, IScopedFactory<ISecurityRepository> repositoryFactory)
+    public UserSessionsSearchService(IOpenIddictTokenManager tokenManager, Func<ISecurityRepository> repositoryFactory)
     {
         _tokenManager = tokenManager;
         _repositoryFactory = repositoryFactory;
@@ -91,8 +85,7 @@ public class UserSessionsSearchService : IUserSessionsSearchService
             return;
         }
 
-        using var scopedRepository = _repositoryFactory.Create();
-        var repository = scopedRepository.Service;
+        using var repository = _repositoryFactory();
 
         var impersonations = await repository.UserSignInLogs
             .Where(x => x.SignInType == SignInType.Impersonation && sessionGroupIds.Contains(x.SessionId))

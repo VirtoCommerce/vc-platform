@@ -21,7 +21,6 @@ using VirtoCommerce.Platform.Web.Controllers.Api;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 using VirtoCommerce.Platform.Web.Licensing;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Web.Tests.Infrastructure;
@@ -237,7 +236,7 @@ public class AdminUIApiTests
             Options.Create(new LocalStorageModuleCatalogOptions { RefreshProbingFolderOnStart = refreshProbingFolder }),
             Options.Create(new PushNotificationOptions { ForceWebSockets = forceWebSockets }),
             platformUIOptions ?? PlatformUIOptionsMonitor(new PlatformUIOptions()),
-            new LicenseProvider(Options.Create(platformOptions), ScopedFactoryStub.Of(repository.Object)),
+            new LicenseProvider(Options.Create(platformOptions), () => repository.Object),
             Mock.Of<ISettingsManager>(),
             Service(modules));
     }

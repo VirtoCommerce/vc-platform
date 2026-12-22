@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using VirtoCommerce.Platform.Core.ChangeLog;
 using VirtoCommerce.Platform.Core.Common;
@@ -9,7 +10,6 @@ using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Security.Handlers;
-using VirtoCommerce.Testing;
 using Xunit;
 
 namespace VirtoCommerce.Platform.Tests.Security;
@@ -81,7 +81,7 @@ public class LockoutChangeDetectionTests
         var oldUser = CreateUser(Lockout.Expired);
         var newUser = CreateUser(newLockout, lockoutEnabled);
         var sessionService = new Mock<IUserSessionsService>();
-        var handler = new RevokeUserTokenEventHandler(ScopedFactoryStub.Of(sessionService.Object));
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
 
         // Act
         await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, oldUser, EntryState.Modified)]));

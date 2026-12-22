@@ -8,12 +8,10 @@ using Microsoft.Extensions.Options;
 using Moq;
 using VirtoCommerce.Platform.Caching;
 using VirtoCommerce.Platform.Core.Caching;
-using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Repositories;
-using VirtoCommerce.Testing;
 
 namespace VirtoCommerce.Platform.Web.Tests.Security
 {
@@ -36,7 +34,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 IdentityOptions identityOptions = null,
                 PlatformMemoryCache platformMemoryCache = null,
                 IEventPublisher eventPublisher = null,
-                IScopedFactory<ISecurityRepository> repositoryFactory = null,
+                Func<ISecurityRepository> repositoryFactory = null,
                 Mock<IPasswordHasher<ApplicationUser>> passwordHasher = null)
             {
                 storeMock ??= new Mock<IUserStore<ApplicationUser>>();
@@ -84,7 +82,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 var validator = new Mock<IUserValidator<ApplicationUser>>();
                 userValidators.Add(validator.Object);
 
-                repositoryFactory ??= ScopedFactoryStub.Of(Mock.Of<ISecurityRepository>());
+                repositoryFactory ??= () => Mock.Of<ISecurityRepository>();
                 var passwordOptionsMock = new Mock<IOptions<PasswordOptionsExtended>>();
                 passwordOptionsMock.Setup(o => o.Value).Returns(new PasswordOptionsExtended());
 

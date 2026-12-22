@@ -5,7 +5,7 @@ namespace VirtoCommerce.Platform.Core.Common;
 public class ScopedFactory<T>(IServiceScopeFactory scopeFactory) : IScopedFactory<T>
     where T : class
 {
-    public ScopedService<T> Create()
+    public IScopedService<T> Create()
     {
         return scopeFactory.CreateScopedService<T>();
     }
