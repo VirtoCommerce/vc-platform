@@ -14,6 +14,7 @@ namespace VirtoCommerce.Platform.Data.Localizations;
 
 public class LocalizedItemService : CrudService<LocalizedItem, LocalizedItemEntity, LocalizedItemChangingEvent, LocalizedItemChangedEvent>, ILocalizedItemService
 {
+#pragma warning disable VC0016 // Type or member is obsolete
     public LocalizedItemService(
         Func<IPlatformRepository> repositoryFactory,
         IPlatformMemoryCache platformMemoryCache,
@@ -21,6 +22,7 @@ public class LocalizedItemService : CrudService<LocalizedItem, LocalizedItemEnti
         : base(repositoryFactory, platformMemoryCache, eventPublisher)
     {
     }
+#pragma warning restore VC0016 // Type or member is obsolete
 
     protected override async Task<IList<LocalizedItemEntity>> LoadEntities(IRepository repository, IList<string> ids, string responseGroup)
     {

@@ -1,14 +1,17 @@
 # Working with User Manager
 
-VirtoCommerce security system is fully based on ASP.Net Identity framework. All security services are derived from Identity classes and extend its functionality.<br><br>Identity User Manager is a class used for managment security accounts with no direct access to the security DB context. In VirtoCommerce, it has a custom implementation, **VirtoCommerce.Platform.Web.Security.CustomUserManager**. Role Manager has a custom implementation as well: **VirtoCommerce.Platform.Web.Security.CustomRoleManager**.
+VirtoCommerce security system is fully based on ASP.Net Identity framework. All security services are derived from Identity classes and extend its functionality.<br><br>Identity User Manager is a class used for managing security accounts with no direct access to the security DB context. In VirtoCommerce, it has a custom implementation, **VirtoCommerce.Platform.Web.Security.CustomUserManager**. Role Manager has a custom implementation as well: **VirtoCommerce.Platform.Web.Security.CustomRoleManager**.
 
 ## Injection
-The custom User Manager is registered in the DI as the **UserManager<ApplicationUser>** type. To prevent multithread proplems, you should use a factory to get User Manager:
+The custom User Manager is registered in the DI as the **UserManager<ApplicationUser>** type, with a scoped lifetime:
 
 ```csharp
 services.TryAddScoped<UserManager<ApplicationUser>, CustomUserManager>();
-services.AddSingleton<Func<UserManager<ApplicationUser>>>(provider => () => provider.CreateScope().ServiceProvider.GetService<UserManager<ApplicationUser>>());
 ```
+
+To prevent multithread problems, get the User Manager through a factory. The platform registers `IScopedFactory<T>` once as an open generic, so `IScopedFactory<UserManager<ApplicationUser>>` can be injected anywhere without further registration. See [Resolving scoped services outside a request](../techniques/resolving-scoped-services-outside-a-request.md) for the general pattern.
+
+The older `Func<UserManager<ApplicationUser>>` and `Func<RoleManager<Role>>` registrations are still present for compatibility, but they do not release the scope they create, so prefer `IScopedFactory<T>` in new code.
 
 You can create a specific User Manager implementation by creating a class inherited from **CustomUserManager** or **AspNetUserManager<ApplicationUser>** directly and registering it in the DI in your own module:
 
@@ -24,30 +27,30 @@ public void Initialize(IServiceCollection serviceCollection)
 **CustomRoleManager** is registered in the same way.
 
 ## Usage
-You can get both user and role managers by adding a respective factory to your service constructor:
+Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `IScopedService<T>` releases the manager together with its security `DbContext`:
 
 ```csharp
-    public class MyCoolService 
+    public class MyCoolService
     {
-        private readonly Func<UserManager<ApplicationUser>> _userManagerFactory;
-        private readonly Func<RoleManager<Role>> _roleManagerFactory;
-    
-        public MyCoolService(Func<UserManager<ApplicationUser>> userManagerFactory, Func<RoleManager<Role>> roleManagerFactory)
+        private readonly IScopedFactory<UserManager<ApplicationUser>> _userManagerFactory;
+
+        public MyCoolService(IScopedFactory<UserManager<ApplicationUser>> userManagerFactory)
         {
             _userManagerFactory = userManagerFactory;
-            _roleManagerFactory = roleManagerFactory;
         }
-        
-        public void DoMyCoolWork()
+
+        public async Task DoMyCoolWork()
         {
-            using var userManager = userManagerFactory();
-            using var roleManager = roleManagerFactory();
+            using var scopedUserManager = _userManagerFactory.Create();
+            var userManager = scopedUserManager.Service;
+
+            var user = await userManager.FindByNameAsync("admin");
             ...
         }
     }
 ```
 
-## Recomendations
+## Recommendations
 
 In common cases, you do not need to get user or role manager directly by type. Use factories to create a manager just before an operation.
 
