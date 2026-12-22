@@ -50,8 +50,6 @@ Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolv
     }
 ```
 
-When the user manager and the role manager must work on the same `DbContext`, create one scope with `IServiceScopeFactory.CreateAsyncScope()` and resolve both from it.
-
 ## Recommendations
 
 In common cases, you do not need to get user or role manager directly by type. Use factories to create a manager just before an operation.
