@@ -27,7 +27,7 @@ public void Initialize(IServiceCollection serviceCollection)
 **CustomRoleManager** is registered in the same way.
 
 ## Usage
-Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `IScopedService<T>` releases the manager together with its security `DbContext`. Take the role manager from the same scope, so that both work on the same `DbContext`:
+Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `IScopedService<T>` releases the manager together with its security `DbContext`:
 
 ```csharp
     public class MyCoolService
@@ -43,13 +43,14 @@ Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolv
         {
             using var scopedUserManager = _userManagerFactory.Create();
             var userManager = scopedUserManager.Service;
-            var roleManager = scopedUserManager.ServiceProvider.GetRequiredService<RoleManager<Role>>();
 
             var user = await userManager.FindByNameAsync("admin");
             ...
         }
     }
 ```
+
+When the user manager and the role manager must work on the same `DbContext`, create one scope with `IServiceScopeFactory.CreateAsyncScope()` and resolve both from it.
 
 ## Recommendations
 

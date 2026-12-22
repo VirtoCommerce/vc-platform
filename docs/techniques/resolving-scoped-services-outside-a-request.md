@@ -18,7 +18,7 @@ public class MyService(IScopedFactory<ICatalogRepository> repositoryFactory)
 }
 ```
 
-`Create()` returns an `IScopedService<T>`. Its `Service` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. `await using` works as well. `IScopedService<T>.ServiceProvider` resolves further services from the same scope when two services must share it, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with.
+`Create()` returns an `IScopedService<T>`. Its `Service` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. `await using` works as well. When several services must share one scope, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with, create the scope yourself with `IServiceScopeFactory.CreateAsyncScope()` and resolve both from it.
 
 The same operation is available from startup code through `IServiceScopeFactory.CreateScopedService<T>()` and `IServiceProvider.CreateScopedService<T>()`.
 
