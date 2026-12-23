@@ -1,19 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Jobs;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Security;
 
 namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
 {
     public class AutoAccountLockoutJob(
         IUserSearchService userSearchService,
-        UserManager<ApplicationUser> userManager,
+        IUserLockoutService userLockoutService,
         IOptions<LockoutOptionsExtended> lockoutOptions,
         ILogger<AutoAccountLockoutJob> logger)
         : IBackgroundJobHandler<AutoAccountLockoutJobPayload>
@@ -21,7 +22,7 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
         private const int DefaultPageSize = 100;
 
         private readonly IUserSearchService _userSearchService = userSearchService;
-        private readonly UserManager<ApplicationUser> _userManager = userManager;
+        private readonly IUserLockoutService _userLockoutService = userLockoutService;
         private readonly LockoutOptionsExtended _lockoutOptions = lockoutOptions.Value;
         private readonly ILogger<AutoAccountLockoutJob> _logger = logger;
 
@@ -101,7 +102,7 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
         {
             try
             {
-                var result = await _userManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
+                var result = await _userLockoutService.LockAsync(user);
 
                 if (result.Succeeded)
                 {
@@ -109,6 +110,14 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
                 }
 
                 var errors = result.Errors;
+
+                if (errors.Any(x => x.Code == CommonErrorDescriber.SessionsNotTerminatedCode))
+                {
+                    _logger.LogWarning(
+                        "AutoAccountLockoutJob: user {UserId} {UserName} is locked, but their sessions could not be terminated",
+                        user.Id, user.UserName);
+                    return true;
+                }
 
                 _logger.LogWarning(
                     "AutoAccountLockoutJob: failed to lock user {UserId} {UserName}: {@Errors}",
