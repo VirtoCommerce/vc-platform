@@ -3,7 +3,7 @@
 - **Date:** 2026-12-23
 - **Work item:** VCST-7417
 - **Scope:** `VirtoCommerce.Platform.Core` (one option), `VirtoCommerce.Platform.Web` (`Swagger/`, the landing
-  page, `appsettings.json`), tests, docs
+  page, the default authorization policy moved out of `Startup`, `appsettings.json`), tests, docs
 
 ## 1. Problem
 
@@ -42,11 +42,11 @@ policy as `DeveloperToolsController`: the default policy combined with the polic
 |---|---|
 | the policy succeeds | the request goes on to Swagger, which replaces `no-store` with `private` on UI files and, under a path base, on documents |
 | signed in, the policy fails (no permission, or a customer while `AllowApiAccessForCustomers` is off) | `ForbidAsync` — 403 with the default cookie settings |
-| no credentials | `ChallengeAsync` — a redirect to `/?ReturnUrl=…`, or 401 with `X-Requested-With: XMLHttpRequest` |
+| no credentials | `ChallengeAsync` — a page load (`Accept` contains `text/html`) is redirected to `/?ReturnUrl=…`, any other request gets 401; a request with `X-Requested-With: XMLHttpRequest` gets 401 from the cookie handler whatever it accepts |
 | a rejected bearer token, API key or Basic credential | `ChallengeAsync` — 401 |
 
-Every answer to a request under the prefix gets `Cache-Control: no-store`, refusals included. Any other path goes on
-untouched.
+The check sets `Cache-Control: no-store` before it evaluates the policy, so refusals carry it too. Any other path goes
+on untouched.
 
 With the option on, two more things change:
 
@@ -72,6 +72,10 @@ With the option on, two more things change:
 5. **Shared caches may not keep an answer under the prefix, a refusal included.** A shared cache could otherwise keep a
    document requested by an authorized user and serve it to an anonymous one, or keep a sign-in redirect and send an
    authorized user back to signing in.
+6. **401 instead of the redirect for anything but a page load.** A script would follow the redirect and take an HTML
+   page with status 200 for the document. Swagger UI with an expired session would show a parser error above the
+   operations of the previous document. The rule sits in the Swagger middleware and not in the shared cookie handler, so
+   nothing outside the documentation changes.
 
 ## 4. Out of scope
 
@@ -83,7 +87,7 @@ With the option on, two more things change:
 
 | # | Criterion | Check |
 |---|---|---|
-| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer 302 to `/?ReturnUrl=…` (401 for `X-Requested-With: XMLHttpRequest`) and no documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
+| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer a page load (`Accept` contains `text/html`) with 302 to `/?ReturnUrl=…` and any other request with 401, both without documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
 | 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer while `AllowApiAccessForCustomers` is off), THEN the platform SHALL answer 403 with the default cookie settings, and no documentation content | test (a forbid, no content); E2E (403) |
 | 3 | WHEN the option is on and an authorized user requests a document, THEN the response SHALL forbid shared caching | test |
 | 4 | WHEN the option is on and a user with the permission, or an administrator, opens `/docs` directly or from Developer Tools, THEN the platform SHALL serve the UI and the documents | E2E |
@@ -109,9 +113,7 @@ The option is additive. An older platform version ignores the key, so `/docs` st
 before relying on it. With the option on:
 
 - Anything that reads the documents without a browser has to send a bearer token, an API key or Basic credentials of an
-  account that passes the policy. Without credentials it gets a redirect, and a client that follows it receives an HTML
-  page with status 200 instead of the document; a request with `X-Requested-With: XMLHttpRequest` gets 401 instead of
-  the redirect.
+  account that passes the policy. Without credentials it gets 401.
 - Where no admin UI is served at the site root, there is no sign-in page behind the redirect.
 - The return to `/docs` after sign-in depends on the admin UI: external sign-in and other admin UIs may open their home
   page instead.
@@ -129,6 +131,6 @@ a reason. A bug's reproducer is the exception: every bug gets one, loud or silen
 | Branch | Existing coverage | New test |
 |---|---|---|
 | An anonymous request gets the documentation although the option is on: the option is not read, the check is registered after Swagger, or a path form is missed | none — searched `tests/` for `swagger` and `/docs`: no test sends a request through `UseSwagger`; challenge and forbid answers of the cookie handler are covered by `ApiCookieRedirectHandlerTests` | one theory through the real `UseSwagger` with the option on, set in configuration and read by the platform's `AddSwagger` registration, over the UI and document paths, letter case and unusual endings included: a challenge and no documentation content |
-| A signed-in user who fails the policy gets the documentation: no permission, or a customer who holds it | none — same search; `DefaultPermissionAuthorizationHandlerTests` covers what the permission handler grants, not a missing permission | one theory with two users: 403 and no documentation content |
+| A signed-in user who fails the policy gets the documentation: no permission, or a customer who holds it | none — same search; `DefaultPermissionAuthorizationHandlerTests` covers what the permission handler grants, not a missing permission | one theory with two users, against the platform's own default policy: 403 and no documentation content |
 | A document served to an authorized user can be stored by a shared cache | none — same search | one test: the document response carries `Cache-Control: no-store` |
 | With the option on, Swagger UI sends the address of the protected environment to an external validator | none — same search | one test: the UI page configuration carries `"validatorUrl":"none"` |
