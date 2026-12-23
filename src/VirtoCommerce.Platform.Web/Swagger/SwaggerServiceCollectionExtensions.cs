@@ -203,7 +203,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
             toolRegistrar.RegisterDeveloperTool(new()
             {
                 Name = "Swagger",
-                Url = "/docs/index.html",
+                Url = $"/{RoutePrefix}/index.html",
                 SortOrder = 30,
             });
         }

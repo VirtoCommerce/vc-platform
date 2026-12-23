@@ -148,7 +148,6 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
-                    services.AddOptions();
                     services.AddRouting();
                     services.Configure<SwaggerPlatformOptions>(x => x.RequireAuthorization = true);
 
@@ -170,7 +169,6 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
 
                     services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
                     services.AddSingleton<ISwaggerProvider, StubSwaggerProvider>();
-                    services.AddSingleton<IAsyncSwaggerProvider, StubSwaggerProvider>();
                 })
                 .Configure(app =>
                 {
@@ -180,16 +178,11 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
             .StartAsync(TestContext.Current.CancellationToken);
     }
 
-    private sealed class StubSwaggerProvider : ISwaggerProvider, IAsyncSwaggerProvider
+    private sealed class StubSwaggerProvider : ISwaggerProvider
     {
         public OpenApiDocument GetSwagger(string documentName, string host = null, string basePath = null)
         {
             return new OpenApiDocument { Info = new OpenApiInfo { Title = DocumentTitle, Version = "v1" }, Paths = [] };
-        }
-
-        public Task<OpenApiDocument> GetSwaggerAsync(string documentName, string host = null, string basePath = null)
-        {
-            return Task.FromResult(GetSwagger(documentName, host, basePath));
         }
     }
 
