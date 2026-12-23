@@ -18,6 +18,8 @@ public class SwaggerAuthorizationMiddleware(RequestDelegate next)
             return;
         }
 
+        context.Response.Headers.CacheControl = "no-store";
+
         // Resolved here, not as InvokeAsync parameters: a request outside the prefix must not resolve every authorization handler
         var policyProvider = context.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>();
         var authorizationService = context.RequestServices.GetRequiredService<IAuthorizationService>();
@@ -33,7 +35,6 @@ public class SwaggerAuthorizationMiddleware(RequestDelegate next)
 
         if (result.Succeeded)
         {
-            context.Response.Headers.CacheControl = "no-store";
             await next(context);
         }
         else if (context.User.Identity?.IsAuthenticated == true)

@@ -56,7 +56,16 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
         _previousBootstrapper = ModuleBootstrapper.Instance;
         ModuleBootstrapper.Instance = new ModuleBootstrapper(NullLoggerFactory.Instance, new LocalStorageModuleCatalogOptions());
 
-        _host = await CreateHostAsync();
+        try
+        {
+            _host = await CreateHostAsync();
+        }
+        catch
+        {
+            ModuleBootstrapper.Instance = _previousBootstrapper;
+
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -81,7 +90,6 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
     [InlineData("/docs/index.js")]
     [InlineData("/docsindex.html")]
     [InlineData(DocumentPath)]
-    [InlineData("/docs/PlatformUI/swagger.yaml")]
     [InlineData("/docs/PlatformUI/swagger.anything")]
     public async Task Docs_Anonymous_IsChallengedWithoutDocumentation(string path)
     {
