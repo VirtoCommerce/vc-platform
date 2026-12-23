@@ -2,20 +2,21 @@
 
 - **Date:** 2026-12-23
 - **Work item:** VCST-7417
-- **Status:** Draft, pending review
-- **Scope:** `VirtoCommerce.Platform.Core` (one option), `VirtoCommerce.Platform.Web` (`Swagger/`), docs
+- **Scope:** `VirtoCommerce.Platform.Core` (one option), `VirtoCommerce.Platform.Web` (`Swagger/`, the landing
+  page, `appsettings.json`), tests, docs
 
 ## 1. Problem
 
-Before this change, `VirtoCommerce:Swagger:Enable` was the only control over the API documentation: it was either public or switched off
-for everybody. A test or staging environment that needs Swagger for its developers and testers therefore showed the
-full REST API description to anonymous visitors and scanners.
+Before this change, `VirtoCommerce:Swagger:Enable` was the only control over the API documentation: it was either
+public or switched off for everybody. A test or staging environment that needs Swagger for its developers and testers
+therefore showed the full REST API description to anonymous visitors and scanners.
 
 ## 2. State before this change
 
 - Swagger is served by middleware, not by endpoints: `UseSwagger` registers the documents
   (`docs/{documentName}/swagger.{json|yaml}`) and the UI (`RoutePrefix = "docs"`) in
-  `Swagger/SwaggerServiceCollectionExtensions.cs`. `UseAuthorization` acts on endpoints, so it never protects them.
+  `Swagger/SwaggerServiceCollectionExtensions.cs`. `UseAuthorization` applies the policy of the
+  matched endpoint, and the platform sets no fallback policy, so it does not protect them.
 - `Startup.Configure` calls `UseSwagger` after `UseEndpoints`, and `UseAuthentication` runs earlier, in
   `ConfigureRequestPipeline`. So authentication has already run when a request reaches Swagger, and a request handled by
   an endpoint or by an earlier middleware does not reach it.
@@ -39,8 +40,8 @@ policy as `DeveloperToolsController`: the default policy combined with the polic
 
 | Request | Answer |
 |---|---|
-| the policy succeeds | `Cache-Control: no-store` is set and the request goes on to Swagger |
-| signed in, the policy fails (no permission, or a customer) | `ForbidAsync` — 403 with the default cookie settings |
+| the policy succeeds | `Cache-Control: no-store` is set before the request goes on to Swagger, which replaces it with `private` on UI files and, under a path base, on documents |
+| signed in, the policy fails (no permission, or a customer while `AllowApiAccessForCustomers` is off) | `ForbidAsync` — 403 with the default cookie settings |
 | no credentials | `ChallengeAsync` — a redirect to `/?ReturnUrl=…`, or 401 with `X-Requested-With: XMLHttpRequest` |
 | a rejected bearer token, API key or Basic credential | `ChallengeAsync` — 401 |
 
@@ -66,7 +67,7 @@ With the option on, two more things change:
    them would be a breaking change.
 4. **Middleware, not `MapSwagger` with `RequireAuthorization`.** Mapping endpoints only when the option is on would mean
    two registrations with different route matching to maintain.
-5. **`no-store` on what passed the check.** A shared cache could otherwise keep a document requested by an authorized
+5. **Shared caches may not keep what passed the check.** A shared cache could otherwise keep a document requested by an authorized
    user and serve it to an anonymous one.
 
 ## 4. Out of scope
@@ -79,8 +80,8 @@ With the option on, two more things change:
 
 | # | Criterion | Check |
 |---|---|---|
-| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer 302 to `/?ReturnUrl=…` (401 for `X-Requested-With: XMLHttpRequest`) and no documentation content | test |
-| 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer), THEN the platform SHALL answer 403 and no documentation content | test |
+| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer 302 to `/?ReturnUrl=…` (401 for `X-Requested-With: XMLHttpRequest`) and no documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
+| 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer while `AllowApiAccessForCustomers` is off), THEN the platform SHALL answer 403 with the default cookie settings, and no documentation content | test |
 | 3 | WHEN the option is on and an authorized user requests a document, THEN the response SHALL forbid shared caching | test |
 | 4 | WHEN the option is on and a user with the permission, or an administrator, opens `/docs` directly or from Developer Tools, THEN the platform SHALL serve the UI and the documents | E2E |
 | 5 | WHEN an anonymous browser opens `/docs` and the user signs in with a password to the AngularJS admin UI at the site root, THEN the browser SHALL return to `/docs` | E2E |
@@ -88,7 +89,9 @@ With the option on, two more things change:
 | 7 | THE platform SHALL answer a password grant at `/connect/token`, storefront registration, an anonymous `/graphql` query and `/health` with the same status codes with the option on and off | E2E |
 | 8 | WHILE `Swagger:Enable` is `false`, THE platform SHALL answer `/docs/index.html` with 404, whatever `RequireAuthorization` says | E2E |
 | 9 | WHILE the option is on, THE landing page SHALL have no link to the documentation | E2E |
-| 10 | THE option SHALL be listed in `appsettings.json` and described in `docs/user-guide/configuration-settings.md` and `docs/developer-guide/swagger-endpoints.md` | review |
+| 10 | THE option SHALL be listed in `appsettings.json` and described in `docs/user-guide/configuration-settings.md` and `docs/developer-guide/swagger-endpoints.md`, and the landing page sentence in `docs/developer-guide/admin-ui.md` SHALL name it | review |
+| 11 | WHILE the option is on, THE Swagger UI SHALL not call the external validator | E2E |
+| 12 | WHEN the option is on and a request to `/docs/index.html` carries a rejected bearer token, API key or Basic credential, THEN the platform SHALL answer 401 | E2E |
 
 ## 6. Non-functional
 
@@ -120,5 +123,5 @@ a reason. A bug's reproducer is the exception: every bug gets one, loud or silen
 | Branch | Existing coverage | New test |
 |---|---|---|
 | An anonymous request gets the documentation although the option is on: the option is not read, the check is registered after Swagger, or a path form is missed | none — searched `tests/` for `swagger` and `/docs`: no test sends a request through `UseSwagger`; challenge and forbid answers of the cookie handler are covered by `ApiCookieRedirectHandlerTests` | one theory through the real `UseSwagger` with the option on, over the UI and document paths, letter case and unusual endings included: a challenge and no documentation content |
-| A signed-in user who fails the policy gets the documentation: no permission, or a customer who holds it | none — same search; the permission handler itself is covered by `DefaultPermissionAuthorizationHandlerTests` | one theory with two users: 403 and no documentation content |
+| A signed-in user who fails the policy gets the documentation: no permission, or a customer who holds it | none — same search; `DefaultPermissionAuthorizationHandlerTests` covers what the permission handler grants, not a missing permission | one theory with two users: 403 and no documentation content |
 | A document served to an authorized user can be stored by a shared cache | none — same search | one test: the document response carries `Cache-Control: no-store` |
