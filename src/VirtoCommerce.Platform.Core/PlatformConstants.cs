@@ -612,7 +612,7 @@ namespace VirtoCommerce.Platform.Core
         public static class Swagger
         {
             /// <summary>
-            /// The path prefix under which Swagger UI and the documents are served.
+            /// The path prefix, without a leading slash, under which Swagger UI and the documents are served.
             /// </summary>
             public const string RoutePrefix = "docs";
         }

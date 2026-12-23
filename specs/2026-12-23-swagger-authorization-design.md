@@ -2,8 +2,9 @@
 
 - **Date:** 2026-12-23
 - **Work item:** VCST-7417
-- **Scope:** `VirtoCommerce.Platform.Core` (one option), `VirtoCommerce.Platform.Web` (`Swagger/`, the landing
-  page, the default authorization policy moved out of `Startup`, `appsettings.json`), tests, docs
+- **Scope:** `VirtoCommerce.Platform.Core` (one option, the documentation route prefix constant),
+  `VirtoCommerce.Platform.Web` (`Swagger/`, the landing page, the default authorization policy moved out of `Startup`,
+  `appsettings.json`), tests, docs
 
 ## 1. Problem
 
