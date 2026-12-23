@@ -147,7 +147,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 // A lock that replaces an expired lockout end date publishes UserChangedEvent, which revokes the user's sessions
                 yield return new object[]
                     {
-                        new ApplicationUser { Id = "id1", UserName = "Name", LockoutEnabled = true, LockoutEnd = DateTime.MaxValue.ToUniversalTime() },
+                        new ApplicationUser { Id = "id1", UserName = "Name", LockoutEnabled = true, LockoutEnd = DateTimeOffset.MaxValue },
                         new ApplicationUser { Id = "id1", UserName = "Name", LockoutEnabled = true, LockoutEnd = DateTimeOffset.UtcNow.AddDays(-1) },
                         new Action<IEvent>[]
                         {
