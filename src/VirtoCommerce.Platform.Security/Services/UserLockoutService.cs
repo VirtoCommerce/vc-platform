@@ -23,13 +23,9 @@ public class UserLockoutService(
             return result;
         }
 
-        try
+        if (!await userSessionsService.TryTerminateAllUserSessions(user.Id))
         {
-            await userSessionsService.TerminateAllUserSessions(user.Id);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "User {UserId} is locked, but their sessions could not be terminated", user.Id);
+            logger.LogError("User {UserId} is locked, but their sessions could not be terminated", user.Id);
 
             return IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated());
         }

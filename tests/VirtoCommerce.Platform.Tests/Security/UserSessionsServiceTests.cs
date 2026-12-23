@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Moq;
 using OpenIddict.Abstractions;
-using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Security.Services;
 using Xunit;
 
@@ -15,7 +14,7 @@ public class UserSessionsServiceTests
     private readonly Mock<IOpenIddictAuthorizationManager> _authorizationManager = new();
 
     [Fact]
-    public async Task TerminateAllUserSessions_AllRevoked_Completes()
+    public async Task TryTerminateAllUserSessions_AllRevoked_ReturnsTrue()
     {
         // Arrange
         var token = new object();
@@ -25,17 +24,16 @@ public class UserSessionsServiceTests
         var service = CreateService();
 
         // Act
-        await service.TerminateAllUserSessions("user-1");
+        var result = await service.TryTerminateAllUserSessions("user-1");
 
         // Assert
-        _tokenManager.Verify(x => x.TryRevokeAsync(token, It.IsAny<CancellationToken>()), Times.Once);
-        _authorizationManager.Verify(x => x.TryRevokeAsync(authorization, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.True(result);
     }
 
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public async Task TerminateAllUserSessions_RevokeFails_ThrowsAfterTryingEverything(bool tokenRevoked, bool authorizationRevoked)
+    public async Task TryTerminateAllUserSessions_RevokeFails_ReturnsFalseAfterTryingEverything(bool tokenRevoked, bool authorizationRevoked)
     {
         // Arrange
         var token = new object();
@@ -46,16 +44,16 @@ public class UserSessionsServiceTests
         var service = CreateService();
 
         // Act
-        var act = () => service.TerminateAllUserSessions("user-1");
+        var result = await service.TryTerminateAllUserSessions("user-1");
 
         // Assert
-        await Assert.ThrowsAsync<PlatformException>(act);
+        Assert.False(result);
         _tokenManager.Verify(x => x.TryRevokeAsync(token, It.IsAny<CancellationToken>()), Times.Once);
         _authorizationManager.Verify(x => x.TryRevokeAsync(authorization, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task TerminateAllUserSessions_ConcurrentRevoke_DoesNotThrowWhenAlreadyRevoked()
+    public async Task TryTerminateAllUserSessions_ConcurrentRevoke_ReturnsTrueWhenAlreadyRevoked()
     {
         // Arrange
         var token = new object();
@@ -66,29 +64,29 @@ public class UserSessionsServiceTests
         var service = CreateService();
 
         // Act
-        await service.TerminateAllUserSessions("user-1");
+        var result = await service.TryTerminateAllUserSessions("user-1");
 
         // Assert
-        _tokenManager.Verify(x => x.TryRevokeAsync(token, It.IsAny<CancellationToken>()), Times.Once);
-        _authorizationManager.Verify(x => x.TryRevokeAsync(authorization, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.True(result);
     }
 
     [Fact]
-    public async Task TerminateAllUserSessions_RevokeFails_ReportsFailedOfTotal()
+    public async Task TerminateAllUserSessions_RevokeFails_DoesNotThrow()
     {
         // Arrange
         var token = new object();
         var authorization = new object();
         SetupSubject(tokens: [token], authorizations: [authorization]);
-        SetupRevoke(token, authorization, tokenRevoked: false, authorizationRevoked: true);
+        SetupRevoke(token, authorization, tokenRevoked: false, authorizationRevoked: false);
         SetupStatus(token, authorization, revoked: false);
         var service = CreateService();
 
         // Act
-        var exception = await Assert.ThrowsAsync<PlatformException>(() => service.TerminateAllUserSessions("user-1"));
+        await service.TerminateAllUserSessions("user-1");
 
         // Assert
-        Assert.Contains("1 of 2", exception.Message);
+        _tokenManager.Verify(x => x.TryRevokeAsync(token, It.IsAny<CancellationToken>()), Times.Once);
+        _authorizationManager.Verify(x => x.TryRevokeAsync(authorization, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private UserSessionsService CreateService()

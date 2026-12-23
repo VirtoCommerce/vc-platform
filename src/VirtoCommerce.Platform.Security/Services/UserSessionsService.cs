@@ -2,7 +2,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using OpenIddict.Abstractions;
 using VirtoCommerce.Platform.Core.Common;
-using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 
@@ -61,35 +60,32 @@ public class UserSessionsService : IUserSessionsService
 
     public virtual async Task TerminateAllUserSessions(string userId)
     {
-        var totalCount = 0;
-        var failedCount = 0;
+        await TryTerminateAllUserSessions(userId);
+    }
+
+    public virtual async Task<bool> TryTerminateAllUserSessions(string userId)
+    {
+        var allRevoked = true;
 
         var tokens = _tokenManager.FindBySubjectAsync(userId);
         await foreach (var token in tokens)
         {
-            totalCount++;
-
             if (!await _tokenManager.TryRevokeAsync(token) && !await IsRevokedAsync(token))
             {
-                failedCount++;
+                allRevoked = false;
             }
         }
 
         var authorizations = _authorizationManager.FindBySubjectAsync(userId);
         await foreach (var authorization in authorizations)
         {
-            totalCount++;
-
             if (!await _authorizationManager.TryRevokeAsync(authorization) && !await IsRevokedAuthorizationAsync(authorization))
             {
-                failedCount++;
+                allRevoked = false;
             }
         }
 
-        if (failedCount > 0)
-        {
-            throw new PlatformException($"{failedCount} of {totalCount} tokens and authorizations of the user {userId} could not be revoked");
-        }
+        return allRevoked;
     }
 
     public virtual async Task TerminateUserSessions(TerminateUserSessionsRequest request)

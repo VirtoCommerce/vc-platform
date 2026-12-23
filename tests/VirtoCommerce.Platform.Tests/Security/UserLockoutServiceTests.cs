@@ -18,6 +18,11 @@ public class UserLockoutServiceTests
 
     private readonly Mock<IUserSessionsService> _sessionsService = new();
 
+    public UserLockoutServiceTests()
+    {
+        _sessionsService.Setup(x => x.TryTerminateAllUserSessions(It.IsAny<string>())).ReturnsAsync(true);
+    }
+
     [Fact]
     public async Task LockAsync_LocksPermanentlyAndTerminatesAllSessions()
     {
@@ -36,7 +41,7 @@ public class UserLockoutServiceTests
         // Assert
         Assert.True(result.Succeeded);
         Assert.Equal(DateTime.MaxValue.ToUniversalTime(), lockoutEnd);
-        _sessionsService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Once);
+        _sessionsService.Verify(x => x.TryTerminateAllUserSessions("user-1"), Times.Once);
     }
 
     [Fact]
@@ -56,7 +61,7 @@ public class UserLockoutServiceTests
         // Assert
         Assert.False(result.Succeeded);
         Assert.Equal("UserLockoutNotEnabled", result.Errors.Single().Code);
-        _sessionsService.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never);
+        _sessionsService.Verify(x => x.TryTerminateAllUserSessions(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -68,8 +73,8 @@ public class UserLockoutServiceTests
             .Setup(x => x.SetLockoutEndDateAsync(user, It.IsAny<DateTimeOffset?>()))
             .ReturnsAsync(IdentityResult.Success);
         _sessionsService
-            .Setup(x => x.TerminateAllUserSessions("user-1"))
-            .ThrowsAsync(new InvalidOperationException("store is down"));
+            .Setup(x => x.TryTerminateAllUserSessions("user-1"))
+            .ReturnsAsync(false);
         var service = CreateService();
 
         // Act
@@ -102,7 +107,7 @@ public class UserLockoutServiceTests
         Assert.True(result.Succeeded);
         Assert.Equal(DateTimeOffset.MinValue.ToUniversalTime(), lockoutEnd);
         _userManager.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
-        _sessionsService.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never);
+        _sessionsService.Verify(x => x.TryTerminateAllUserSessions(It.IsAny<string>()), Times.Never);
     }
 
     private UserLockoutService CreateService()
