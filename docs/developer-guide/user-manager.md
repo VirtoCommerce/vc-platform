@@ -9,7 +9,7 @@ The custom User Manager is registered in the DI as the **UserManager<Application
 services.TryAddScoped<UserManager<ApplicationUser>, CustomUserManager>();
 ```
 
-To prevent multithread problems, get the User Manager through a factory. The platform registers `IScopedFactory<T>` once as an open generic, so `IScopedFactory<UserManager<ApplicationUser>>` can be injected anywhere without further registration. See [Resolving scoped services outside a request](../techniques/resolving-scoped-services-outside-a-request.md) for the general pattern.
+To prevent multithread problems, get the User Manager through a factory. The platform registers `IScopedFactory<T>` once as an open generic, so `IScopedFactory<UserManager<ApplicationUser>>` can be injected anywhere without further registration. See [Resolving scoped services in long-lived services](../techniques/resolving-scoped-services-in-long-lived-services.md) for the general pattern.
 
 The older `Func<UserManager<ApplicationUser>>` and `Func<RoleManager<Role>>` registrations are still present for compatibility, but they do not release the scope they create, so prefer `IScopedFactory<T>` in new code.
 
