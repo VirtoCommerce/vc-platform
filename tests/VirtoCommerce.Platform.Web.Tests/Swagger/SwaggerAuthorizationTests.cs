@@ -174,13 +174,9 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
                     services.AddAuthentication(PlatformConstants.Security.AuthenticationSchemes.MixedScheme)
                         .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(PlatformConstants.Security.AuthenticationSchemes.MixedScheme, _ => { });
 
-                    // The default policy of Startup with AllowApiAccessForCustomers off
                     services.AddAuthorization(options =>
                     {
-                        options.DefaultPolicy = new AuthorizationPolicyBuilder(PlatformConstants.Security.AuthenticationSchemes.MixedScheme)
-                            .RequireAuthenticatedUser()
-                            .RequireAssertion(context => !context.User.HasClaim(OpenIddictConstants.Claims.Role, PlatformConstants.Security.SystemRoles.Customer))
-                            .Build();
+                        options.DefaultPolicy = DefaultAuthorizationPolicy.Create(allowApiAccessForCustomers: false);
                     });
                     services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
                     services.AddSingleton<IAuthorizationHandler, DefaultPermissionAuthorizationHandler>();
