@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Moq;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Services;
 using Xunit;
 
@@ -76,7 +77,7 @@ public class UserLockoutServiceTests
 
         // Assert
         Assert.False(result.Succeeded);
-        Assert.Equal(IUserLockoutService.SessionsNotTerminatedErrorCode, result.Errors.Single().Code);
+        Assert.Equal(CommonErrorDescriber.SessionsNotTerminatedCode, result.Errors.Single().Code);
     }
 
     [Fact]

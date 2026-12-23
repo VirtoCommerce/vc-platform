@@ -58,7 +58,7 @@ Do not lock a user by setting `LockoutEnd` through `UserManager`. A lockout appl
 var result = await userLockoutService.LockAsync(user);
 ```
 
-`LockAsync` locks the user permanently and terminates all their sessions. If the lock is rejected, the result is failed and no session is touched. If the user is locked but some sessions could not be terminated, the result is failed with the error code `IUserLockoutService.SessionsNotTerminatedErrorCode`, and the call can be repeated. `UnlockAsync` removes the lock and resets the failed access count; sessions are not touched.
+`LockAsync` locks the user permanently and terminates all their sessions. If the lock is rejected, the result is failed and no session is touched. If the user is locked but some sessions could not be terminated, the result is failed with the error code `CommonErrorDescriber.SessionsNotTerminatedCode`, and the call can be repeated. `UnlockAsync` removes the lock and resets the failed access count; sessions are not touched.
 
 `IUserLockoutService` is registered with a scoped lifetime. A consumer without a request scope, such as a singleton, injects `IScopedFactory<IUserLockoutService>` as described above.
 

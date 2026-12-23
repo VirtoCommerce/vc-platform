@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Moq;
 using VirtoCommerce.Platform.Core.ChangeLog;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Security.Handlers;
@@ -78,7 +80,7 @@ public class LockoutChangeDetectionTests
         var newUser = CreateUser(lockout);
         var oldUser = CreateUser(Lockout.Null);
         var sessionService = new Mock<IUserSessionsService>();
-        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()), Mock.Of<ILogger<RevokeUserTokenEventHandler>>());
         var entry = state == EntryState.Added
             ? new GenericChangedEntry<ApplicationUser>(newUser, state)
             : new GenericChangedEntry<ApplicationUser>(newUser, oldUser, state);
@@ -96,7 +98,23 @@ public class LockoutChangeDetectionTests
         // Arrange
         var user = CreateUser(Lockout.Null);
         var sessionService = new Mock<IUserSessionsService>();
-        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()), Mock.Of<ILogger<RevokeUserTokenEventHandler>>());
+
+        // Act
+        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(user, user, EntryState.Deleted)]));
+
+        // Assert
+        sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Once);
+    }
+
+    [Fact]
+    public async Task RevokeHandle_DeletedUserSessionsCannotBeTerminated_DoesNotThrow()
+    {
+        // Arrange
+        var user = CreateUser(Lockout.Null);
+        var sessionService = new Mock<IUserSessionsService>();
+        sessionService.Setup(x => x.TerminateAllUserSessions("user-1")).ThrowsAsync(new PlatformException("failed"));
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()), Mock.Of<ILogger<RevokeUserTokenEventHandler>>());
 
         // Act
         await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(user, user, EntryState.Deleted)]));

@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
@@ -9,8 +10,10 @@ using VirtoCommerce.Platform.Core.Security.Events;
 
 namespace VirtoCommerce.Platform.Security.Handlers;
 
-public class RevokeUserTokenEventHandler(Func<(IUserSessionsService SessionService, IServiceScope Scope)> userSessionsServiceFactory) :
-    IEventHandler<UserChangedEvent>
+public class RevokeUserTokenEventHandler(
+    Func<(IUserSessionsService SessionService, IServiceScope Scope)> userSessionsServiceFactory,
+    ILogger<RevokeUserTokenEventHandler> logger)
+    : IEventHandler<UserChangedEvent>
 {
     public virtual async Task Handle(UserChangedEvent message)
     {
@@ -27,7 +30,15 @@ public class RevokeUserTokenEventHandler(Func<(IUserSessionsService SessionServi
     {
         var (SessionService, Scope) = userSessionsServiceFactory();
         using var scope = Scope;
-        await SessionService.TerminateAllUserSessions(userId);
+
+        try
+        {
+            await SessionService.TerminateAllUserSessions(userId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to terminate sessions for the deleted user {UserId}", userId);
+        }
     }
 
     [Obsolete("Use RevokeUserTokensAsync(string userId) class instead.", DiagnosticId = "VC0014", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]

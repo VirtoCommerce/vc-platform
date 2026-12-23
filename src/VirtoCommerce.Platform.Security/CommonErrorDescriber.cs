@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Identity;
 using VirtoCommerce.Platform.Core.Common;
-using VirtoCommerce.Platform.Core.Security;
 
 namespace VirtoCommerce.Platform.Security;
 
@@ -24,11 +23,13 @@ public static class CommonErrorDescriber
         };
     }
 
+    public static readonly string SessionsNotTerminatedCode = nameof(SessionsNotTerminated).ToSnakeCase();
+
     public static IdentityError SessionsNotTerminated()
     {
         return new IdentityError
         {
-            Code = IUserLockoutService.SessionsNotTerminatedErrorCode,
+            Code = SessionsNotTerminatedCode,
             Description = "The user is locked, but their sessions could not be terminated. Repeat the operation.",
         };
     }

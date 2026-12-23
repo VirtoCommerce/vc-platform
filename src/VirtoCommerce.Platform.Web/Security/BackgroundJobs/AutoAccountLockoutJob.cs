@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Jobs;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Security;
 
 namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
 {
@@ -110,7 +111,7 @@ namespace VirtoCommerce.Platform.Web.Security.BackgroundJobs
 
                 var errors = result.Errors;
 
-                if (errors.Any(x => x.Code == IUserLockoutService.SessionsNotTerminatedErrorCode))
+                if (errors.Any(x => x.Code == CommonErrorDescriber.SessionsNotTerminatedCode))
                 {
                     _logger.LogWarning(
                         "AutoAccountLockoutJob: user {UserId} {UserName} is locked, but their sessions could not be terminated",

@@ -1,8 +1,8 @@
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using OpenIddict.Abstractions;
 using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 
@@ -61,12 +61,15 @@ public class UserSessionsService : IUserSessionsService
 
     public virtual async Task TerminateAllUserSessions(string userId)
     {
+        var totalCount = 0;
         var failedCount = 0;
 
         var tokens = _tokenManager.FindBySubjectAsync(userId);
         await foreach (var token in tokens)
         {
-            if (!await _tokenManager.TryRevokeAsync(token))
+            totalCount++;
+
+            if (!await _tokenManager.TryRevokeAsync(token) && !await IsRevokedAsync(token))
             {
                 failedCount++;
             }
@@ -75,7 +78,9 @@ public class UserSessionsService : IUserSessionsService
         var authorizations = _authorizationManager.FindBySubjectAsync(userId);
         await foreach (var authorization in authorizations)
         {
-            if (!await _authorizationManager.TryRevokeAsync(authorization))
+            totalCount++;
+
+            if (!await _authorizationManager.TryRevokeAsync(authorization) && !await IsRevokedAuthorizationAsync(authorization))
             {
                 failedCount++;
             }
@@ -83,7 +88,7 @@ public class UserSessionsService : IUserSessionsService
 
         if (failedCount > 0)
         {
-            throw new InvalidOperationException($"{failedCount} sessions of the user {userId} could not be terminated");
+            throw new PlatformException($"{failedCount} of {totalCount} tokens and authorizations of the user {userId} could not be revoked");
         }
     }
 
@@ -124,5 +129,21 @@ public class UserSessionsService : IUserSessionsService
                 await _tokenManager.TryRevokeAsync(token);
             }
         }
+    }
+
+    private async Task<bool> IsRevokedAsync(object token)
+    {
+        var id = await _tokenManager.GetIdAsync(token);
+        var current = id == null ? null : await _tokenManager.FindByIdAsync(id);
+
+        return current == null || await _tokenManager.HasStatusAsync(current, OpenIddictConstants.Statuses.Revoked);
+    }
+
+    private async Task<bool> IsRevokedAuthorizationAsync(object authorization)
+    {
+        var id = await _authorizationManager.GetIdAsync(authorization);
+        var current = id == null ? null : await _authorizationManager.FindByIdAsync(id);
+
+        return current == null || await _authorizationManager.HasStatusAsync(current, OpenIddictConstants.Statuses.Revoked);
     }
 }
