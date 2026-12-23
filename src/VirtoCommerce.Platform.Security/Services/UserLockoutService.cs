@@ -16,7 +16,7 @@ public class UserLockoutService(
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        var result = await userManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
+        var result = await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
 
         if (!result.Succeeded)
         {
@@ -39,6 +39,6 @@ public class UserLockoutService(
 
         await userManager.ResetAccessFailedCountAsync(user);
 
-        return await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue.ToUniversalTime());
+        return await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue);
     }
 }

@@ -8,9 +8,11 @@ using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Services;
 using Xunit;
+using static VirtoCommerce.Platform.Tests.Security.LocalTimeZoneScope;
 
 namespace VirtoCommerce.Platform.Tests.Security;
 
+[Collection(LocalTimeZoneCollection.Name)]
 public class UserLockoutServiceTests
 {
     private readonly Mock<UserManager<ApplicationUser>> _userManager = new(
@@ -40,8 +42,34 @@ public class UserLockoutServiceTests
 
         // Assert
         Assert.True(result.Succeeded);
-        Assert.Equal(DateTime.MaxValue.ToUniversalTime(), lockoutEnd);
+        Assert.Equal(DateTimeOffset.MaxValue, lockoutEnd);
         _sessionsService.Verify(x => x.TryTerminateAllUserSessions("user-1"), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(-5)]
+    public async Task LockAsync_AnyServerTimeZone_WritesSameLockoutEnd(int utcOffsetHours)
+    {
+        // Arrange
+        using var timeZone = SetTimeZone(TimeSpan.FromHours(utcOffsetHours));
+        var user = new ApplicationUser { Id = "user-1" };
+        DateTimeOffset? lockoutEnd = null;
+
+        _userManager
+            .Setup(x => x.SetLockoutEndDateAsync(user, It.IsAny<DateTimeOffset?>()))
+            .Callback<ApplicationUser, DateTimeOffset?>((_, end) => lockoutEnd = end)
+            .ReturnsAsync(IdentityResult.Success);
+
+        var expectedLockoutEnd = DateTimeOffset.MaxValue;
+        var service = CreateService();
+
+        // Act
+        await service.LockAsync(user);
+
+        // Assert
+        Assert.Equal(expectedLockoutEnd, lockoutEnd);
     }
 
     [Fact]
@@ -105,7 +133,7 @@ public class UserLockoutServiceTests
 
         // Assert
         Assert.True(result.Succeeded);
-        Assert.Equal(DateTimeOffset.MinValue.ToUniversalTime(), lockoutEnd);
+        Assert.Equal(DateTimeOffset.MinValue, lockoutEnd);
         _userManager.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
         _sessionsService.Verify(x => x.TryTerminateAllUserSessions(It.IsAny<string>()), Times.Never);
     }

@@ -99,7 +99,7 @@ public class LockoutChangeDetectionTests
         var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
 
         // Act
-        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(user, user, EntryState.Deleted)]));
+        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(user, EntryState.Deleted)]));
 
         // Assert
         sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Once);
@@ -157,7 +157,7 @@ public class LockoutChangeDetectionTests
                 Lockout.MinValue => DateTimeOffset.MinValue,
                 Lockout.Expired => DateTimeOffset.UtcNow.AddDays(-1),
                 Lockout.Temporary => DateTimeOffset.UtcNow.AddMinutes(30),
-                Lockout.Permanent => DateTime.MaxValue.ToUniversalTime(),
+                Lockout.Permanent => DateTimeOffset.MaxValue,
                 _ => throw new ArgumentOutOfRangeException(nameof(lockout)),
             },
         };

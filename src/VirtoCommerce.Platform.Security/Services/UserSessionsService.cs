@@ -70,7 +70,7 @@ public class UserSessionsService : IUserSessionsService
         var tokens = _tokenManager.FindBySubjectAsync(userId);
         await foreach (var token in tokens)
         {
-            if (!await _tokenManager.TryRevokeAsync(token) && !await IsRevokedAsync(token))
+            if (!await _tokenManager.TryRevokeAsync(token) && !await IsTokenRevokedAsync(token))
             {
                 allRevoked = false;
             }
@@ -79,7 +79,7 @@ public class UserSessionsService : IUserSessionsService
         var authorizations = _authorizationManager.FindBySubjectAsync(userId);
         await foreach (var authorization in authorizations)
         {
-            if (!await _authorizationManager.TryRevokeAsync(authorization) && !await IsRevokedAuthorizationAsync(authorization))
+            if (!await _authorizationManager.TryRevokeAsync(authorization) && !await IsAuthorizationRevokedAsync(authorization))
             {
                 allRevoked = false;
             }
@@ -127,19 +127,27 @@ public class UserSessionsService : IUserSessionsService
         }
     }
 
-    private async Task<bool> IsRevokedAsync(object token)
+    private async Task<bool> IsTokenRevokedAsync(object token)
     {
         var id = await _tokenManager.GetIdAsync(token);
-        var current = id == null ? null : await _tokenManager.FindByIdAsync(id);
 
-        return current == null || await _tokenManager.HasStatusAsync(current, OpenIddictConstants.Statuses.Revoked);
+        var existingToken = id is null
+            ? null
+            : await _tokenManager.FindByIdAsync(id);
+
+        return existingToken is null ||
+               await _tokenManager.HasStatusAsync(existingToken, OpenIddictConstants.Statuses.Revoked);
     }
 
-    private async Task<bool> IsRevokedAuthorizationAsync(object authorization)
+    private async Task<bool> IsAuthorizationRevokedAsync(object authorization)
     {
         var id = await _authorizationManager.GetIdAsync(authorization);
-        var current = id == null ? null : await _authorizationManager.FindByIdAsync(id);
 
-        return current == null || await _authorizationManager.HasStatusAsync(current, OpenIddictConstants.Statuses.Revoked);
+        var existingAuthorization = id is null
+            ? null
+            : await _authorizationManager.FindByIdAsync(id);
+
+        return existingAuthorization is null ||
+               await _authorizationManager.HasStatusAsync(existingAuthorization, OpenIddictConstants.Statuses.Revoked);
     }
 }
