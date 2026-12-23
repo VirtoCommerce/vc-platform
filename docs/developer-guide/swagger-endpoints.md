@@ -22,3 +22,11 @@ Example: `https://{admin-portal-domain-url}/docs/VirtoCommerce.Orders/swagger.js
 
 ## Disable Swagger UI
 By default, Swagger UI is active. But it can be disabled by [application settings](../user-guide/configuration-settings.md) in VirtoCommerce::Swagger node.
+
+## Require authorization
+Set `VirtoCommerce:Swagger:RequireAuthorization` to `true` (default is `false`) to keep Swagger UI and the documents under `/docs` away from anonymous visitors.
+
+With the option on, access requires an administrator or a user with the `platform:developer-tools:access` permission. Customer accounts are refused unless API access for customers is allowed. Scripts and other tools that read the documents have to send a bearer token, an API key or Basic credentials of an account that passes the check. A request without credentials is redirected to an HTML page instead of getting the document.
+
+If a CDN cached `/docs` while it was public, purge it when you switch the option on.
+

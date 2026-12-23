@@ -25,6 +25,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
     {
         public static string PlatformDocName => "VirtoCommerce.Platform";
         public static string PlatformUIDocName => "PlatformUI";
+        internal const string RoutePrefix = "docs";
 
         /// <summary>
         /// Register swagger documents generator
@@ -149,9 +150,14 @@ namespace VirtoCommerce.Platform.Web.Swagger
                 return;
             }
 
+            if (swaggerOptions.RequireAuthorization)
+            {
+                applicationBuilder.UseMiddleware<SwaggerAuthorizationMiddleware>();
+            }
+
             applicationBuilder.UseSwagger(c =>
             {
-                c.RouteTemplate = "docs/{documentName}/swagger.{json|yaml}";
+                c.RouteTemplate = RoutePrefix + "/{documentName}/swagger.{json|yaml}";
                 c.PreSerializeFilters.Add((_, _) =>
                 {
                 });
@@ -172,8 +178,14 @@ namespace VirtoCommerce.Platform.Web.Swagger
                     c.SwaggerEndpoint($"./{moduleId}/swagger.json", moduleId);
                 }
 
-                c.RoutePrefix = "docs";
-                c.EnableValidator();
+                c.RoutePrefix = RoutePrefix;
+
+                // The validator is an external service that reads the document anonymously
+                if (!swaggerOptions.RequireAuthorization)
+                {
+                    c.EnableValidator();
+                }
+
                 c.IndexStream = () =>
                 {
                     var type = typeof(Startup).GetTypeInfo().Assembly

@@ -26,7 +26,7 @@ public static class EndpointRouteBuilderExtensions
                 var pathBase = WebUtility.HtmlEncode(context.Request.PathBase.ToUriComponent());
                 var reason = GetNoAdminUIReason(uiOptions, adminUIAppService);
                 var installHint = uiOptions.Enable && adminUIAppService.GetAdminUIs().Count == 0 ? "<p>To use the back office, install an admin UI module.</p>" : string.Empty;
-                var docsLink = swaggerOptions.Value.Enable ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
+                var docsLink = swaggerOptions.Value.Enable && !swaggerOptions.Value.RequireAuthorization ? $"<li><a href=\"{pathBase}/docs\">API documentation</a></li>" : string.Empty;
 
                 return Results.Content($$"""
                     <!DOCTYPE html>

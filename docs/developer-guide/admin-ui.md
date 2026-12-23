@@ -88,7 +88,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 | A standalone app: `/apps/{appId}/...`, its folder and its plugins | Served as with the UI on |
 | Anything else under `/modules/$(ModuleId)/` | Served as with the UI on: logos, import templates, the plugins of a storefront |
 
-The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
+The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when Swagger is on and `VirtoCommerce:Swagger:RequireAuthorization` is off.
 
 ## What the platform provides to an admin UI
 
