@@ -13,6 +13,7 @@ using Swashbuckle.AspNetCore.Filters;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Swashbuckle.AspNetCore.SwaggerUI;
+using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.DeveloperTools;
 using VirtoCommerce.Platform.Core.Modularity;
@@ -25,7 +26,6 @@ namespace VirtoCommerce.Platform.Web.Swagger
     {
         public static string PlatformDocName => "VirtoCommerce.Platform";
         public static string PlatformUIDocName => "PlatformUI";
-        internal const string RoutePrefix = "docs";
 
         /// <summary>
         /// Register swagger documents generator
@@ -157,7 +157,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
 
             applicationBuilder.UseSwagger(c =>
             {
-                c.RouteTemplate = RoutePrefix + "/{documentName}/swagger.{json|yaml}";
+                c.RouteTemplate = PlatformConstants.Swagger.RoutePrefix + "/{documentName}/swagger.{json|yaml}";
                 c.PreSerializeFilters.Add((_, _) =>
                 {
                 });
@@ -178,7 +178,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
                     c.SwaggerEndpoint($"./{moduleId}/swagger.json", moduleId);
                 }
 
-                c.RoutePrefix = RoutePrefix;
+                c.RoutePrefix = PlatformConstants.Swagger.RoutePrefix;
 
                 if (swaggerOptions.RequireAuthorization)
                 {
@@ -206,7 +206,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
             toolRegistrar.RegisterDeveloperTool(new()
             {
                 Name = "Swagger",
-                Url = $"/{RoutePrefix}/index.html",
+                Url = $"/{PlatformConstants.Swagger.RoutePrefix}/index.html",
                 SortOrder = 30,
             });
         }

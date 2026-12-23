@@ -13,7 +13,7 @@ public class SwaggerAuthorizationMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        if (context.Request.Path.Value?.StartsWithIgnoreCase("/" + SwaggerServiceCollectionExtensions.RoutePrefix) != true)
+        if (context.Request.Path.Value?.StartsWithIgnoreCase("/" + PlatformConstants.Swagger.RoutePrefix) != true)
         {
             await next(context);
             return;
