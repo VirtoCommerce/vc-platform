@@ -18,7 +18,7 @@ public class SwaggerAuthorizationMiddleware(RequestDelegate next)
             return;
         }
 
-        // Not InvokeAsync parameters: those are resolved before the path check, and IAuthorizationService creates every registered authorization handler
+        // Resolved here, not as InvokeAsync parameters: a request outside the prefix must not resolve every authorization handler
         var policyProvider = context.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>();
         var authorizationService = context.RequestServices.GetRequiredService<IAuthorizationService>();
 

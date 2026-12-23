@@ -13,7 +13,7 @@ Any number of admin UIs can be installed. One of them owns the site root (`/`); 
 
 | # | Installed | `VirtoCommerce:PlatformUI:RootApp` | `/` | Also |
 |---|---|---|---|---|
-| 1 | No admin UI | — | A notice: no admin UI is installed, with links to `/docs` and `/health` | REST API, `/connect/*`, `/docs`, `/health`, SignalR, `<apps>` work as before |
+| 1 | No admin UI | — | A notice: no admin UI is installed, with links to `/docs` (when it is open to everyone) and `/health` | REST API, `/connect/*`, `/docs`, `/health`, SignalR, `<apps>` work as before |
 | 2 | AngularJS admin | empty | AngularJS admin | `/apps/platform/` |
 | 3 | Admin Shell | empty | Admin Shell | `/apps/admin-shell/`. AngularJS menu items say that the AngularJS admin isn't installed |
 | 4 | Both | empty | AngularJS admin (priority 100 beats 50) | Admin Shell at `/apps/admin-shell/`, its AngularJS screens embed `/` — as before the split |

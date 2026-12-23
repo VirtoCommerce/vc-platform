@@ -182,7 +182,6 @@ namespace VirtoCommerce.Platform.Web.Swagger
 
                 if (swaggerOptions.RequireAuthorization)
                 {
-                    // Without a value, Swagger UI sends the document address to its default external validator
                     c.EnableValidator("none");
                 }
                 else

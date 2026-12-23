@@ -180,7 +180,6 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
                     services.AddSingleton<IPlatformMemoryCache>(MemoryCacheMockHelper.GetPlatformMemoryCache());
 
                     services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
-                    // After AddSwagger, to replace the generators it registers
                     services.AddSingleton<ISwaggerProvider, StubSwaggerProvider>();
                     services.AddSingleton<IAsyncSwaggerProvider, StubSwaggerProvider>();
                 })

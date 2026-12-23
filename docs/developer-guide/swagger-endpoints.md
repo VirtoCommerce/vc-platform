@@ -30,4 +30,4 @@ With the option on, access requires an administrator or a user with the `platfor
 
 If a CDN cached `/docs` while it was public, purge it when you switch the option on. The same documents are also served under `/apps/{appId}/docs` of an admin UI mounted there, such as `/apps/platform/docs`, so purge both forms. See the "Reverse proxies and WAFs" note in [Admin UIs](admin-ui.md).
 
-The option is read at startup, so restart the platform after you change it. A platform version without the option ignores the setting and `/docs` stays public. Check the result by opening `/docs` in a private browser window.
+The option is read at startup, so restart the platform after you change it. A platform version without the option ignores the setting and `/docs` stays public. Check the result in a private browser window: `/docs` must not open Swagger UI, and `/docs/PlatformUI/swagger.json` must not return the document. Behind a CDN, check `/apps/{appId}/docs/PlatformUI/swagger.json` too.
