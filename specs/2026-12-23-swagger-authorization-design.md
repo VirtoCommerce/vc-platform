@@ -40,12 +40,13 @@ policy as `DeveloperToolsController`: the default policy combined with the polic
 
 | Request | Answer |
 |---|---|
-| the policy succeeds | `Cache-Control: no-store` is set before the request goes on to Swagger, which replaces it with `private` on UI files and, under a path base, on documents |
+| the policy succeeds | the request goes on to Swagger, which replaces `no-store` with `private` on UI files and, under a path base, on documents |
 | signed in, the policy fails (no permission, or a customer while `AllowApiAccessForCustomers` is off) | `ForbidAsync` — 403 with the default cookie settings |
 | no credentials | `ChallengeAsync` — a redirect to `/?ReturnUrl=…`, or 401 with `X-Requested-With: XMLHttpRequest` |
 | a rejected bearer token, API key or Basic credential | `ChallengeAsync` — 401 |
 
-Any other path goes on untouched.
+Every answer to a request under the prefix gets `Cache-Control: no-store`, refusals included. Any other path goes on
+untouched.
 
 With the option on, two more things change:
 
@@ -68,8 +69,9 @@ With the option on, two more things change:
    them would be a breaking change.
 4. **Middleware, not `MapSwagger` with `RequireAuthorization`.** Mapping endpoints only when the option is on would mean
    two registrations with different route matching to maintain.
-5. **Shared caches may not keep what passed the check.** A shared cache could otherwise keep a document requested by an authorized
-   user and serve it to an anonymous one.
+5. **Shared caches may not keep an answer under the prefix, a refusal included.** A shared cache could otherwise keep a
+   document requested by an authorized user and serve it to an anonymous one, or keep a sign-in redirect and send an
+   authorized user back to signing in.
 
 ## 4. Out of scope
 
@@ -82,7 +84,7 @@ With the option on, two more things change:
 | # | Criterion | Check |
 |---|---|---|
 | 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer 302 to `/?ReturnUrl=…` (401 for `X-Requested-With: XMLHttpRequest`) and no documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
-| 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer while `AllowApiAccessForCustomers` is off), THEN the platform SHALL answer 403 with the default cookie settings, and no documentation content | test |
+| 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer while `AllowApiAccessForCustomers` is off), THEN the platform SHALL answer 403 with the default cookie settings, and no documentation content | test (a forbid, no content); E2E (403) |
 | 3 | WHEN the option is on and an authorized user requests a document, THEN the response SHALL forbid shared caching | test |
 | 4 | WHEN the option is on and a user with the permission, or an administrator, opens `/docs` directly or from Developer Tools, THEN the platform SHALL serve the UI and the documents | E2E |
 | 5 | WHEN an anonymous browser opens `/docs` and the user signs in with a password to the AngularJS admin UI at the site root, THEN the browser SHALL return to `/docs` | E2E |
@@ -108,12 +110,13 @@ before relying on it. With the option on:
 
 - Anything that reads the documents without a browser has to send a bearer token, an API key or Basic credentials of an
   account that passes the policy. Without credentials it gets a redirect, and a client that follows it receives an HTML
-  page with status 200 instead of the document.
+  page with status 200 instead of the document; a request with `X-Requested-With: XMLHttpRequest` gets 401 instead of
+  the redirect.
 - Where no admin UI is served at the site root, there is no sign-in page behind the redirect.
 - The return to `/docs` after sign-in depends on the admin UI: external sign-in and other admin UIs may open their home
   page instead.
 - A CDN that cached `/docs` while it was public keeps serving it: purge it when switching the option on, under
-  `/apps/{appId}/docs` too.
+  `/apps/{appId}/docs` of an `Endpoint` admin UI too.
 - The option is read at startup: restart the platform after changing it.
 
 ## 8. Tests
