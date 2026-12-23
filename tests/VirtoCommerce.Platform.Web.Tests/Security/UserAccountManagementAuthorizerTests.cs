@@ -36,6 +36,15 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             denials.Should().ContainSingle().Which.Should().Contain(Permissions.SecurityUpdateRole);
         }
 
+        // VCST-7360 QA: revoking a key of an account with roles assigns no role, so the reason must not talk about assigning
+        [Fact]
+        public void WithRoles_WithoutUpdateRole_SaysThatManagingTheAccountNeedsIt()
+        {
+            var denials = CreateAuthorizer().GetDenialReasons(Principal(Permissions.SecurityUpdate), Account("Manager"), Roles("Operator", "Catalog viewer"));
+
+            denials.Should().ContainSingle().Which.Should().StartWith("Managing an account that has roles").And.Contain(Permissions.SecurityUpdateRole);
+        }
+
         [Fact]
         public void RolesInScope_IsAllowed()
         {

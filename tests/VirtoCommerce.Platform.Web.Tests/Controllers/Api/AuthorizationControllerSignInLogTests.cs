@@ -123,6 +123,9 @@ public class AuthorizationControllerSignInLogTests
             .Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>()))
             .ReturnsAsync(IdentityResult.Success);
         _userManager
+            .Setup(x => x.HasPasswordAsync(It.IsAny<ApplicationUser>()))
+            .ReturnsAsync(true);
+        _userManager
             .SetupGet(x => x.SupportsUserTwoFactor)
             .Returns(true);
         _userManager
@@ -619,6 +622,27 @@ public class AuthorizationControllerSignInLogTests
             .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
         _signInManager.Verify(x => x.CheckPasswordSignInAsync(_buyer, "wrong", true), Times.Once);
         _userManager.Verify(x => x.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+    }
+
+    // VCST-7360 QA: turning Password off removes the password, so every check of it fails; counting those would let anyone
+    // who knows the user name lock the account out, its SSO, OTP and passkey sign-ins included
+    [Fact]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrorsAndNoPassword_DoesNotCountTheFailure()
+    {
+        // Arrange
+        var controller = BuildController(PasswordRequest(_buyer, password: "any"),
+            passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
+        SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
+        _userManager.Setup(x => x.HasPasswordAsync(_buyer)).ReturnsAsync(false);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
     }
 
     [Fact]

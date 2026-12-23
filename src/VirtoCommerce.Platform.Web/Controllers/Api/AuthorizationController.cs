@@ -1125,10 +1125,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <summary>
         /// The detailed error for a user whose password sign-in is disabled. Only the right password reveals the disabled
         /// method; it is checked with lockout, so wrong passwords count as failed attempts and a locked-out account
-        /// confirms no password.
+        /// confirms no password. A user without a password (turning Password off removes it) has nothing to guess: every
+        /// check would fail and count, so anyone who knows the user name could lock the account out, its other sign-in
+        /// methods included. The answer is then a wrong password, and nothing is counted.
         /// </summary>
         private async Task<TokenResponse> GetDisabledPasswordMethodErrorAsync(ApplicationUser user, string password)
         {
+            if (!await _userManager.HasPasswordAsync(user))
+            {
+                return SecurityErrorDescriber.LoginFailed();
+            }
+
             Microsoft.AspNetCore.Identity.SignInResult result;
             try
             {

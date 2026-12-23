@@ -1958,6 +1958,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return error;
             }
 
+            // The own password is changed with the current one, as for a temporary password
+            if (IsCurrentUser(user))
+            {
+                return Forbidden("The password of your own account is changed with the current one: currentuser/changepassword.");
+            }
+
             if (string.IsNullOrEmpty(user.Email))
             {
                 return BadRequest(new SecurityResult { Errors = ["The user has no email address."] });

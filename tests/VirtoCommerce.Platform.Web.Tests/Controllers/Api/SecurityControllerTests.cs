@@ -4166,6 +4166,23 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.ResetPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
+        // VCST-7360 QA: the own password is changed with the current one, so no set-password link either
+        [Fact]
+        public async Task SendSetPasswordLink_OwnAccount_IsForbidden()
+        {
+            var current = SetupStoredUser("Manager");
+            SetupSignInMethods(current);
+            SetCurrentUser(current);
+            AddCurrentPermissions(Scoped(SignInKeys, "Manager"), Scoped(Credentials, "Manager"));
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+            _userManagerMock.Setup(x => x.GeneratePasswordResetTokenAsync(current)).ReturnsAsync("token");
+
+            var result = await _controller.SendSetPasswordLink(current.Id);
+
+            ShouldBeForbidden(result.Result, "changepassword");
+            _userManagerMock.Verify(x => x.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
         [Fact]
         public async Task GetUserSignInMethods_OwnAccount_OffersNoTemporaryPassword()
         {
