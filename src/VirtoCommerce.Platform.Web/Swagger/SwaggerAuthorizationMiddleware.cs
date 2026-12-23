@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 
@@ -9,14 +10,17 @@ namespace VirtoCommerce.Platform.Web.Swagger;
 
 public class SwaggerAuthorizationMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, IAuthorizationPolicyProvider policyProvider, IAuthorizationService authorizationService)
+    public async Task InvokeAsync(HttpContext context)
     {
-        // Not StartsWithSegments: the Swagger UI middleware also answers paths that merely begin with the prefix
         if (context.Request.Path.Value?.StartsWithIgnoreCase("/" + SwaggerServiceCollectionExtensions.RoutePrefix) != true)
         {
             await next(context);
             return;
         }
+
+        // Not InvokeAsync parameters: those are resolved before the path check, and IAuthorizationService creates every registered authorization handler
+        var policyProvider = context.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>();
+        var authorizationService = context.RequestServices.GetRequiredService<IAuthorizationService>();
 
         // The same policy as DeveloperToolsController
         var policy = await AuthorizationPolicy.CombineAsync(policyProvider,

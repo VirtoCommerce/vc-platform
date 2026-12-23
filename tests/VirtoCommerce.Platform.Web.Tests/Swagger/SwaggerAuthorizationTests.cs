@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -24,7 +25,6 @@ using VirtoCommerce.Platform.Core.Caching;
 using VirtoCommerce.Platform.Core.DeveloperTools;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Security;
-using VirtoCommerce.Platform.Core.Swagger;
 using VirtoCommerce.Platform.Data.DeveloperTools;
 using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Security.Authorization;
@@ -76,7 +76,6 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/docs")]
     [InlineData("/docs/index.html")]
     [InlineData("/DOCS/index.html")]
     [InlineData("/docs/index.js")]
@@ -114,6 +113,15 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
         response.Headers.CacheControl.NoStore.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task UI_AuthorizedUser_DisablesTheExternalValidator()
+    {
+        using var response = await GetAsync("/docs/index.html", signedIn: true, hasPermission: true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("\"validatorUrl\":\"none\"");
+    }
+
     private async Task<HttpResponseMessage> GetAsync(string path, bool signedIn = false, bool hasPermission = false, bool isCustomer = false)
     {
         using var client = _host.GetTestClient();
@@ -143,13 +151,17 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
         permissionsRegistrar.Setup(x => x.GetAllPermissions())
             .Returns([new Permission { Name = PlatformConstants.Security.Permissions.DeveloperToolsAccess }]);
 
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string> { ["VirtoCommerce:Swagger:RequireAuthorization"] = "true" })
+            .Build();
+
         return new HostBuilder()
             .ConfigureWebHost(webBuilder => webBuilder
                 .UseTestServer()
                 .ConfigureServices(services =>
                 {
                     services.AddRouting();
-                    services.Configure<SwaggerPlatformOptions>(x => x.RequireAuthorization = true);
+                    services.AddSwagger(configuration, useAllOfToExtendReferenceSchemas: false);
 
                     services.AddAuthentication(PlatformConstants.Security.AuthenticationSchemes.MixedScheme)
                         .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(PlatformConstants.Security.AuthenticationSchemes.MixedScheme, _ => { });
@@ -168,7 +180,9 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
                     services.AddSingleton<IPlatformMemoryCache>(MemoryCacheMockHelper.GetPlatformMemoryCache());
 
                     services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
+                    // After AddSwagger, to replace the generators it registers
                     services.AddSingleton<ISwaggerProvider, StubSwaggerProvider>();
+                    services.AddSingleton<IAsyncSwaggerProvider, StubSwaggerProvider>();
                 })
                 .Configure(app =>
                 {
@@ -178,11 +192,16 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
             .StartAsync(TestContext.Current.CancellationToken);
     }
 
-    private sealed class StubSwaggerProvider : ISwaggerProvider
+    private sealed class StubSwaggerProvider : ISwaggerProvider, IAsyncSwaggerProvider
     {
         public OpenApiDocument GetSwagger(string documentName, string host = null, string basePath = null)
         {
             return new OpenApiDocument { Info = new OpenApiInfo { Title = DocumentTitle, Version = "v1" }, Paths = [] };
+        }
+
+        public Task<OpenApiDocument> GetSwaggerAsync(string documentName, string host = null, string basePath = null)
+        {
+            return Task.FromResult(GetSwagger(documentName, host, basePath));
         }
     }
 

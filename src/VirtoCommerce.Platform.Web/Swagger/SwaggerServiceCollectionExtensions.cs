@@ -180,8 +180,12 @@ namespace VirtoCommerce.Platform.Web.Swagger
 
                 c.RoutePrefix = RoutePrefix;
 
-                // The validator is an external service that reads the document anonymously
-                if (!swaggerOptions.RequireAuthorization)
+                if (swaggerOptions.RequireAuthorization)
+                {
+                    // Without a value, Swagger UI sends the document address to its default external validator
+                    c.EnableValidator("none");
+                }
+                else
                 {
                     c.EnableValidator();
                 }
