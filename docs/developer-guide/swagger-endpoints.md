@@ -26,7 +26,7 @@ By default, Swagger UI is active. But it can be disabled by [application setting
 ## Require authorization
 Set `VirtoCommerce:Swagger:RequireAuthorization` to `true` (default is `false`) to keep Swagger UI and the documents under `/docs` away from anonymous visitors.
 
-With the option on, access requires an administrator or a user with the `platform:developer-tools:access` permission. Customer accounts are refused unless API access for customers is allowed. Scripts and other tools that read the documents have to send a bearer token, an API key or Basic credentials of an account that passes the check. Without credentials, a browser that opens `/docs` is redirected to the sign-in page, and any other client gets 401.
+With the option on, access requires an administrator or a user with the `platform:developer-tools:access` permission. Customer accounts are refused unless API access for customers is allowed. Scripts and other tools that read the documents have to send a bearer token, an API key or Basic credentials of an account that passes the check. Without credentials, a browser that opens `/docs` is redirected to the site root, where the admin UI asks to sign in, and any other client gets 401. If no admin UI is served at the root, there is no sign-in page there.
 
 If a CDN cached `/docs` while it was public, purge it when you switch the option on. The same documents are also served under `/apps/{appId}/docs` of an `Endpoint` admin UI, such as `/apps/platform/docs`, so purge both forms. See the "Reverse proxies and WAFs" note in [Admin UIs](admin-ui.md).
 

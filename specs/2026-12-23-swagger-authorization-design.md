@@ -87,7 +87,7 @@ With the option on, two more things change:
 
 | # | Criterion | Check |
 |---|---|---|
-| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer a page load (`Accept` contains `text/html`) with 302 to `/?ReturnUrl=…` and any other request with 401, both without documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
+| 1 | WHEN the option is on and a request without credentials reaches Swagger under the `/docs` prefix, THEN the platform SHALL answer a page load (`Accept` contains `text/html`, no `X-Requested-With: XMLHttpRequest`) with 302 to `/?ReturnUrl=…` and any other request with 401, both without documentation content | test (a challenge, no content); E2E (302 and its location, 401) |
 | 2 | WHEN the option is on and a signed-in user fails the Developer Tools policy (no permission, or a customer while `AllowApiAccessForCustomers` is off), THEN the platform SHALL answer 403 with the default cookie settings, and no documentation content | test (a forbid, no content); E2E (403) |
 | 3 | WHEN the option is on and an authorized user requests a document, THEN the response SHALL forbid shared caching | test |
 | 4 | WHEN the option is on and a user with the permission, or an administrator, opens `/docs` directly or from Developer Tools, THEN the platform SHALL serve the UI and the documents | E2E |
