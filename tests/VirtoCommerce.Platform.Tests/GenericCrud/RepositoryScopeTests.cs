@@ -256,11 +256,9 @@ public class RepositoryScopeTests
         }
     }
 
-#pragma warning disable VC0016 // Type or member is obsolete
     private sealed class LegacySearchService(Func<IRepository> repositoryFactory, ICrudService<TestModel> crudService)
         : SearchService<TestSearchCriteria, GenericSearchResult<TestModel>, TestModel, TestEntity>(
             repositoryFactory, MemoryCacheMockHelper.GetPlatformMemoryCache(), crudService, Options.Create(new CrudOptions()))
-#pragma warning restore VC0016 // Type or member is obsolete
     {
         protected override IQueryable<TestEntity> BuildQuery(IRepository repository, TestSearchCriteria criteria)
         {

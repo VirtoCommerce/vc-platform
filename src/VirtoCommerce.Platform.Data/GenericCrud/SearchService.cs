@@ -34,7 +34,6 @@ namespace VirtoCommerce.Platform.Data.GenericCrud
         private readonly ICrudService<TModel> _crudService;
         private readonly CrudOptions _crudOptions;
 
-        [Obsolete("Use the constructor that takes IScopedFactory<T> instead.", DiagnosticId = "VC0016", UrlFormat = "https://docs.virtocommerce.org/products/products-virto3-versions")]
         protected SearchService(
             Func<IRepository> repositoryFactory,
             IPlatformMemoryCache platformMemoryCache,
