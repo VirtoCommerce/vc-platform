@@ -51,7 +51,8 @@ With the option on, two more things change:
 
 - the landing page, shown when no admin UI owns the site root, has no link to the documentation: there is no sign-in
   page to go to;
-- the Swagger UI validator badge is off: it is an external service that would have to read the document anonymously.
+- the Swagger UI validator is switched off explicitly (`none`), because without a value Swagger UI falls back to its
+  own default external validator.
 
 ### Decisions and rejected alternatives
 
@@ -90,7 +91,7 @@ With the option on, two more things change:
 | 8 | WHILE `Swagger:Enable` is `false`, THE platform SHALL answer `/docs/index.html` with 404, whatever `RequireAuthorization` says | E2E |
 | 9 | WHILE the option is on, THE landing page SHALL have no link to the documentation | E2E |
 | 10 | THE option SHALL be listed in `appsettings.json` and described in `docs/user-guide/configuration-settings.md` and `docs/developer-guide/swagger-endpoints.md`, and the landing page sentence in `docs/developer-guide/admin-ui.md` SHALL name it | review |
-| 11 | WHILE the option is on, THE Swagger UI SHALL not call the external validator | E2E |
+| 11 | WHILE the option is on, THE Swagger UI page configuration SHALL switch the external validator off | test (a check on localhost proves nothing: Swagger UI never calls the validator for a localhost address) |
 | 12 | WHEN the option is on and a request to `/docs/index.html` carries a rejected bearer token, API key or Basic credential, THEN the platform SHALL answer 401 | E2E |
 
 ## 6. Non-functional
@@ -111,7 +112,9 @@ before relying on it. With the option on:
 - Where no admin UI is served at the site root, there is no sign-in page behind the redirect.
 - The return to `/docs` after sign-in depends on the admin UI: external sign-in and other admin UIs may open their home
   page instead.
-- A CDN that cached `/docs` while it was public keeps serving it: purge it when switching the option on.
+- A CDN that cached `/docs` while it was public keeps serving it: purge it when switching the option on, under
+  `/apps/{appId}/docs` too.
+- The option is read at startup: restart the platform after changing it.
 
 ## 8. Tests
 
@@ -122,6 +125,7 @@ a reason. A bug's reproducer is the exception: every bug gets one, loud or silen
 
 | Branch | Existing coverage | New test |
 |---|---|---|
-| An anonymous request gets the documentation although the option is on: the option is not read, the check is registered after Swagger, or a path form is missed | none — searched `tests/` for `swagger` and `/docs`: no test sends a request through `UseSwagger`; challenge and forbid answers of the cookie handler are covered by `ApiCookieRedirectHandlerTests` | one theory through the real `UseSwagger` with the option on, over the UI and document paths, letter case and unusual endings included: a challenge and no documentation content |
+| An anonymous request gets the documentation although the option is on: the option is not read, the check is registered after Swagger, or a path form is missed | none — searched `tests/` for `swagger` and `/docs`: no test sends a request through `UseSwagger`; challenge and forbid answers of the cookie handler are covered by `ApiCookieRedirectHandlerTests` | one theory through the real `UseSwagger` with the option on, set in configuration and read by the platform's `AddSwagger` registration, over the UI and document paths, letter case and unusual endings included: a challenge and no documentation content |
 | A signed-in user who fails the policy gets the documentation: no permission, or a customer who holds it | none — same search; `DefaultPermissionAuthorizationHandlerTests` covers what the permission handler grants, not a missing permission | one theory with two users: 403 and no documentation content |
 | A document served to an authorized user can be stored by a shared cache | none — same search | one test: the document response carries `Cache-Control: no-store` |
+| With the option on, Swagger UI sends the address of the protected environment to an external validator | none — same search | one test: the UI page configuration carries `"validatorUrl":"none"` |
