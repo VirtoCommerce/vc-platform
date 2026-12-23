@@ -7,6 +7,6 @@ public interface IUserSessionsService
     Task TerminateUserSession(string sessionId);
     Task TerminateUserSessionGroup(string sessionGroupId);
     Task TerminateAllUserSessions(string userId);
-    Task<bool> TryTerminateAllUserSessions(string userId);
+    Task TerminateAllUserSessionsOrThrow(string userId);
     Task TerminateUserSessions(TerminateUserSessionsRequest request);
 }

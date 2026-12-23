@@ -60,32 +60,23 @@ public class UserSessionsService : IUserSessionsService
 
     public virtual async Task TerminateAllUserSessions(string userId)
     {
-        await TryTerminateAllUserSessions(userId);
-    }
-
-    public virtual async Task<bool> TryTerminateAllUserSessions(string userId)
-    {
-        var allRevoked = true;
-
         var tokens = _tokenManager.FindBySubjectAsync(userId);
         await foreach (var token in tokens)
         {
-            if (!await _tokenManager.TryRevokeAsync(token) && !await IsTokenRevokedAsync(token))
-            {
-                allRevoked = false;
-            }
+            await _tokenManager.TryRevokeAsync(token);
         }
 
         var authorizations = _authorizationManager.FindBySubjectAsync(userId);
         await foreach (var authorization in authorizations)
         {
-            if (!await _authorizationManager.TryRevokeAsync(authorization) && !await IsAuthorizationRevokedAsync(authorization))
-            {
-                allRevoked = false;
-            }
+            await _authorizationManager.TryRevokeAsync(authorization);
         }
+    }
 
-        return allRevoked;
+    public virtual async Task TerminateAllUserSessionsOrThrow(string userId)
+    {
+        await _tokenManager.RevokeBySubjectAsync(userId);
+        await _authorizationManager.RevokeBySubjectAsync(userId);
     }
 
     public virtual async Task TerminateUserSessions(TerminateUserSessionsRequest request)
@@ -125,29 +116,5 @@ public class UserSessionsService : IUserSessionsService
                 await _tokenManager.TryRevokeAsync(token);
             }
         }
-    }
-
-    private async Task<bool> IsTokenRevokedAsync(object token)
-    {
-        var id = await _tokenManager.GetIdAsync(token);
-
-        var existingToken = id is null
-            ? null
-            : await _tokenManager.FindByIdAsync(id);
-
-        return existingToken is null ||
-               await _tokenManager.HasStatusAsync(existingToken, OpenIddictConstants.Statuses.Revoked);
-    }
-
-    private async Task<bool> IsAuthorizationRevokedAsync(object authorization)
-    {
-        var id = await _authorizationManager.GetIdAsync(authorization);
-
-        var existingAuthorization = id is null
-            ? null
-            : await _authorizationManager.FindByIdAsync(id);
-
-        return existingAuthorization is null ||
-               await _authorizationManager.HasStatusAsync(existingAuthorization, OpenIddictConstants.Statuses.Revoked);
     }
 }

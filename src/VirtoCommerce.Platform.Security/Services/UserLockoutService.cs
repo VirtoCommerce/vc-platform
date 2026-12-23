@@ -23,7 +23,7 @@ public class UserLockoutService(
             return result;
         }
 
-        if (!await userSessionsService.TryTerminateAllUserSessions(user.Id))
+        if (!await TryTerminateSessionsAsync(user.Id))
         {
             logger.LogError("User {UserId} is locked, but their sessions could not be terminated", user.Id);
 
@@ -40,5 +40,21 @@ public class UserLockoutService(
         await userManager.ResetAccessFailedCountAsync(user);
 
         return await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue);
+    }
+
+    private async Task<bool> TryTerminateSessionsAsync(string userId)
+    {
+        try
+        {
+            await userSessionsService.TerminateAllUserSessionsOrThrow(userId);
+
+            return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Failed to terminate sessions of user {UserId}", userId);
+
+            return false;
+        }
     }
 }
