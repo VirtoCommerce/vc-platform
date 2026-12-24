@@ -840,17 +840,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 await SetPasswordExpiredAsync(user, MustChangePasswordAtNextSignIn(user, forceChange: false));
                 await UserManager.ResetAccessFailedCountAsync(user);
+                await TryTerminateUserSessions(currentUser, user);
             }
             else if (!result.Errors.Any(x => x.Code == nameof(SignInMethodErrorDescriber.PasswordSignInDisabled)))
             {
                 // Register failed attempt. A refusal for a disabled Password method guesses no password, and counting it would
                 // let repeated calls lock the account out, SSO sign-ins too.
                 await UserManager.AccessFailedAsync(user);
-            }
-
-            if (result.Succeeded)
-            {
-                await TryTerminateUserSessions(currentUser, user);
             }
 
             return Ok(result.ToSecurityResult());
