@@ -40,7 +40,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Swagger;
 /// Sends requests through the platform's UseSwagger with VirtoCommerce:Swagger:RequireAuthorization on.
 /// </summary>
 [Collection(PlatformPipelineCollection.Name)]
-public class SwaggerAuthorizationTests : IAsyncLifetime
+public sealed class SwaggerAuthorizationTests : IAsyncLifetime
 {
     private const string DocumentTitle = "swagger-authorization-test-document";
     private const string DocumentPath = "/docs/PlatformUI/swagger.json";
@@ -174,10 +174,8 @@ public class SwaggerAuthorizationTests : IAsyncLifetime
                     services.AddAuthentication(PlatformConstants.Security.AuthenticationSchemes.MixedScheme)
                         .AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(PlatformConstants.Security.AuthenticationSchemes.MixedScheme, _ => { });
 
-                    services.AddAuthorization(options =>
-                    {
-                        options.DefaultPolicy = DefaultAuthorizationPolicy.Create(allowApiAccessForCustomers: false);
-                    });
+                    services.AddAuthorizationBuilder()
+                        .SetDefaultPolicy(DefaultAuthorizationPolicy.Create(allowApiAccessForCustomers: false));
                     services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
                     services.AddSingleton<IAuthorizationHandler, DefaultPermissionAuthorizationHandler>();
                     services.AddSingleton(permissionsRegistrar.Object);
