@@ -1,5 +1,6 @@
 angular.module('platformWebApp')
-    .controller('platformWebApp.accountResetPasswordController', ['$q', '$scope', '$translate', 'platformWebApp.accounts', 'platformWebApp.passwordValidationService', function ($q, $scope, $translate, accounts, passwordValidationService) {
+    .controller('platformWebApp.accountResetPasswordController', ['$q', '$scope', '$translate', 'platformWebApp.accounts',
+        'platformWebApp.passwordValidationService', function ($q, $scope, $translate, accounts, passwordValidationService) {
         var blade = $scope.blade;
 
         function initializeBlade() {

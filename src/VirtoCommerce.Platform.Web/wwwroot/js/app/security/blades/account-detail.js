@@ -1,5 +1,6 @@
 angular.module('platformWebApp').controller('platformWebApp.accountDetailController', [
-    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService', 'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
+    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService',
+    'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
     function ($scope, bladeNavigationService, metaFormsService, accounts, authService, userManagementOptions, accountOptions) {
         var blade = $scope.blade;
         blade.updatePermission = 'platform:security:update';

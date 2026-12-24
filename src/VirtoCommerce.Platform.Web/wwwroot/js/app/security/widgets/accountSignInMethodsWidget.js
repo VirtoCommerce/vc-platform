@@ -25,7 +25,7 @@ angular.module('platformWebApp')
 
                 accounts.getSignInMethods({ id: userId }, function (data) {
                     $scope.totalCount = data.methods.length;
-                    $scope.activeCount = _.filter(data.methods, function (x) { return x.isActive; }).length;
+                    $scope.activeCount = _.filter(data.methods, (x) => x.isActive).length;
                 });
             }
 

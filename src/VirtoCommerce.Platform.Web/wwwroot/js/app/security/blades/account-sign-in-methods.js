@@ -7,25 +7,27 @@ angular.module('platformWebApp')
             blade.title = 'platform.blades.account-sign-in-methods.title';
             blade.subtitle = 'platform.blades.account-sign-in-methods.subtitle';
 
+            function setError(error) {
+                bladeNavigationService.setError(error, blade);
+            }
+
             blade.refresh = function () {
                 blade.isLoading = true;
                 blade.error = undefined;
 
                 accounts.getSignInMethods({ id: blade.userId }, function (data) {
                     blade.data = data;
-                    blade.originalEntities = _.map(data.methods, function (x) { return { name: x.name, isActive: x.isCustom ? x.isActive : null }; });
+                    blade.originalEntities = _.map(data.methods, (x) => ({ name: x.name, isActive: x.isCustom ? x.isActive : null }));
                     blade.currentEntities = _.map(data.methods, function (x) {
                         return angular.extend({}, x, { keys: x.keys || [] });
                     });
                     blade.isLoading = false;
-                }, function (error) {
-                    bladeNavigationService.setError(error, blade);
-                });
+                }, setError);
             };
 
             // A setting of the account is sent as true or false; null returns the method to the account type defaults
             function getStates() {
-                return _.map(blade.currentEntities, function (x) { return { name: x.name, isActive: x.isCustom ? x.isActive : null }; });
+                return _.map(blade.currentEntities, (x) => ({ name: x.name, isActive: x.isCustom ? x.isActive : null }));
             }
 
             // Switching a method to its account type default makes it follow the default again
@@ -39,7 +41,7 @@ angular.module('platformWebApp')
             }
 
             function hasCustom() {
-                return _.some(blade.currentEntities, function (x) { return x.isCustom; });
+                return _.some(blade.currentEntities, (x) => x.isCustom);
             }
 
             function isDirty() {
@@ -47,7 +49,7 @@ angular.module('platformWebApp')
             }
 
             function findMethod(kind) {
-                return _.find(blade.currentEntities, function (x) { return x.kind === kind; });
+                return _.find(blade.currentEntities, (x) => x.kind === kind);
             }
 
             // Password must be active and saved as active before a password can be sent or set
@@ -78,7 +80,7 @@ angular.module('platformWebApp')
 
             // With every method off, the account can only use API keys
             $scope.isNoneActive = function () {
-                return !_.isEmpty(blade.currentEntities) && !_.some(blade.currentEntities, function (x) { return x.isActive; });
+                return !_.isEmpty(blade.currentEntities) && !_.some(blade.currentEntities, (x) => x.isActive);
             };
 
             $scope.isDisabledNow = function (method) {
@@ -90,9 +92,6 @@ angular.module('platformWebApp')
                 var count = method.keys ? method.keys.length : 0;
                 if (method.kind === 'Password') {
                     return count ? 'platform.blades.account-sign-in-methods.labels.password-set' : 'platform.blades.account-sign-in-methods.labels.no-password';
-                }
-                if (method.kind === 'OTP') {
-                    return 'platform.blades.account-sign-in-methods.labels.one-time-code';
                 }
                 if (method.kind !== 'External') {
                     return count ? 'platform.blades.account-sign-in-methods.labels.keys-added' : 'platform.blades.account-sign-in-methods.labels.no-keys';
@@ -116,9 +115,7 @@ angular.module('platformWebApp')
                         accounts.removeSignInKey({ id: blade.userId, name: method.name, keyId: key.id }, function () {
                             blade.refresh();
                             notifyChanged();
-                        }, function (error) {
-                            bladeNavigationService.setError(error, blade);
-                        });
+                        }, setError);
                     }
                 });
             };
@@ -141,9 +138,7 @@ angular.module('platformWebApp')
                     accounts.updateSignInMethods({ id: blade.userId }, getStates(), function () {
                         blade.refresh();
                         notifyChanged();
-                    }, function (error) {
-                        bladeNavigationService.setError(error, blade);
-                    });
+                    }, setError);
                 };
 
                 if (!disablesAny) {
@@ -183,9 +178,7 @@ angular.module('platformWebApp')
                         accounts.sendSetPasswordLink({ id: blade.userId }, {}, function () {
                             blade.isLoading = false;
                             blade.linkSent = true;
-                        }, function (error) {
-                            bladeNavigationService.setError(error, blade);
-                        });
+                        }, setError);
                     }
                 });
             }

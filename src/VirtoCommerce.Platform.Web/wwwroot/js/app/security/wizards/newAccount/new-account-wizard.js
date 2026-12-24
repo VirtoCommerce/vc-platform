@@ -1,12 +1,13 @@
 angular.module('platformWebApp').controller('platformWebApp.newAccountWizardController',
-    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles', 'platformWebApp.passwordValidationService', 'platformWebApp.accountOptions', 'platformWebApp.userManagementOptions', 'platformWebApp.authService',
-        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, accountOptions, userManagementOptions, authService) {
+    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles',
+        'platformWebApp.passwordValidationService', 'platformWebApp.accountOptions', 'platformWebApp.userManagementOptions',
+        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, accountOptions, userManagementOptions) {
             var blade = $scope.blade;
             blade.headIcon = 'fas fa-key';
 
             // A new account gets a password only from a user who may set passwords (update:credentials); without one, an employee or
             // integration account signs in with SSO or an API key and its Password method is disabled
-            blade.canSetPassword = authService.checkPermission('platform:security:update:credentials');
+            blade.canSetPassword = bladeNavigationService.checkPermission('platform:security:update:credentials');
             blade.setPassword = false;
 
             $scope.isCustomerAccountType = function () {
