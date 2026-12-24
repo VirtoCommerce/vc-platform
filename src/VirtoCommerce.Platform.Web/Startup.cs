@@ -620,13 +620,7 @@ namespace VirtoCommerce.Platform.Web
             {
                 // The good article is described the meaning DefaultPolicy and FallbackPolicy
                 // https://scottsauber.com/2020/01/20/globally-require-authenticated-users-by-default-using-fallback-policies-in-asp-net-core/
-                options.DefaultPolicy = new AuthorizationPolicyBuilder(PlatformConstants.Security.AuthenticationSchemes.MixedScheme)
-                    .RequireAuthenticatedUser()
-                    // Customer user can get token, but can't use any API where auth is needed
-                    .RequireAssertion(context =>
-                        authorizationOptions.AllowApiAccessForCustomers ||
-                        !context.User.HasClaim(OpenIddictConstants.Claims.Role, PlatformConstants.Security.SystemRoles.Customer))
-                    .Build();
+                options.DefaultPolicy = DefaultAuthorizationPolicy.Create(authorizationOptions?.AllowApiAccessForCustomers ?? false);
             });
             // register the AuthorizationPolicyProvider which dynamically registers authorization policies for each permission defined in module manifest
             services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();

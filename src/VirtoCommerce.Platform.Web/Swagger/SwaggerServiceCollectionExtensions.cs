@@ -13,6 +13,7 @@ using Swashbuckle.AspNetCore.Filters;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Swashbuckle.AspNetCore.SwaggerUI;
+using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.DeveloperTools;
 using VirtoCommerce.Platform.Core.Modularity;
@@ -149,9 +150,14 @@ namespace VirtoCommerce.Platform.Web.Swagger
                 return;
             }
 
+            if (swaggerOptions.RequireAuthorization)
+            {
+                applicationBuilder.UseMiddleware<SwaggerAuthorizationMiddleware>();
+            }
+
             applicationBuilder.UseSwagger(c =>
             {
-                c.RouteTemplate = "docs/{documentName}/swagger.{json|yaml}";
+                c.RouteTemplate = PlatformConstants.Swagger.RoutePrefix + "/{documentName}/swagger.{json|yaml}";
                 c.PreSerializeFilters.Add((_, _) =>
                 {
                 });
@@ -172,8 +178,17 @@ namespace VirtoCommerce.Platform.Web.Swagger
                     c.SwaggerEndpoint($"./{moduleId}/swagger.json", moduleId);
                 }
 
-                c.RoutePrefix = "docs";
-                c.EnableValidator();
+                c.RoutePrefix = PlatformConstants.Swagger.RoutePrefix;
+
+                if (swaggerOptions.RequireAuthorization)
+                {
+                    c.EnableValidator("none");
+                }
+                else
+                {
+                    c.EnableValidator();
+                }
+
                 c.IndexStream = () =>
                 {
                     var type = typeof(Startup).GetTypeInfo().Assembly
@@ -191,7 +206,7 @@ namespace VirtoCommerce.Platform.Web.Swagger
             toolRegistrar.RegisterDeveloperTool(new()
             {
                 Name = "Swagger",
-                Url = "/docs/index.html",
+                Url = $"/{PlatformConstants.Swagger.RoutePrefix}/index.html",
                 SortOrder = 30,
             });
         }
