@@ -49,6 +49,7 @@ using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.DeveloperTools;
 using VirtoCommerce.Platform.Data.Extensions;
@@ -73,6 +74,7 @@ using VirtoCommerce.Platform.Security.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict.ClientRegistration;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using VirtoCommerce.Platform.Web.Extensions;
 using VirtoCommerce.Platform.Web.Filters;
 using VirtoCommerce.Platform.Web.Infrastructure;
@@ -584,6 +586,10 @@ namespace VirtoCommerce.Platform.Web
                 .WithEnabled(lockoutOptions.AutoAccountsLockoutJobEnabled));
 
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
+            services.Configure<SignInMethodDefaultsOptions>(options => Configuration.GetSection(SignInMethodDefaultsOptions.SectionName).Bind(options.AccountTypes));
+            services.AddSingleton<IPostConfigureOptions<SignInMethodDefaultsOptions>, SignInMethodDefaultsPostConfigure>();
+            // Checks the defaults against the sign-in methods once the host has started (modules are initialized by then)
+            services.AddHostedService<SignInMethodDefaultsValidator>();
             // Unnamed for the scheme selector above, named for the API key handler.
             services.Configure<ApiKeyAuthenticationOptions>(Configuration.GetSection("ApiKeyAuthentication"));
             services.Configure<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.DefaultScheme, Configuration.GetSection("ApiKeyAuthentication"));

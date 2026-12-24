@@ -17,6 +17,8 @@ namespace VirtoCommerce.Platform.Security.Repositories
 
         IQueryable<UserSignInLogEntity> UserSignInLogs { get; }
 
+        IQueryable<UserAuthenticationSchemeEntity> UserAuthenticationSchemes { get; }
+
         Task<IEnumerable<UserPasswordHistoryEntity>> GetUserPasswordsHistoryAsync(string userId, int passwordsCountToCheck);
     }
 }
