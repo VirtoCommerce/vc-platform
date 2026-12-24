@@ -99,6 +99,39 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
             eventPublisher.Events.Should().SatisfyRespectively(assertions);
         }
 
+        [Theory]
+        [InlineData(false, true, "Lockout enabled")]
+        [InlineData(true, false, "Lockout disabled")]
+        public async Task SetLockoutEnabled_PublishesUserChangedEvent(bool storedEnabled, bool newEnabled, string expectedChange)
+        {
+            //Arrange
+            var user = new ApplicationUser { Id = "id1", UserName = "admin", LockoutEnabled = storedEnabled };
+            var userStoreMock = new Mock<IUserStore<ApplicationUser>>();
+            userStoreMock.Setup(x => x.FindByIdAsync(user.Id, CancellationToken.None)).ReturnsAsync(user.CloneTyped());
+            userStoreMock.As<IUserLockoutStore<ApplicationUser>>()
+                .Setup(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback((ApplicationUser u, bool enabled, CancellationToken _) => u.LockoutEnabled = enabled)
+                .Returns(Task.CompletedTask);
+            var eventPublisher = new EventPublisherStub();
+
+            var userManager = SecurityMockHelper.TestCustomUserManager(userStoreMock, eventPublisher);
+
+            //Act
+            var result = await userManager.SetLockoutEnabledAsync(user, newEnabled);
+
+            //Assert
+            result.Succeeded.Should().BeTrue();
+            eventPublisher.Events.Should().SatisfyRespectively(
+                x => x.Should().BeOfType<UserChangingEvent>(),
+                x =>
+                {
+                    var entry = x.Should().BeOfType<UserChangedEvent>().Which.ChangedEntries.Should().ContainSingle().Subject;
+                    entry.OldEntry.LockoutEnabled.Should().Be(storedEnabled);
+                    entry.NewEntry.LockoutEnabled.Should().Be(newEnabled);
+                    entry.NewEntry.DetectUserChanges(entry.OldEntry).Values.Should().Contain(expectedChange);
+                });
+        }
+
         #region TestData
 
         private class CreateTestData : IEnumerable<object[]>

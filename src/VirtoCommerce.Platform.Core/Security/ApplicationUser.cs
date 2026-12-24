@@ -112,6 +112,11 @@ namespace VirtoCommerce.Platform.Core.Security
                 result.Add(PlatformConstants.Security.Changes.UserPasswordChanged, "Password changed");
             }
 
+            if (newUser.LockoutEnabled != oldUser.LockoutEnabled)
+            {
+                result.Add(PlatformConstants.Security.Changes.UserUpdated, newUser.LockoutEnabled ? "Lockout enabled" : "Lockout disabled");
+            }
+
             var now = DateTimeOffset.UtcNow;
             var wasLockoutActive = oldUser.IsLockoutActive(now);
             var isLockoutActive = newUser.IsLockoutActive(now);

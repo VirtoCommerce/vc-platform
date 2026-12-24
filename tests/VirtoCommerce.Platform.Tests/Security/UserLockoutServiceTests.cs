@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
@@ -131,6 +132,40 @@ public class UserLockoutServiceTests
         Assert.Equal(DateTimeOffset.MinValue, lockoutEnd);
         _userManager.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
         _sessionsService.Verify(x => x.TerminateAllUserSessionsOrThrow(It.IsAny<string>()), Times.Never);
+    }
+
+    // Why SecurityController.LockUser turns lockout on first: ASP.NET Identity itself refuses to lock an account whose lockout
+    // is off, so LockAsync fails for such accounts (old accounts such as the first administrator).
+    [Theory]
+    [InlineData(false, false, "UserLockoutNotEnabled")]
+    [InlineData(true, true, null)]
+    public async Task LockAsync_RealUserManager_LocksOnlyAnAccountWithLockoutOn(bool lockoutEnabled, bool expectedSucceeded, string expectedErrorCode)
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-1", LockoutEnabled = lockoutEnabled };
+        var store = new Mock<IUserStore<ApplicationUser>>();
+        var lockoutStore = store.As<IUserLockoutStore<ApplicationUser>>();
+        lockoutStore
+            .Setup(x => x.GetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ApplicationUser u, CancellationToken _) => u.LockoutEnabled);
+        lockoutStore
+            .Setup(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Callback((ApplicationUser u, DateTimeOffset? end, CancellationToken _) => u.LockoutEnd = end)
+            .Returns(Task.CompletedTask);
+        store
+            .Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdentityResult.Success);
+        var userManager = new UserManager<ApplicationUser>(
+            store.Object, null, null, null, null, null, new IdentityErrorDescriber(), null, Mock.Of<ILogger<UserManager<ApplicationUser>>>());
+        var service = new UserLockoutService(userManager, _sessionsService.Object, Mock.Of<ILogger<UserLockoutService>>());
+
+        // Act
+        var result = await service.LockAsync(user);
+
+        // Assert
+        Assert.Equal(expectedSucceeded, result.Succeeded);
+        Assert.Equal(expectedErrorCode, result.Errors.SingleOrDefault()?.Code);
+        Assert.Equal(expectedSucceeded ? DateTimeOffset.MaxValue : null, user.LockoutEnd);
     }
 
     private UserLockoutService CreateService()

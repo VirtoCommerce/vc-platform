@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.ChangeLog;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
@@ -65,6 +66,33 @@ public class LockoutChangeDetectionTests
 
         // Assert
         AssertLockoutChanges(changes, expectedChange);
+    }
+
+    [Theory]
+    [InlineData(false, true, "Lockout enabled")]
+    [InlineData(true, false, "Lockout disabled")]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    public void DetectUserChanges_LockoutEnabledChanged_ReportsUserUpdated(bool oldLockoutEnabled, bool newLockoutEnabled, string expectedChange)
+    {
+        // Arrange
+        var oldUser = CreateUser(Lockout.Null, oldLockoutEnabled);
+        var newUser = CreateUser(Lockout.Null, newLockoutEnabled);
+
+        // Act
+        var changes = newUser.DetectUserChanges(oldUser);
+
+        // Assert
+        var lockoutChanges = changes.Values.Where(x => x is "Lockout enabled" or "Lockout disabled").ToList();
+        if (expectedChange is null)
+        {
+            Assert.Empty(lockoutChanges);
+        }
+        else
+        {
+            Assert.Equal([expectedChange], lockoutChanges);
+            Assert.Contains(expectedChange, changes[PlatformConstants.Security.Changes.UserUpdated]);
+        }
     }
 
     [Theory]

@@ -51,7 +51,21 @@ var result = await userLockoutService.LockAsync(user);
 
 `LockAsync` locks the user permanently and terminates all their sessions. If the lock is rejected, the result is failed and no session is touched. If the user is locked but some sessions could not be terminated, the result is failed with the error code `CommonErrorDescriber.SessionsNotTerminatedCode`, and the call can be repeated. `UnlockAsync` removes the lock and resets the failed access count; sessions are not touched.
 
+Identity locks only an account whose lockout is on (`LockoutEnabled`). Accounts created before lockout was on by default, such as the first `admin`, can have it off: `LockAsync` fails for them with the error code `UserLockoutNotEnabled`, and failed sign-in attempts never lock them. Turn lockout on with `UserManager.SetLockoutEnabledAsync(user, true)` before locking. Lockout limits come from `IdentityOptions:Lockout` (by default, 10 failed attempts lock the account for 30 minutes).
+
 `IUserLockoutService` is registered with a scoped lifetime. A consumer without a request scope, such as a singleton, injects `IScopedFactory<IUserLockoutService>` as described above.
+
+### Lock and lockout through the REST API
+
+All three endpoints require the `platform:security:update` permission, and managing an administrator's account also requires `platform:security:update:administrator`:
+
+| Endpoint | What it does |
+|---|---|
+| `POST api/platform/security/users/{id}/lock` | Locks the account permanently and terminates its sessions. An account with lockout off gets lockout turned on first. |
+| `POST api/platform/security/users/{id}/unlock` | Removes the lock and resets the failed access count. |
+| `PUT api/platform/security/users/{id}/lockout` | Body `{ "enabled": true }` or `{ "enabled": false }`: turns lockout on or off for the account. With lockout off, the account is never locked out and a lock it has is not applied. |
+
+`PUT api/platform/security/users` does not change `LockoutEnabled` or `LockoutEnd` unless `Authorization:AllowUpdateProtectedUserFields` is on: use the endpoints above.
 
 ## Recommendations
 

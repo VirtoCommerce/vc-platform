@@ -1197,11 +1197,71 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return refusal;
                 }
 
+                // Identity refuses to set a lockout end for an account whose lockout is off (accounts created before
+                // lockout was on by default, such as the first administrator). Locking it on purpose turns lockout on.
+                if (!await UserManager.GetLockoutEnabledAsync(user))
+                {
+                    var enableResult = await UserManager.SetLockoutEnabledAsync(user, true);
+                    if (!enableResult.Succeeded)
+                    {
+                        return Ok(enableResult.ToSecurityResult());
+                    }
+                }
+
                 var result = await _userLockoutService.LockAsync(user);
                 return Ok(result.ToSecurityResult());
             }
 
             return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+        }
+
+        /// <summary>
+        /// Turn account lockout on or off for a user
+        /// </summary>
+        /// <remarks>
+        /// An account with lockout on is locked out after too many failed sign-in attempts, for the time set in
+        /// IdentityOptions:Lockout, and can be locked by an administrator. An account with lockout off is never locked out,
+        /// and a lock it has is not applied while lockout stays off. Managing an administrator's account requires the
+        /// platform:security:update:administrator permission.
+        /// </remarks>
+        /// <param name="id">User id</param>
+        /// <param name="request">Whether lockout is on</param>
+        [HttpPut]
+        [Route("users/{id}/lockout")]
+        [Authorize(PlatformPermissions.SecurityUpdate)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
+        public async Task<ActionResult<SecurityResult>> SetUserLockoutEnabled([FromRoute] string id, [FromBody] UserLockoutRequest request)
+        {
+            if (request == null)
+            {
+                return BadRequest();
+            }
+
+            var user = await UserManager.FindByIdAsync(id);
+            if (user == null)
+            {
+                LogUserNotFound(id);
+                return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (!IsUserEditable(user.UserName))
+            {
+                return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
+            }
+
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
+            }
+
+            if (await UserManager.GetLockoutEnabledAsync(user) == request.Enabled)
+            {
+                return Ok(IdentityResult.Success.ToSecurityResult());
+            }
+
+            var result = await UserManager.SetLockoutEnabledAsync(user, request.Enabled);
+            return Ok(result.ToSecurityResult());
         }
 
         /// <summary>

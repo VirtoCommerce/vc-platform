@@ -123,6 +123,14 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock
                 .Setup(x => x.FindByNameAsync(It.IsAny<string>()))
                 .ReturnsAsync((string userName) => new[] { _twoFactorAdmin }.FirstOrDefault(x => x.UserName == userName));
+            // Lockout on/off is read from and written to the user, the way the Identity store does it.
+            _userManagerMock
+                .Setup(x => x.GetLockoutEnabledAsync(It.IsAny<ApplicationUser>()))
+                .ReturnsAsync((ApplicationUser user) => user.LockoutEnabled);
+            _userManagerMock
+                .Setup(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()))
+                .Callback((ApplicationUser user, bool enabled) => user.LockoutEnabled = enabled)
+                .ReturnsAsync(IdentityResult.Success);
             _signInManagerMock
                 .Setup(x => x.IsTwoFactorClientRememberedAsync(It.IsAny<ApplicationUser>()))
                 .ReturnsAsync((ApplicationUser user) => _rememberedTwoFactorClientUserIds.Contains(user.Id));
@@ -2506,6 +2514,235 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
             security.Succeeded.Should().BeFalse();
             security.Errors.Should().Contain(CommonErrorDescriber.SessionsNotTerminated().Description);
+        }
+
+        [Fact]
+        public async Task LockUser_LockoutOff_TurnsLockoutOnBeforeLocking()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = false;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            var lockoutEnabledWhenLocked = false;
+            _userLockoutServiceMock
+                .Setup(x => x.LockAsync(stored))
+                .Callback((ApplicationUser user) => lockoutEnabledWhenLocked = user.LockoutEnabled)
+                .ReturnsAsync(IdentityResult.Success);
+
+            // Act
+            var result = await _controller.LockUser(stored.Id);
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(stored, true), Times.Once());
+            lockoutEnabledWhenLocked.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task LockUser_LockoutOn_DoesNotChangeLockout()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = true;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            await _controller.LockUser(stored.Id);
+
+            // Assert
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+            _userLockoutServiceMock.Verify(x => x.LockAsync(stored), Times.Once());
+        }
+
+        [Fact]
+        public async Task LockUser_LockoutOffAndTurningItOnFails_ReturnsFailureAndDoesNotLock()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = false;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock
+                .Setup(x => x.SetLockoutEnabledAsync(stored, true))
+                .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "ConcurrencyFailure", Description = "Optimistic concurrency failure." }));
+
+            // Act
+            var result = await _controller.LockUser(stored.Id);
+
+            // Assert
+            var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
+            security.Succeeded.Should().BeFalse();
+            _userLockoutServiceMock.Verify(x => x.LockAsync(It.IsAny<ApplicationUser>()), Times.Never());
+        }
+
+        [Fact]
+        public async Task LockUser_AdministratorWithLockoutOff_WithoutPermission_IsForbiddenAndLockoutStaysOff()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", true);
+            stored.LockoutEnabled = false;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.LockUser(stored.Id);
+
+            // Assert
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+            stored.LockoutEnabled.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public async Task SetUserLockoutEnabled_RegularUser_WithSecurityUpdate_ChangesLockout(bool storedEnabled, bool requestedEnabled)
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = storedEnabled;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = requestedEnabled });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(stored, requestedEnabled), Times.Once());
+            stored.LockoutEnabled.Should().Be(requestedEnabled);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task SetUserLockoutEnabled_AlreadyInRequestedState_SucceedsWithoutWriting(bool enabled)
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = enabled;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = enabled });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public async Task SetUserLockoutEnabled_Administrator_WithoutPermission_IsForbiddenAndNotChanged(bool storedEnabled, bool requestedEnabled)
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", true);
+            stored.LockoutEnabled = storedEnabled;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = requestedEnabled });
+
+            // Assert
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+            stored.LockoutEnabled.Should().Be(storedEnabled);
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_Administrator_WithUpdateAdministratorPermission_TurnsLockoutOff()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", true);
+            stored.LockoutEnabled = true;
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityUpdate,
+                PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            stored.LockoutEnabled.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_AdministratorCaller_TurnsAnotherAdministratorsLockoutOn()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", true);
+            stored.LockoutEnabled = false;
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = true });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_AccountWithARoleTheCallerCannotGrant_IsForbidden()
+        {
+            // Arrange
+            SetupStoredRole("Role editor", PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+            var stored = SetupStoredUser("Customer", false, "Role editor");
+            stored.LockoutEnabled = true;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate, PlatformConstants.Security.Permissions.SecurityUpdateRole);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_UserNotFound_ReturnsFailure()
+        {
+            // Arrange
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock.Setup(x => x.FindByIdAsync("missing")).ReturnsAsync((ApplicationUser)null);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled("missing", new UserLockoutRequest { Enabled = true });
+
+            // Assert
+            var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
+            security.Succeeded.Should().BeFalse();
+            security.Errors.Should().Contain(CommonErrorDescriber.UserNotFound().Description);
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_NonEditableUser_ReturnsFailureAndDoesNotChange()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = true;
+            var options = new Mock<IOptions<AuthorizationOptions>>();
+            options.SetupGet(x => x.Value).Returns(new AuthorizationOptions { NonEditableUsers = [stored.UserName] });
+            _controller = CreateSecurityController(securityOptions: options);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
+            security.Succeeded.Should().BeFalse();
+            security.Errors.Should().Contain(CommonErrorDescriber.UserNotEditable().Description);
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_NoBody_ReturnsBadRequest()
+        {
+            // Act
+            var result = await _controller.SetUserLockoutEnabled("any", null);
+
+            // Assert
+            result.Result.Should().BeOfType<BadRequestResult>();
         }
 
         [Fact]
