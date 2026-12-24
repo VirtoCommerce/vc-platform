@@ -1222,7 +1222,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// An account with lockout on is locked out after too many failed sign-in attempts, for the time set in
         /// IdentityOptions:Lockout, and can be locked by an administrator. An account with lockout off is never locked out,
         /// and a lock it has is not applied while lockout stays off. Managing an administrator's account requires the
-        /// platform:security:update:administrator permission. Nobody can turn lockout off for their own account.
+        /// platform:security:update:administrator permission. Turning lockout off is allowed
+        /// only to an administrator, never for the own account, and never for a user who is locked now.
         /// </remarks>
         /// <param name="id">User id</param>
         /// <param name="request">Whether lockout is on</param>
@@ -1255,11 +1256,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return refusal;
             }
 
-            // The account management check passes the own account, so without this anyone with platform:security:update
-            // could take the brute-force protection off their own account. Another user has to do it.
-            if (!request.Enabled && user.Id == UserManager.GetUserId(User))
+            if (!request.Enabled && await GetLockoutDisableDenialReasonAsync(user) is { } denial)
             {
-                return Forbidden("Lockout cannot be turned off for your own account; ask another user who can manage it.");
+                return Forbidden(denial);
             }
 
             if (await UserManager.GetLockoutEnabledAsync(user) == request.Enabled)
@@ -1268,7 +1267,40 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             var result = await UserManager.SetLockoutEnabledAsync(user, request.Enabled);
+
+            if (result.Succeeded)
+            {
+                _logger.LogWarning("Lockout of user {UserId} was turned {State} by {User}",
+                    user.Id, request.Enabled ? "on" : "off", UserManager.SanitizeUserName(User.Identity?.Name));
+            }
+
             return Ok(result.ToSecurityResult());
+        }
+
+        /// <summary>
+        /// Turning lockout off takes the brute-force protection off an account, so it is allowed only to a full administrator
+        /// (not an identity limited to some permissions), never for the own account, and never for an account that is locked
+        /// now: lockout off would lift the lock. Null when it is allowed.
+        /// </summary>
+        private async Task<string> GetLockoutDisableDenialReasonAsync(ApplicationUser user)
+        {
+            if (!User.IsInRole(PlatformConstants.Security.SystemRoles.Administrator) ||
+                User.HasClaim(x => x.Type == PlatformConstants.Security.Claims.LimitedPermissionsClaimType))
+            {
+                return "Only an administrator can turn lockout off.";
+            }
+
+            if (user.Id == UserManager.GetUserId(User))
+            {
+                return "Lockout cannot be turned off for your own account; ask another administrator.";
+            }
+
+            if (await UserManager.IsLockedOutAsync(user))
+            {
+                return "The user is locked. Unlock the user before turning lockout off.";
+            }
+
+            return null;
         }
 
         /// <summary>

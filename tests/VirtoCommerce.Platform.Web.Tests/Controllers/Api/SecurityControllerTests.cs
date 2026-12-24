@@ -2591,23 +2591,99 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             stored.LockoutEnabled.Should().BeFalse();
         }
 
-        [Theory]
-        [InlineData(false, true)]
-        [InlineData(true, false)]
-        public async Task SetUserLockoutEnabled_RegularUser_WithSecurityUpdate_ChangesLockout(bool storedEnabled, bool requestedEnabled)
+        [Fact]
+        public async Task SetUserLockoutEnabled_RegularUser_WithSecurityUpdate_TurnsLockoutOn()
         {
             // Arrange
             var stored = SetupStoredUser("Manager", false);
-            stored.LockoutEnabled = storedEnabled;
+            stored.LockoutEnabled = false;
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
             // Act
-            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = requestedEnabled });
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = true });
 
             // Assert
             result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
-            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(stored, requestedEnabled), Times.Once());
-            stored.LockoutEnabled.Should().Be(requestedEnabled);
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(stored, true), Times.Once());
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_AdministratorCaller_TurnsAnotherUsersLockoutOff()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = true;
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(stored, false), Times.Once());
+            stored.LockoutEnabled.Should().BeFalse();
+        }
+
+        // Turning lockout off needs a full administrator: platform:security:update, even with update:administrator, is not enough
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SetUserLockoutEnabled_NotAnAdministrator_TurningOff_IsForbidden(bool targetIsAdministrator)
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", targetIsAdministrator);
+            stored.LockoutEnabled = true;
+            SetCurrentPermissions(
+                PlatformConstants.Security.Permissions.SecurityUpdate,
+                PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, "Only an administrator");
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        // An administrator's identity limited to some permissions (cookie of a bearer-enabled platform) is no administrator here
+        [Fact]
+        public async Task SetUserLockoutEnabled_AdministratorWithLimitedPermissions_TurningOff_IsForbidden()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = true;
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+            var identity = (ClaimsIdentity)_controller.ControllerContext.HttpContext.User.Identity!;
+            identity.AddClaim(new Claim(PlatformConstants.Security.Claims.LimitedPermissionsClaimType,
+                PlatformConstants.Security.Permissions.SecurityUpdate));
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, "Only an administrator");
+            stored.LockoutEnabled.Should().BeTrue();
+        }
+
+        // Lockout off would lift the lock: the user has to be unlocked first
+        [Fact]
+        public async Task SetUserLockoutEnabled_LockedUser_TurningOff_IsForbidden()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            stored.LockoutEnabled = true;
+            stored.LockoutEnd = DateTimeOffset.MaxValue;
+            _userManagerMock.Setup(x => x.IsLockedOutAsync(stored)).ReturnsAsync(true);
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, "Unlock the user");
+            stored.LockoutEnabled.Should().BeTrue();
         }
 
         [Theory]
@@ -2618,7 +2694,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             // Arrange
             var stored = SetupStoredUser("Manager", false);
             stored.LockoutEnabled = enabled;
-            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            SetCurrentUser(new ApplicationUser { Id = "admin-id", UserName = "admin", IsAdministrator = true });
 
             // Act
             var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = enabled });
@@ -2648,21 +2724,21 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         }
 
         [Fact]
-        public async Task SetUserLockoutEnabled_Administrator_WithUpdateAdministratorPermission_TurnsLockoutOff()
+        public async Task SetUserLockoutEnabled_Administrator_WithUpdateAdministratorPermission_TurnsLockoutOn()
         {
             // Arrange
             var stored = SetupStoredUser("Manager", true);
-            stored.LockoutEnabled = true;
+            stored.LockoutEnabled = false;
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityUpdate,
                 PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
 
             // Act
-            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = false });
+            var result = await _controller.SetUserLockoutEnabled(stored.Id, new UserLockoutRequest { Enabled = true });
 
             // Assert
             result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
-            stored.LockoutEnabled.Should().BeFalse();
+            stored.LockoutEnabled.Should().BeTrue();
         }
 
         [Fact]
@@ -2714,7 +2790,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             var result = await _controller.SetUserLockoutEnabled(current.Id, new UserLockoutRequest { Enabled = false });
 
             // Assert
-            ShouldBeForbidden(result.Result, "own account");
+            ShouldBeForbidden(result.Result, "Only an administrator");
             _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
             current.LockoutEnabled.Should().BeTrue();
         }

@@ -63,7 +63,7 @@ All three endpoints require the `platform:security:update` permission, and manag
 |---|---|
 | `POST api/platform/security/users/{id}/lock` | Locks the account permanently and terminates its sessions. An account with lockout off gets lockout turned on first. |
 | `POST api/platform/security/users/{id}/unlock` | Removes the lock and resets the failed access count. |
-| `PUT api/platform/security/users/{id}/lockout` | Body `{ "enabled": true }` or `{ "enabled": false }`: turns lockout on or off for the account. With lockout off, the account is never locked out and a lock it has is not applied. Nobody can turn lockout off for their own account (403). |
+| `PUT api/platform/security/users/{id}/lockout` | Body `{ "enabled": true }` or `{ "enabled": false }`: turns lockout on or off for the account. With lockout off, the account is never locked out and a lock it has is not applied. Turning lockout off takes the brute-force protection off the account, so it is refused (403) unless the caller is an administrator (an identity limited by `limited_permissions` is not), the account is not the caller's own, and the account is not locked now (unlock it first). Every change is logged as a warning and in the user's operation log. |
 
 `PUT api/platform/security/users` does not change `LockoutEnabled` or `LockoutEnd` unless `Authorization:AllowUpdateProtectedUserFields` is on: use the endpoints above.
 
