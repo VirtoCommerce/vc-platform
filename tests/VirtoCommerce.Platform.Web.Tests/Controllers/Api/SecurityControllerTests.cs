@@ -1148,6 +1148,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             result.Succeeded.Should().BeTrue();
             _userManagerMock.Verify(x => x.AddPasswordAsync(user, "new"), Times.Once);
             _userManagerMock.Verify(x => x.ChangePasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+            _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once);
         }
 
         [Theory]
@@ -1196,6 +1199,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
             _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once);
         }
 
         [Fact]
@@ -1215,6 +1219,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.UpdateAsync(user), Times.Once);
             _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(user), Times.Once);
             _userManagerMock.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.Is<TerminateUserSessionsRequest>(r => r.UserId == user.Id)), Times.Once);
         }
 
         [Fact]
@@ -1234,6 +1239,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Verify(x => x.AccessFailedAsync(user), Times.Once);
             _userManagerMock.Verify(x => x.ResetAccessFailedCountAsync(It.IsAny<ApplicationUser>()), Times.Never);
             _userManagerMock.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+            _userSessionsServiceMock.Verify(x => x.TerminateUserSessions(It.IsAny<TerminateUserSessionsRequest>()), Times.Never);
         }
 
         private void SetupChangePassword(ApplicationUser user, IdentityResult changePasswordResult)
