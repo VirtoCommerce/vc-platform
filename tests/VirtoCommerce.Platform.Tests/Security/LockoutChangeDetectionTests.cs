@@ -68,26 +68,41 @@ public class LockoutChangeDetectionTests
     }
 
     [Theory]
-    // Identity keeps the end date of a lockout that is over: a change of such an account must keep its sessions
-    [InlineData(Lockout.Expired, true, 0)]
-    [InlineData(Lockout.Null, true, 0)]
-    [InlineData(Lockout.Temporary, true, 1)]
-    [InlineData(Lockout.Permanent, true, 1)]
-    // Identity does not lock an account that has lockout disabled
-    [InlineData(Lockout.Permanent, false, 0)]
-    public async Task RevokeHandle_ModifiedUser_TerminatesSessionsOnlyWhileLockoutIsActive(Lockout newLockout, bool lockoutEnabled, int expectedTerminations)
+    [InlineData(EntryState.Modified, Lockout.Permanent)]
+    [InlineData(EntryState.Modified, Lockout.Temporary)]
+    [InlineData(EntryState.Modified, Lockout.Expired)]
+    [InlineData(EntryState.Added, Lockout.Permanent)]
+    public async Task RevokeHandle_LockedUser_DoesNotTerminateSessions(EntryState state, Lockout lockout)
     {
         // Arrange
-        var oldUser = CreateUser(Lockout.Expired);
-        var newUser = CreateUser(newLockout, lockoutEnabled);
+        var newUser = CreateUser(lockout);
+        var oldUser = CreateUser(Lockout.Null);
+        var sessionService = new Mock<IUserSessionsService>();
+        var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
+        var entry = state == EntryState.Added
+            ? new GenericChangedEntry<ApplicationUser>(newUser, state)
+            : new GenericChangedEntry<ApplicationUser>(newUser, oldUser, state);
+
+        // Act
+        await handler.Handle(new UserChangedEvent([entry]));
+
+        // Assert
+        sessionService.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RevokeHandle_DeletedUser_TerminatesSessions()
+    {
+        // Arrange
+        var user = CreateUser(Lockout.Null);
         var sessionService = new Mock<IUserSessionsService>();
         var handler = new RevokeUserTokenEventHandler(() => (sessionService.Object, Mock.Of<IServiceScope>()));
 
         // Act
-        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(newUser, oldUser, EntryState.Modified)]));
+        await handler.Handle(new UserChangedEvent([new GenericChangedEntry<ApplicationUser>(user, EntryState.Deleted)]));
 
         // Assert
-        sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Exactly(expectedTerminations));
+        sessionService.Verify(x => x.TerminateAllUserSessions("user-1"), Times.Once);
     }
 
     [Theory]
@@ -142,7 +157,7 @@ public class LockoutChangeDetectionTests
                 Lockout.MinValue => DateTimeOffset.MinValue,
                 Lockout.Expired => DateTimeOffset.UtcNow.AddDays(-1),
                 Lockout.Temporary => DateTimeOffset.UtcNow.AddMinutes(30),
-                Lockout.Permanent => DateTime.MaxValue.ToUniversalTime(),
+                Lockout.Permanent => DateTimeOffset.MaxValue,
                 _ => throw new ArgumentOutOfRangeException(nameof(lockout)),
             },
         };

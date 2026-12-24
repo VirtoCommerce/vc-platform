@@ -311,7 +311,7 @@ public class AuthorizationControllerSignInLogTests
             Id = "user-1",
             UserName = "b2badmin@test.com",
             LockoutEnabled = true,
-            LockoutEnd = DateTime.MaxValue.ToUniversalTime(),
+            LockoutEnd = DateTimeOffset.MaxValue,
         };
 
         var controller = CreateController(operatorUser, permitted: true, targetUserId: "user-1", target: target);

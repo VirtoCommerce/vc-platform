@@ -396,6 +396,18 @@ namespace VirtoCommerce.Platform.Core
                     DefaultValue = "_none", // fake default value to fix empty dictionary saving issue
                 };
 
+                /// <summary>
+                /// The generated key of the fingerprints that API responses show for secret setting values.
+                /// Used when VirtoCommerce:SecureSettings:FingerprintKey is not configured.
+                /// </summary>
+                public static SettingDescriptor SecureSettingsFingerprintKey { get; } = new SettingDescriptor
+                {
+                    Name = "VirtoCommerce.Platform.Security.SecureSettingsFingerprintKey",
+                    GroupName = "Platform|Security",
+                    ValueType = SettingValueType.SecureString,
+                    IsHidden = true,
+                };
+
                 public static IEnumerable<SettingDescriptor> AllSettings
                 {
                     get
@@ -413,6 +425,7 @@ namespace VirtoCommerce.Platform.Core
                         yield return CronSignInLogCleanupJob;
                         yield return FileExtensionsBlackList;
                         yield return FileExtensionsWhiteList;
+                        yield return SecureSettingsFingerprintKey;
                     }
                 }
             }

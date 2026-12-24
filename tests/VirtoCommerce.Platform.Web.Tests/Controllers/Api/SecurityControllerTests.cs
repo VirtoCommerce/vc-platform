@@ -49,6 +49,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         private readonly Mock<ILogger<SecurityController>> _logger;
         private readonly Mock<IUserSessionsSearchService> _userSessionsSearchServiceMock;
         private readonly Mock<IUserSessionsService> _userSessionsServiceMock;
+        private readonly Mock<IUserLockoutService> _userLockoutServiceMock;
         private readonly Mock<IAdminUIAccessPolicy> _adminUIAccessPolicyMock;
         private readonly Mock<IUserSignInLogSearchService> _userSignInLogSearchServiceMock;
         private readonly Mock<ITwoFactorSignInService> _twoFactorSignInServiceMock;
@@ -77,6 +78,9 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userApiKeyServiceMock = new Mock<IUserApiKeyService>();
             _userSessionsSearchServiceMock = new Mock<IUserSessionsSearchService>();
             _userSessionsServiceMock = new Mock<IUserSessionsService>();
+            _userLockoutServiceMock = new Mock<IUserLockoutService>();
+            _userLockoutServiceMock.Setup(x => x.LockAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+            _userLockoutServiceMock.Setup(x => x.UnlockAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
             _userSignInLogSearchServiceMock = new Mock<IUserSignInLogSearchService>();
             _twoFactorSignInServiceMock = new Mock<ITwoFactorSignInService>();
             _twoFactorSignInServiceMock
@@ -192,6 +196,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
                 CreateAuthorizationService(),
                 CreateSettingsManager(),
                 Mock.Of<ILocalizableSettingService>(),
+                _userLockoutServiceMock.Object,
                 _userAuthenticationServiceMock.Object,
                 new UserSignInMethodsAuthorizer(Options.Create(new MvcNewtonsoftJsonOptions())),
                 _signInMethodValidator);
@@ -1943,7 +1948,6 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             _userManagerMock.Setup(x => x.FindByNameAsync(stored.UserName)).ReturnsAsync(stored);
             _userManagerMock.Setup(x => x.GetRolesAsync(stored)).ReturnsAsync(roleNames.ToList());
             _userManagerMock.Setup(x => x.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
-            _userManagerMock.Setup(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>())).ReturnsAsync(IdentityResult.Success);
 
             return stored;
         }
@@ -2479,24 +2483,66 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task LockUser_Administrator_WithoutPermission_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", true);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
+            // Act
             var result = await _controller.LockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
-            _userManagerMock.Verify(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Never());
+            _userLockoutServiceMock.Verify(x => x.LockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
         [Fact]
         public async Task LockUser_RegularUser_WithSecurityUpdate_IsAllowed()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", false);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
+            // Act
             var result = await _controller.LockUser(stored.Id);
 
+            // Assert
             result.Result.Should().BeOfType<OkObjectResult>();
+            _userLockoutServiceMock.Verify(x => x.LockAsync(stored), Times.Once());
+        }
+
+        [Fact]
+        public async Task LockUser_LockingFails_ReturnsFailedResult()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userLockoutServiceMock
+                .Setup(x => x.LockAsync(stored))
+                .ReturnsAsync(IdentityResult.Failed(CommonErrorDescriber.SessionsNotTerminated()));
+
+            // Act
+            var result = await _controller.LockUser(stored.Id);
+
+            // Assert
+            var security = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SecurityResult>().Subject;
+            security.Succeeded.Should().BeFalse();
+            security.Errors.Should().Contain(CommonErrorDescriber.SessionsNotTerminated().Description);
+        }
+
+        [Fact]
+        public async Task UnlockUser_RegularUser_WithSecurityUpdate_UnlocksThroughLockoutService()
+        {
+            // Arrange
+            var stored = SetupStoredUser("Manager", false);
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+
+            // Act
+            var result = await _controller.UnlockUser(stored.Id);
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>();
+            _userLockoutServiceMock.Verify(x => x.UnlockAsync(stored), Times.Once());
+            _userSessionsServiceMock.Verify(x => x.TerminateAllUserSessions(It.IsAny<string>()), Times.Never());
         }
 
         [Fact]
@@ -2830,13 +2876,16 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task UnlockUser_Administrator_WithoutPermission_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", true);
             SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
 
+            // Act
             var result = await _controller.UnlockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, PlatformConstants.Security.Permissions.SecurityUpdateAdministrator);
-            _userManagerMock.Verify(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Never());
+            _userLockoutServiceMock.Verify(x => x.UnlockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
         [Theory]
@@ -2935,15 +2984,18 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
         [Fact]
         public async Task LockUser_UserOfAnotherAccountType_IsForbidden()
         {
+            // Arrange
             var stored = SetupStoredUser("Manager", false, "Operator");
             SetCurrentPermissions(
                 PlatformConstants.Security.Permissions.SecurityUpdate,
                 ScopedRoleAssignment((nameof(RoleScope), "Operator"), (nameof(AccountTypeScope), "Customer")));
 
+            // Act
             var result = await _controller.LockUser(stored.Id);
 
+            // Assert
             ShouldBeForbidden(result.Result, "Manager");
-            _userManagerMock.Verify(x => x.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()), Times.Never());
+            _userLockoutServiceMock.Verify(x => x.LockAsync(It.IsAny<ApplicationUser>()), Times.Never());
         }
 
         [Fact]

@@ -59,6 +59,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IEnumerable<ExternalSignInProviderConfiguration> _externalSigninProviderConfigs;
         private readonly IUserSessionsSearchService _userSessionsSearchService;
         private readonly IUserSessionsService _userSessionsService;
+        private readonly IUserLockoutService _userLockoutService;
         private readonly IUserSignInLogSearchService _userSignInLogSearchService;
         private readonly IAdminUIAccessPolicy _adminUIAccessPolicy;
         private readonly IAdminUIAppService _adminUIAppService;
@@ -103,10 +104,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IAuthorizationService authorizationService,
             ISettingsManager settingsManager,
             ILocalizableSettingService localizableSettingService,
+            IUserLockoutService userLockoutService,
             IUserAuthenticationService userAuthenticationService,
             IUserSignInMethodsAuthorizer userSignInMethodsAuthorizer,
             IUserSignInMethodValidator userSignInMethodValidator)
         {
+            _userLockoutService = userLockoutService;
             _userAuthenticationService = userAuthenticationService;
             _userSignInMethodsAuthorizer = userSignInMethodsAuthorizer;
             _userSignInMethodValidator = userSignInMethodValidator;
@@ -1265,7 +1268,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return refusal;
                 }
 
-                var result = await UserManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
+                var result = await _userLockoutService.LockAsync(user);
                 return Ok(result.ToSecurityResult());
             }
 
@@ -1290,8 +1293,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return refusal;
                 }
 
-                await UserManager.ResetAccessFailedCountAsync(user);
-                var result = await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue.ToUniversalTime());
+                var result = await _userLockoutService.UnlockAsync(user);
                 return Ok(result.ToSecurityResult());
             }
 

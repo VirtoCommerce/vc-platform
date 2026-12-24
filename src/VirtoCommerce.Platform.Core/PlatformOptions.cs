@@ -4,6 +4,14 @@ namespace VirtoCommerce.Platform.Core
 {
     public class PlatformOptions
     {
+        /// <summary>
+        /// Request paths of static folders that hold uploaded content (for example content and asset files of the
+        /// file system providers). Their files are served with "X-Content-Type-Options: nosniff" and
+        /// "Content-Security-Policy: sandbox", so an uploaded HTML or SVG document cannot run script in the platform's origin.
+        /// Null uses the defaults "/cms-content" and "/assets"; an empty list turns this off.
+        /// </summary>
+        public string[] StaticFilesSandboxPaths { get; set; }
+
         public string DemoCredentials { get; set; }
 
         public string DemoResetTime { get; set; }

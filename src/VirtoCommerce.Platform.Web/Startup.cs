@@ -543,6 +543,8 @@ namespace VirtoCommerce.Platform.Web
 
             services.AddTransient<IUserSessionsSearchService, UserSessionsSearchService>();
 
+            services.AddScoped<IUserLockoutService, UserLockoutService>();
+
             // Func<(IUserSessionsService, IServiceScope)> - need to dispose the scope inside the singleton consumer 
             services.AddScoped<IUserSessionsService, UserSessionsService>();
             services.AddSingleton<Func<(IUserSessionsService SessionService, IServiceScope Scope)>>(provider => () =>
@@ -923,9 +925,13 @@ namespace VirtoCommerce.Platform.Web
                 app.UseResponseCompression();
             }
 
+            // Uploaded content and asset files are served without script rights in the platform's origin
+            var staticContentSecurityHeaders = new StaticContentSecurityHeaders(platformOptions.StaticFilesSandboxPaths, webHostEnvironment.WebRootPath);
+
             app.UseStaticFiles(new StaticFileOptions
             {
-                ContentTypeProvider = fileExtensionContentTypeProvider
+                ContentTypeProvider = fileExtensionContentTypeProvider,
+                OnPrepareResponse = staticContentSecurityHeaders.OnPrepareResponse,
             });
 
             app.UseRouting();

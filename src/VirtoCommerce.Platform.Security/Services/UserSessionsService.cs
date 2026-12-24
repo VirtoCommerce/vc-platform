@@ -73,6 +73,12 @@ public class UserSessionsService : IUserSessionsService
         }
     }
 
+    public virtual async Task TerminateAllUserSessionsOrThrow(string userId)
+    {
+        await _tokenManager.RevokeBySubjectAsync(userId);
+        await _authorizationManager.RevokeBySubjectAsync(userId);
+    }
+
     public virtual async Task TerminateUserSessions(TerminateUserSessionsRequest request)
     {
         if (request.UserId.IsNullOrEmpty())

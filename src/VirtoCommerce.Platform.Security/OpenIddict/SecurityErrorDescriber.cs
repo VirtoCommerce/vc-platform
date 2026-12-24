@@ -17,7 +17,7 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
 
         public static TokenResponse GetLockoutError(ApplicationUser user)
         {
-            return user.LockoutEnd == DateTime.MaxValue.ToUniversalTime()
+            return user.LockoutEnd == DateTimeOffset.MaxValue
                 ? UserIsLockedOut()
                 : UserIsTemporaryLockedOut();
         }
