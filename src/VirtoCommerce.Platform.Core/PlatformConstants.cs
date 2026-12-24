@@ -628,5 +628,13 @@ namespace VirtoCommerce.Platform.Core
                 .Concat(UserProfile.AllSettings)
                 .Concat(UserInterface.AllSettings);
         }
+
+        public static class Swagger
+        {
+            /// <summary>
+            /// The path prefix, without a leading slash, under which Swagger UI and the documents are served.
+            /// </summary>
+            public const string RoutePrefix = "docs";
+        }
     }
 }
