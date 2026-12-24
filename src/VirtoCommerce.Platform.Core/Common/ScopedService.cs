@@ -15,7 +15,7 @@ public sealed class ScopedService<T> : IScopedService<T>
 
     public ScopedService(T service, IServiceScope scope)
     {
-        Service = service ?? throw new ArgumentNullException(nameof(service));
+        Value = service ?? throw new ArgumentNullException(nameof(service));
         _scope = scope ?? throw new ArgumentNullException(nameof(scope));
     }
 
@@ -23,10 +23,10 @@ public sealed class ScopedService<T> : IScopedService<T>
     // disposing the wrapper disposes the service itself when it is disposable.
     public ScopedService(T service)
     {
-        Service = service ?? throw new ArgumentNullException(nameof(service));
+        Value = service ?? throw new ArgumentNullException(nameof(service));
     }
 
-    public T Service { get; }
+    public T Value { get; }
 
     public void Dispose()
     {
@@ -43,12 +43,12 @@ public sealed class ScopedService<T> : IScopedService<T>
             return;
         }
 
-        if (Service is IDisposable disposable)
+        if (Value is IDisposable disposable)
         {
             _disposed = true;
             disposable.Dispose();
         }
-        else if (Service is not IAsyncDisposable)
+        else if (Value is not IAsyncDisposable)
         {
             _disposed = true;
         }
@@ -79,7 +79,7 @@ public sealed class ScopedService<T> : IScopedService<T>
             return;
         }
 
-        switch (Service)
+        switch (Value)
         {
             case IAsyncDisposable asyncDisposable:
                 await asyncDisposable.DisposeAsync();
