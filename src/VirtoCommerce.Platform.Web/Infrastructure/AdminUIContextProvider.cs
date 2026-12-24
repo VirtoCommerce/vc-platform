@@ -17,7 +17,7 @@ public class AdminUIContextProvider(
     IOptions<PlatformOptions> platformOptions,
     IOptions<LocalStorageModuleCatalogOptions> localStorageModuleCatalogOptions,
     IOptions<PushNotificationOptions> pushNotificationOptions,
-    IOptions<PlatformUIOptions> platformUIOptions,
+    IOptionsMonitor<PlatformUIOptions> platformUIOptions,
     LicenseProvider licenseProvider,
     ISettingsManager settingsManager,
     IAdminUIAppService adminUIAppService)
@@ -32,7 +32,7 @@ public class AdminUIContextProvider(
             DemoResetTime = GetNextDemoResetTime(platformOptions.Value.DemoResetTime),
             AllowInstallModules = localStorageModuleCatalogOptions.Value.RefreshProbingFolderOnStart,
             ForceWebSockets = pushNotificationOptions.Value.ForceWebSockets,
-            EnvironmentBanner = platformUIOptions.Value.EnvironmentBanner ?? new EnvironmentBannerOptions(),
+            EnvironmentBanner = platformUIOptions.CurrentValue.EnvironmentBanner ?? new EnvironmentBannerOptions(),
             AdminUIs = adminUIAppService.GetAdminUIs().ToList(),
         };
 

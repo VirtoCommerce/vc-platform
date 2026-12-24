@@ -20,7 +20,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Routing.Matching;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Configuration;
@@ -68,11 +67,14 @@ using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Modules.Local;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Authorization;
+using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
+using VirtoCommerce.Platform.Security.OpenIddict.ClientRegistration;
 using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Web.Extensions;
+using VirtoCommerce.Platform.Web.Filters;
 using VirtoCommerce.Platform.Web.Infrastructure;
 using VirtoCommerce.Platform.Web.Infrastructure.AdminUI;
 using VirtoCommerce.Platform.Web.Infrastructure.ExportImport;
@@ -127,7 +129,7 @@ namespace VirtoCommerce.Platform.Web
             services.Add(ServiceDescriptor.Singleton(typeof(IOptionalDependency<>), typeof(OptionalDependencyManager<>)));
 
             services.AddCustomSecurityHeaders();
-            services.AddForwardedHeaders();
+            services.AddForwardedHeaders(Configuration);
 
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
@@ -183,6 +185,8 @@ namespace VirtoCommerce.Platform.Web
 
             var platformOptions = Configuration.GetSection("VirtoCommerce").Get<PlatformOptions>();
 
+            services.AddSingleton<SearchResultWindowFilter>();
+
             var mvcBuilder = services.AddMvc(mvcOptions =>
             {
                 //Disable 204 response for null result. https://github.com/aspnet/AspNetCore/issues/8847
@@ -191,6 +195,8 @@ namespace VirtoCommerce.Platform.Web
                 {
                     noContentFormatter.TreatNullValueAsNoContent = false;
                 }
+
+                mvcOptions.Filters.AddService<SearchResultWindowFilter>();
             })
             .AddNewtonsoftJson(options =>
             {
@@ -200,6 +206,8 @@ namespace VirtoCommerce.Platform.Web
                 //Next line allow to use polymorphic types as parameters in API controller methods
                 options.SerializerSettings.Converters.Add(new StringEnumConverter());
                 options.SerializerSettings.Converters.Add(new ModuleIdentityJsonConverter());
+                // The properties of OpenIddict descriptors are JSON elements
+                options.SerializerSettings.Converters.Add(new JsonElementJsonConverter());
                 options.SerializerSettings.PreserveReferencesHandling = PreserveReferencesHandling.None;
                 options.SerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore;
                 options.SerializerSettings.DateTimeZoneHandling = DateTimeZoneHandling.Utc;
@@ -224,8 +232,7 @@ namespace VirtoCommerce.Platform.Web
 
             services.AddDbContext<SecurityDbContext>(options =>
             {
-                var connectionString = Configuration["Auth:ConnectionString"] ??
-                    Configuration.GetConnectionString("VirtoCommerce");
+                var connectionString = Configuration.GetAuthConnectionString();
 
                 switch (databaseProvider)
                 {
@@ -298,9 +305,9 @@ namespace VirtoCommerce.Platform.Web
                             }
                         }
 
-                        // 2) API key: header or query string.
+                        // 2) API key: header, or query string where allowed.
                         var apiKeyOptions = context.RequestServices.GetRequiredService<IOptions<ApiKeyAuthenticationOptions>>().Value;
-                        if (context.Request.Query.ContainsKey(apiKeyOptions.ApiKeyParamName) ||
+                        if ((apiKeyOptions.AllowQueryString && context.Request.Query.ContainsKey(apiKeyOptions.ApiKeyParamName)) ||
                             context.Request.Headers.ContainsKey(apiKeyOptions.ApiKeyParamName))
                         {
                             return ApiKeyAuthenticationOptions.DefaultScheme;
@@ -343,8 +350,8 @@ namespace VirtoCommerce.Platform.Web
                 options.ClaimsIdentity.RoleClaimType = OpenIddictConstants.Claims.Role;
                 options.ClaimsIdentity.EmailClaimType = OpenIddictConstants.Claims.Email;
 
-                ClaimsPrincipalExtensions.UserIdClaimTypes = [options.ClaimsIdentity.UserIdClaimType, ClaimTypes.NameIdentifier];
-                ClaimsPrincipalExtensions.UserNameClaimTypes = [options.ClaimsIdentity.UserNameClaimType];
+                Core.Security.ClaimsPrincipalExtensions.UserIdClaimTypes = [options.ClaimsIdentity.UserIdClaimType, ClaimTypes.NameIdentifier];
+                Core.Security.ClaimsPrincipalExtensions.UserNameClaimTypes = [options.ClaimsIdentity.UserNameClaimType];
             });
 
             services.ConfigureOptions<ConfigureSecurityStampValidatorOptions>();
@@ -428,6 +435,7 @@ namespace VirtoCommerce.Platform.Web
                         }
                     });
 
+                    coreBuilder.ReplaceApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication, VirtoOpenIddictApplicationManager>();
                 });
 
                 openIddictBuilder.AddServer(serverBuilder =>
@@ -482,6 +490,9 @@ namespace VirtoCommerce.Platform.Web
 
                     serverBuilder.RegisterResources(authorizationOptions?.Resources ?? []);
 
+                    serverBuilder.AddEventHandler(ValidateSelfRegisteredClientAuthorizationRequest.Descriptor);
+                    serverBuilder.AddEventHandler(AttachClientRegistrationMetadata.Descriptor);
+
                     // Note: to use JWT access tokens instead of the default
                     // encrypted format, the following lines are required:
                     serverBuilder.DisableAccessTokenEncryption();
@@ -512,6 +523,8 @@ namespace VirtoCommerce.Platform.Web
                     // Register the ASP.NET Core host.
                     validationBuilder.UseAspNetCore();
 
+                    validationBuilder.AddEventHandler(ValidateSelfRegisteredClientTokenAudience.Descriptor);
+
                     if (authorizationOptions != null && authorizationOptions.EnablePersistentStorageTokenValidation)
                     {
                         // invalidate token immediately
@@ -528,6 +541,8 @@ namespace VirtoCommerce.Platform.Web
 
             services.AddTransient<IUserSessionsSearchService, UserSessionsSearchService>();
 
+            services.AddScoped<IUserLockoutService, UserLockoutService>();
+
             // Func<(IUserSessionsService, IServiceScope)> - need to dispose the scope inside the singleton consumer 
             services.AddScoped<IUserSessionsService, UserSessionsService>();
             services.AddSingleton<Func<(IUserSessionsService SessionService, IServiceScope Scope)>>(provider => () =>
@@ -538,7 +553,8 @@ namespace VirtoCommerce.Platform.Web
                 });
 
             services.Configure<IdentityOptions>(Configuration.GetSection("IdentityOptions"));
-            services.Configure<PasswordOptionsExtended>(Configuration.GetSection("IdentityOptions:Password"));
+            services.AddOptions<PasswordOptionsExtended>().Bind(Configuration.GetSection("IdentityOptions:Password")).ValidateOnStart();
+            services.AddSingleton<IValidateOptions<PasswordOptionsExtended>, PasswordOptionsExtendedValidator>();
             services.Configure<LockoutOptionsExtended>(Configuration.GetSection("IdentityOptions:Lockout"));
 
             // Platform recurring maintenance jobs as engine-agnostic message-based recurring jobs: the active
@@ -568,6 +584,9 @@ namespace VirtoCommerce.Platform.Web
                 .WithEnabled(lockoutOptions.AutoAccountsLockoutJobEnabled));
 
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
+            // Unnamed for the scheme selector above, named for the API key handler.
+            services.Configure<ApiKeyAuthenticationOptions>(Configuration.GetSection("ApiKeyAuthentication"));
+            services.Configure<ApiKeyAuthenticationOptions>(ApiKeyAuthenticationOptions.DefaultScheme, Configuration.GetSection("ApiKeyAuthentication"));
             services.Configure<UserOptionsExtended>(Configuration.GetSection("IdentityOptions:User"));
             services.Configure<DataProtectionTokenProviderOptions>(Configuration.GetSection("IdentityOptions:DataProtection"));
             services.Configure<FixedSettings>(Configuration.GetSection("PlatformSettings"));
@@ -588,7 +607,7 @@ namespace VirtoCommerce.Platform.Web
                 // Assign the delegates instead of replacing options.Events: the instance created by AddIdentity
                 // carries OnValidatePrincipal, which runs the security stamp validation.
                 options.Events.OnRedirectToLogin = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status401Unauthorized);
-                options.Events.OnRedirectToAccessDenied = context => ApiCookieRedirectHandler.HandleAsync(context, StatusCodes.Status403Forbidden);
+                options.Events.OnRedirectToAccessDenied = ApiCookieRedirectHandler.ForbidAsync;
             });
 
             services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
@@ -609,6 +628,7 @@ namespace VirtoCommerce.Platform.Web
             services.AddSingleton<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
             //Platform authorization handler for policies based on permissions
             services.AddSingleton<IAuthorizationHandler, DefaultPermissionAuthorizationHandler>();
+            services.AddSingleton<IAuthorizationHandler, LoginOnBehalfAuthorizationHandler>();
 
             services.AddSingleton<IDeveloperToolRegistrar, DeveloperToolRegistrar>();
 
@@ -759,7 +779,10 @@ namespace VirtoCommerce.Platform.Web
             // Wrap module middleware and error handling so all downstream cache lookups belong to this request.
             app.UseMiddleware<CacheMetricsMiddleware>();
 
-            // Picks the admin UI for "/" and serves endpoint-hosted admin UIs at /apps/{appId}/ by rewriting the path. First, so
+            // Ahead of module hooks, which can serve UI files too, and of AdminUIMiddleware, which rewrites the path
+            app.UseMiddleware<PlatformUIDisabledMiddleware>();
+
+            // Picks the admin UI for "/" and serves endpoint-hosted admin UIs at /apps/{appId}/ by rewriting the path. Early, so
             // everything after it - module hooks, no-cache for /api, error handling, static files, routing - sees the rewritten path.
             app.UseMiddleware<AdminUIMiddleware>();
 
@@ -896,9 +919,13 @@ namespace VirtoCommerce.Platform.Web
                 app.UseResponseCompression();
             }
 
+            // Uploaded content and asset files are served without script rights in the platform's origin
+            var staticContentSecurityHeaders = new StaticContentSecurityHeaders(platformOptions.StaticFilesSandboxPaths, webHostEnvironment.WebRootPath);
+
             app.UseStaticFiles(new StaticFileOptions
             {
-                ContentTypeProvider = fileExtensionContentTypeProvider
+                ContentTypeProvider = fileExtensionContentTypeProvider,
+                OnPrepareResponse = staticContentSecurityHeaders.OnPrepareResponse,
             });
 
             app.UseRouting();

@@ -16,6 +16,7 @@ public static class MvcBuilderExtensions
         builder.Services.AddSingleton(setupAction);
         builder.Services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<OutputJsonSerializerSettings>, ConfigureOutputJsonSerializerSettings>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, ConfigureMvcOptions>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Transient<IPostConfigureOptions<OutputJsonSerializerSettings>, SecureSettingsOutputConfiguration>());
 
         return builder;
     }

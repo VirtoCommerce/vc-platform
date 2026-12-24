@@ -24,6 +24,11 @@ namespace VirtoCommerce.Platform.Web.Security
 
             var permissionsProvider = appBuilder.ApplicationServices.GetRequiredService<IPermissionsRegistrar>();
             permissionsProvider.RegisterPermissions(PlatformConstants.Security.Permissions.AllPermissions.Select(x => new Permission() { GroupName = "Platform", Name = x }).ToArray());
+
+            // Role assignment can be limited to roles (by name) and to the account types of the users
+            AbstractTypeFactory<PermissionScope>.RegisterType<RoleScope>();
+            AbstractTypeFactory<PermissionScope>.RegisterType<AccountTypeScope>();
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateRole, new RoleScope(), new AccountTypeScope());
             return appBuilder;
         }
 

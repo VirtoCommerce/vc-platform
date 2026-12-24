@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -22,11 +23,14 @@ using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
+using VirtoCommerce.Platform.Core.Settings;
+using VirtoCommerce.Platform.Data.Infrastructure;
 using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.ExternalSignIn;
+using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Web.Model.Security;
 using VirtoCommerce.Platform.Web.Security;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -54,11 +58,17 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IEnumerable<ExternalSignInProviderConfiguration> _externalSigninProviderConfigs;
         private readonly IUserSessionsSearchService _userSessionsSearchService;
         private readonly IUserSessionsService _userSessionsService;
+        private readonly IUserLockoutService _userLockoutService;
         private readonly IUserSignInLogSearchService _userSignInLogSearchService;
         private readonly IAdminUIAccessPolicy _adminUIAccessPolicy;
         private readonly IAdminUIAppService _adminUIAppService;
         private readonly ITwoFactorSignInService _twoFactorSignInService;
         private readonly ISignInMethodService _signInMethodService;
+        private readonly IUserSecurityChangeAuthorizer _userSecurityChangeAuthorizer;
+        private readonly IUserAccountManagementAuthorizer _userAccountManagementAuthorizer;
+        private readonly ISettingsManager _settingsManager;
+        private readonly ILocalizableSettingService _localizableSettingService;
+        private readonly IAuthorizationService _authorizationService;
 
         public SecurityController(
             SignInManager<ApplicationUser> signInManager,
@@ -81,9 +91,21 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IUserSignInLogSearchService userSignInLogSearchService,
             ITwoFactorSignInService twoFactorSignInService,
             ISignInMethodService signInMethodService,
-            IAdminUIAppService adminUIAppService)
+            IAdminUIAppService adminUIAppService,
+            IUserSecurityChangeAuthorizer userSecurityChangeAuthorizer,
+            IUserAccountManagementAuthorizer userAccountManagementAuthorizer,
+            IAuthorizationService authorizationService,
+            ISettingsManager settingsManager,
+            ILocalizableSettingService localizableSettingService,
+            IUserLockoutService userLockoutService)
         {
+            _userLockoutService = userLockoutService;
             _adminUIAppService = adminUIAppService;
+            _userSecurityChangeAuthorizer = userSecurityChangeAuthorizer;
+            _userAccountManagementAuthorizer = userAccountManagementAuthorizer;
+            _settingsManager = settingsManager;
+            _localizableSettingService = localizableSettingService;
+            _authorizationService = authorizationService;
             _signInManager = signInManager;
             _securityOptions = securityOptions.Value;
             _userOptionsExtended = userOptionsExtended.Value;
@@ -110,6 +132,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
         private const int MaxSignInLogPageSize = 10000;
 
+        /// <summary>
+        /// The shortest key a client may choose. A UUID, which older admin UIs generate, is 36 characters; keys the
+        /// platform generates are 46.
+        /// </summary>
+        private const int MinimumClientApiKeyLength = 32;
+
+        /// <summary>
+        /// The longest key a client may choose: the column that held keys before key hashing.
+        /// </summary>
+        private const int MaximumClientApiKeyLength = 128;
+
+        /// <summary>
+        /// Visible ASCII only, the characters an HTTP header carries unchanged: no spaces, no control characters.
+        /// </summary>
+        private static readonly Regex _clientApiKeyPattern = new(@"^[!-~]+$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
         [HttpPost]
         [Route("users/{userId}/sessions/search")]
         [Authorize(PlatformPermissions.SecurityQuery)]
@@ -126,6 +164,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateUserSession([FromRoute] string userId, [FromRoute] string id)
         {
+            if (await RefuseUserManagementAsync(await UserManager.FindByIdAsync(userId)) is { } refusal)
+            {
+                return refusal;
+            }
+
+            // The check above is about userId only: the session must also belong to that user
+            var sessions = await _userSessionsSearchService.SearchAsync(new UserSessionSearchCriteria { UserId = userId, ObjectIds = [id], Take = 1 });
+            if (sessions?.Results?.Any(x => x.Id == id) != true)
+            {
+                return NotFound();
+            }
+
             await _userSessionsService.TerminateUserSession(id);
             return NoContent();
         }
@@ -136,6 +186,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
         public async Task<ActionResult> TerminateAllUserSessions([FromRoute] string userId)
         {
+            if (await RefuseUserManagementAsync(await UserManager.FindByIdAsync(userId)) is { } refusal)
+            {
+                return refusal;
+            }
+
             await _userSessionsService.TerminateAllUserSessions(userId);
             return NoContent();
         }
@@ -412,10 +467,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <param name="roleIds">An array of role IDs.</param>
         [HttpDelete]
         [Route("roles")]
-        [Authorize(PlatformPermissions.SecurityDelete)]
+        [Authorize]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult> DeleteRoles([FromQuery(Name = "ids")] string[] roleIds)
         {
+            if (!await HasPermissionAsync(PlatformPermissions.SecurityRolesDelete))
+            {
+                return Forbidden($"Deleting roles requires the {PlatformPermissions.SecurityRolesDelete} permission.");
+            }
+
             if (roleIds != null)
             {
                 foreach (var roleId in roleIds)
@@ -437,12 +498,48 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// <param name="role"></param>
         [HttpPut]
         [Route("roles")]
-        [Authorize(PlatformPermissions.SecurityUpdate)]
+        [Authorize]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> UpdateRole([FromBody] Role role)
         {
-            var roleExists = string.IsNullOrEmpty(role.Id)
-                ? await _roleManager.RoleExistsAsync(role.Name)
-                : await _roleManager.FindByIdAsync(role.Id) != null;
+            // Before anything is looked up, so a caller without either permission cannot tell which roles exist
+            if (!await HasPermissionAsync(PlatformPermissions.SecurityRolesCreate) && !await HasPermissionAsync(PlatformPermissions.SecurityRolesUpdate))
+            {
+                return Forbidden($"Creating or changing a role requires the {PlatformPermissions.SecurityRolesCreate} or {PlatformPermissions.SecurityRolesUpdate} permission.");
+            }
+
+            if (PlatformConstants.Security.SystemRoles.IsSystemRole(role.Name))
+            {
+                return BadRequest(new SecurityResult { Succeeded = false, Errors = [$"The role name '{role.Name}' is reserved."] });
+            }
+
+            // The stored role with its permissions, for the permission check below; null for a new role
+            Role storedRole = null;
+            bool roleExists;
+            if (string.IsNullOrEmpty(role.Id))
+            {
+                roleExists = await _roleManager.RoleExistsAsync(role.Name);
+                storedRole = roleExists ? await _roleManager.FindByNameAsync(role.Name) : null;
+            }
+            else
+            {
+                storedRole = await _roleManager.FindByIdAsync(role.Id);
+                roleExists = storedRole != null;
+            }
+
+            var requiredPermission = roleExists ? PlatformPermissions.SecurityRolesUpdate : PlatformPermissions.SecurityRolesCreate;
+            if (!await HasPermissionAsync(requiredPermission))
+            {
+                return Forbidden(roleExists
+                    ? $"Changing a role requires the {PlatformPermissions.SecurityRolesUpdate} permission."
+                    : $"Creating a role requires the {PlatformPermissions.SecurityRolesCreate} permission.");
+            }
+
+            var permissionDenials = _userSecurityChangeAuthorizer.GetRolePermissionsChangeDenialReasons(User, storedRole, role);
+            if (permissionDenials.Count > 0)
+            {
+                return Forbidden(permissionDenials);
+            }
 
             var identityResult = roleExists
                 ? await _roleManager.UpdateAsync(role)
@@ -564,8 +661,37 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [HttpPost]
         [Route("users/create")]
         [Authorize(PlatformPermissions.SecurityCreate)]
+        [ProducesResponseType(typeof(SecurityResult), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<SecurityResult>> Create([FromBody] ApplicationUser newUser)
         {
+            var defaultAccountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            if (string.IsNullOrEmpty(newUser.UserType))
+            {
+                newUser.UserType = defaultAccountType;
+            }
+
+            var denials = _userSecurityChangeAuthorizer.GetDenialReasons(User, new UserSecurityChange
+            {
+                IsUserCreation = true,
+                NewIsAdministrator = newUser.IsAdministrator,
+                NewAccountType = newUser.UserType,
+                DefaultAccountType = defaultAccountType,
+                AddedRoles = await LoadRolesAsync(newUser.Roles?.Select(x => x?.Name)),
+            });
+
+            if (denials.Count > 0)
+            {
+                return Forbidden(denials);
+            }
+
+            // An external login lets whoever owns that identity sign in to the new account
+            if (newUser.Logins?.Length > 0 && !User.IsInRole(PlatformConstants.Security.SystemRoles.Administrator))
+            {
+                return Forbidden("Linking external logins to a new account requires an administrator.");
+            }
+
+            ClearServerOwnedFields(newUser);
+
             var identityResult = string.IsNullOrEmpty(newUser.Password)
                 ? await UserManager.CreateAsync(newUser)
                 : await UserManager.CreateAsync(newUser, newUser.Password);
@@ -605,16 +731,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ChangePassword([FromRoute] string userName, [FromBody] ChangePasswordRequest changePassword)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -639,12 +756,23 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
+            }
+
             if (await UserManager.IsLockedOutAsync(user))
             {
                 return BadRequest(new SecurityResult { Errors = ["Your account is locked."] });
             }
 
-            var result = await UserManager.HasPasswordAsync(user)
+            var hasPassword = await UserManager.HasPasswordAsync(user);
+            if (hasPassword && string.IsNullOrEmpty(changePassword.OldPassword))
+            {
+                return BadRequest(new SecurityResult { Errors = ["Current password is required."] });
+            }
+
+            var result = hasPassword
                 ? await UserManager.ChangePasswordAsync(user, changePassword.OldPassword, changePassword.NewPassword)
                 : await UserManager.AddPasswordAsync(user, changePassword.NewPassword);
 
@@ -679,16 +807,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Authorize(PlatformPermissions.SecurityUpdate)]
         public async Task<ActionResult<SecurityResult>> ResetPassword([FromRoute] string userName, [FromBody] ResetPasswordRequest request)
         {
-            var currentUser = await GetCurrentUserAsync();
-            if (currentUser == null)
-            {
-                throw new PlatformException("Can't find current user.");
-            }
-
-            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
-            {
-                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
-            }
+            var currentUser = await GetCurrentUserAllowedToSetPasswordsAsync();
 
             if (!_passwordLoginOptions.Enabled)
             {
@@ -706,6 +825,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 LogUserForbiddenToEdit(userName);
                 return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotEditable()).ToSecurityResult());
+            }
+
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
             }
 
             var token = await UserManager.GeneratePasswordResetTokenAsync(user);
@@ -836,10 +960,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 var token = await UserManager.GeneratePasswordResetTokenAsync(user);
 
-                // ASP.NET Core has OOTB protection from Host Header Injection Attacks: AllowedHosts configuration option
-                // More information https://docs.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/host-filtering
-                // Also it can be additionally configured at load-balancer and firewall level. 
-                var callbackUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}{GetPasswordResetPagePath()}#!/resetpassword/{user.Id}/{token}";
+                var callbackUrl = GetPasswordResetCallbackUrl(user, token);
 
                 var requestPasswordResetEvent = new UserRequestPasswordResetEvent(user, callbackUrl);
 
@@ -911,6 +1032,29 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             var applicationUser = await UserManager.FindByIdAsync(user.Id);
+            if (applicationUser == null)
+            {
+                LogUserNotFound(user.Id);
+                return Ok(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            // A request without an account type keeps the stored one
+            if (string.IsNullOrEmpty(user.UserType))
+            {
+                user.UserType = applicationUser.UserType;
+            }
+
+            if (await RefuseUserManagementAsync(applicationUser) is { } refusal)
+            {
+                return refusal;
+            }
+
+            var securityChangeDenials = await GetUserUpdateDenialReasonsAsync(applicationUser, user);
+            if (securityChangeDenials.Count > 0)
+            {
+                return Forbidden(securityChangeDenials);
+            }
+
             if (applicationUser.EmailConfirmed != user.EmailConfirmed
                 && !Request.HttpContext.User.HasGlobalPermission(PlatformPermissions.SecurityVerifyEmail))
             {
@@ -924,11 +1068,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
 
             // Restore PasswordHash and SecurityStamp, use another API for password management
-            if (!_securityOptions.ReturnPasswordHash)
-            {
-                user.PasswordHash = applicationUser.PasswordHash;
-                user.SecurityStamp = applicationUser.SecurityStamp;
-            }
+            user.PasswordHash = applicationUser.PasswordHash;
+            user.SecurityStamp = applicationUser.SecurityStamp;
 
             // Legacy storefront scenario: when AllowUpdateProtectedUserFields is enabled,
             // integrations (e.g. vc-storefront) that manage their own ASP.NET Core Identity
@@ -969,16 +1110,30 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(CommonErrorDescriber.UserNotEditable());
             }
 
+            var users = new List<ApplicationUser>();
             foreach (var userName in names)
             {
                 var user = await UserManager.FindByNameAsync(userName);
                 if (user != null)
                 {
-                    var result = await UserManager.DeleteAsync(user);
-                    if (!result.Succeeded)
-                    {
-                        return BadRequest(result);
-                    }
+                    users.Add(user);
+                }
+            }
+
+            foreach (var user in users)
+            {
+                if (await RefuseUserManagementAsync(user) is { } refusal)
+                {
+                    return refusal;
+                }
+            }
+
+            foreach (var user in users)
+            {
+                var result = await UserManager.DeleteAsync(user);
+                if (!result.Succeeded)
+                {
+                    return BadRequest(result);
                 }
             }
 
@@ -1037,7 +1192,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
-                var result = await UserManager.SetLockoutEndDateAsync(user, DateTime.MaxValue.ToUniversalTime());
+                if (await RefuseUserManagementAsync(user) is { } refusal)
+                {
+                    return refusal;
+                }
+
+                var result = await _userLockoutService.LockAsync(user);
                 return Ok(result.ToSecurityResult());
             }
 
@@ -1057,8 +1217,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var user = await UserManager.FindByIdAsync(id);
             if (user != null)
             {
-                await UserManager.ResetAccessFailedCountAsync(user);
-                var result = await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MinValue.ToUniversalTime());
+                if (await RefuseUserManagementAsync(user) is { } refusal)
+                {
+                    return refusal;
+                }
+
+                var result = await _userLockoutService.UnlockAsync(user);
                 return Ok(result.ToSecurityResult());
             }
 
@@ -1071,33 +1235,357 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         public async Task<ActionResult<UserApiKey[]>> GetUserApiKeys([FromRoute] string id)
         {
             var result = await _userApiKeyService.GetAllUserApiKeysAsync(id);
-            return Ok(result);
+            return Ok(result?.Select(ToApiKeyResponse).ToArray() ?? []);
         }
 
+        /// <summary>
+        /// Creates or updates a key. Send no <c>apiKey</c> on a new key to have the platform generate it; the response
+        /// is the only place the generated key is ever returned. On an existing key, send no <c>apiKey</c> (or the
+        /// hint shown for it) to keep it.
+        /// </summary>
         [HttpPost]
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityUpdate)]
+        [ProducesResponseType(typeof(UserApiKey[]), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
         public async Task<ActionResult<UserApiKey[]>> SaveUserApiKey([FromBody] UserApiKey userApiKey)
         {
-            await _userApiKeyService.SaveApiKeysAsync([userApiKey]);
-            return Ok();
+            if (userApiKey == null)
+            {
+                return ApiKeyBadRequest("The request has no API key.");
+            }
+
+            // No id, or an empty one, is a new key: the platform assigns its id. Any other id must be a stored key's.
+            if (userApiKey.Id == string.Empty)
+            {
+                userApiKey.Id = null;
+            }
+
+            UserApiKey storedApiKey = null;
+            if (!userApiKey.IsTransient())
+            {
+                if (!IsValidApiKeyId(userApiKey.Id))
+                {
+                    return ApiKeyBadRequest($"The API key id must be 1 to {DbContextBase.Length128} characters long and not blank.");
+                }
+
+                // A key deleted meanwhile (in another session, say) is not created again under its old id.
+                storedApiKey = await _userApiKeyService.GetApiKeyByIdAsync(userApiKey.Id);
+                if (storedApiKey == null)
+                {
+                    return ApiKeyNotFound();
+                }
+
+                // An existing key stays with its owner: the body cannot move it to another user.
+                if (!string.IsNullOrEmpty(userApiKey.UserId) && userApiKey.UserId != storedApiKey.UserId)
+                {
+                    return ApiKeyBadRequest("An API key cannot be moved to another user.");
+                }
+
+                userApiKey.UserId = storedApiKey.UserId;
+            }
+
+            var (owner, denied) = await AuthorizeApiKeyOwnerAsync(userApiKey.UserId);
+            if (denied != null)
+            {
+                return denied;
+            }
+
+            userApiKey.UserName = owner.UserName;
+
+            // The hash and hint are the platform's to set. A stored hash is how a backup restore keeps a key, and that
+            // goes through the service, not through this endpoint.
+            userApiKey.ApiKeyHash = null;
+            userApiKey.ApiKeyHint = null;
+
+            // HTTP trims header values, so a key with leading or trailing spaces could never sign in through the
+            // api_key header. The value is stored as the client will send it.
+            userApiKey.ApiKey = userApiKey.ApiKey?.Trim();
+
+            var validationError = ValidateClientApiKey(userApiKey.ApiKey, storedApiKey);
+            if (validationError != null)
+            {
+                return ApiKeyBadRequest(validationError);
+            }
+
+            try
+            {
+                var result = await _userApiKeyService.SaveApiKeysAsync([userApiKey]);
+                return Ok(result.Select(ToApiKeyResponse).ToArray());
+            }
+            catch (ApiKeyConflictException ex)
+            {
+                // The same answer as for any other refused value: it says neither whose key this is nor its hash.
+                return ApiKeyBadRequest(ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Checks a key value a client chose. Empty (keep or generate) and the value the client was shown for the
+        /// stored key (keep) pass; anything else becomes the key, so it must not look masked and must be long enough.
+        /// </summary>
+        private static string ValidateClientApiKey(string value, UserApiKey storedApiKey)
+        {
+            if (string.IsNullOrEmpty(value) ||
+                storedApiKey != null && (value == storedApiKey.ApiKeyHint || value == storedApiKey.ApiKey))
+            {
+                return null;
+            }
+
+            if (value.Contains(Sha256ApiKeyHasher.HintSeparator))
+            {
+                // Saved, the mask would become a real key, readable by everyone who can read the key list.
+                return "The API key looks masked. Send an empty value to keep the stored key, or a new key to replace it.";
+            }
+
+            if (value.Length < MinimumClientApiKeyLength || value.Length > MaximumClientApiKeyLength)
+            {
+                return $"The API key must be {MinimumClientApiKeyLength} to {MaximumClientApiKeyLength} characters long. Send an empty value to have the platform generate one.";
+            }
+
+            if (!_clientApiKeyPattern.IsMatch(value))
+            {
+                return "The API key may contain only visible ASCII characters, without spaces. Send an empty value to have the platform generate one.";
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Replaces the key's value with a new generated key, returned in the response and never again.
+        /// </summary>
+        [HttpPost]
+        [Route("users/apikeys/{keyId}/regenerate")]
+        [Authorize(PlatformPermissions.SecurityUpdate)]
+        [ProducesResponseType(typeof(UserApiKey), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
+        public async Task<ActionResult<UserApiKey>> RegenerateUserApiKey([FromRoute] string keyId, [FromServices] IApiKeyGenerator apiKeyGenerator)
+        {
+            // An id no key can have is not looked up.
+            var storedApiKey = IsValidApiKeyId(keyId) ? await _userApiKeyService.GetApiKeyByIdAsync(keyId) : null;
+            if (storedApiKey == null)
+            {
+                return ApiKeyNotFound();
+            }
+
+            var (_, denied) = await AuthorizeApiKeyOwnerAsync(storedApiKey.UserId);
+            if (denied != null)
+            {
+                return denied;
+            }
+
+            var apiKey = AbstractTypeFactory<UserApiKey>.TryCreateInstance();
+            apiKey.Id = storedApiKey.Id;
+            apiKey.UserId = storedApiKey.UserId;
+            apiKey.UserName = storedApiKey.UserName;
+            apiKey.IsActive = storedApiKey.IsActive;
+            apiKey.ApiKey = apiKeyGenerator.Generate();
+
+            var result = await _userApiKeyService.SaveApiKeysAsync([apiKey]);
+            return Ok(ToApiKeyResponse(result[0]));
         }
 
         [HttpPut]
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityUpdate)]
+        [ProducesResponseType(typeof(UserApiKey[]), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status400BadRequest, ProblemJsonContentType)]
+        [ProducesResponseType(typeof(ApiKeyProblemDetails), StatusCodes.Status404NotFound, ProblemJsonContentType)]
         public Task<ActionResult<UserApiKey[]>> UpdateUserApiKey([FromBody] UserApiKey userApiKey)
         {
             return SaveUserApiKey(userApiKey);
         }
 
+        /// <summary>
+        /// Deletes the keys that exist among <paramref name="ids"/>; unknown ids are skipped. Answers 200 with no body.
+        /// </summary>
         [HttpDelete]
         [Route("users/apikeys")]
         [Authorize(PlatformPermissions.SecurityDelete)]
-        public async Task<ActionResult<UserApiKey[]>> DeleteUserApiKeys([FromQuery] string[] ids)
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        public async Task<ActionResult> DeleteUserApiKeys([FromQuery] string[] ids)
         {
-            await _userApiKeyService.DeleteApiKeysAsync(ids);
+            // An id no key can have is skipped like any unknown id, without a lookup.
+            var storedApiKeys = await _userApiKeyService.GetApiKeysByIdsAsync((ids ?? []).Where(IsValidApiKeyId).ToArray());
+
+            foreach (var ownerId in storedApiKeys.Select(x => x.UserId).Distinct())
+            {
+                var (owner, denied) = await AuthorizeApiKeyOwnerAsync(ownerId);
+
+                // A key whose owner no longer exists cannot sign anyone in; it is deleted without an owner check.
+                if (owner != null && denied != null)
+                {
+                    return denied;
+                }
+            }
+
+            // Only keys that exist: deleting an unknown id would fail the whole batch in the repository.
+            await _userApiKeyService.DeleteApiKeysAsync(storedApiKeys.Select(x => x.Id).ToArray());
             return Ok();
+        }
+
+        /// <summary>
+        /// Whether the current user may create, change or delete keys of the given user. An administrator's key passes
+        /// every permission policy, so only another administrator may manage one; users listed as non-editable are
+        /// refused like everywhere else in this controller.
+        /// </summary>
+        private async Task<(ApplicationUser Owner, ActionResult Denied)> AuthorizeApiKeyOwnerAsync(string userId)
+        {
+            var owner = string.IsNullOrEmpty(userId) ? null : await UserManager.FindByIdAsync(userId);
+            if (owner == null)
+            {
+                LogUserNotFound(userId);
+                return (null, ApiKeyBadRequest(CommonErrorDescriber.UserNotFound().Description));
+            }
+
+            if (!IsUserEditable(owner.UserName))
+            {
+                LogUserForbiddenToEdit(owner.UserName);
+                return (owner, Forbid());
+            }
+
+            if ((await GetUserManagementDenialReasonsAsync(owner)).Count > 0)
+            {
+                _logger.LogWarning("User {CurrentUser} was refused access to the API keys of user {UserId}.",
+                    UserManager.SanitizeUserName(User.Identity?.Name), owner.Id);
+                return (owner, Forbid());
+            }
+
+            return (owner, null);
+        }
+
+        /// <summary>
+        /// Whether a key could have this id: the column holds 1 to 128 characters.
+        /// </summary>
+        private static bool IsValidApiKeyId(string id)
+        {
+            return !string.IsNullOrWhiteSpace(id) && id.Length <= DbContextBase.Length128;
+        }
+
+        /// <summary>
+        /// A 400 of the API key endpoints, as RFC 9457 problem details.
+        /// </summary>
+        private BadRequestObjectResult ApiKeyBadRequest(string detail)
+        {
+            var result = BadRequest(ApiKeyProblem(StatusCodes.Status400BadRequest, "The API key request is not valid.", detail));
+            result.ContentTypes.Add(ProblemJsonContentType);
+            return result;
+        }
+
+        /// <summary>
+        /// A 404 of the API key endpoints, as RFC 9457 problem details. The id sent is not repeated.
+        /// </summary>
+        private NotFoundObjectResult ApiKeyNotFound()
+        {
+            var result = NotFound(ApiKeyProblem(StatusCodes.Status404NotFound, "The API key was not found.",
+                "The API key was not found. It may have been deleted."));
+            result.ContentTypes.Add(ProblemJsonContentType);
+            return result;
+        }
+
+        private const string ProblemJsonContentType = "application/problem+json";
+
+        /// <summary>
+        /// RFC 9457 problem details, with the request path as <c>instance</c> and <c>message</c> repeating <c>detail</c>.
+        /// </summary>
+        private ApiKeyProblemDetails ApiKeyProblem(int status, string title, string detail)
+        {
+            return new ApiKeyProblemDetails
+            {
+                Type = status == StatusCodes.Status404NotFound
+                    ? "https://tools.ietf.org/html/rfc9110#section-15.5.5"
+                    : "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                Title = title,
+                Status = status,
+                Detail = detail,
+                Instance = HttpContext?.Request.Path.Value,
+                Message = detail,
+            };
+        }
+
+        /// <summary>
+        /// The account types and statuses users may have, with their names in the given language, and the account types
+        /// the current user may create users of. User editors take the lists from here: reading them from settings
+        /// needs the settings permissions.
+        /// </summary>
+        /// <param name="languageCode">The language of the names, for example en-US; without it, the values themselves.</param>
+        [HttpGet]
+        [Route("accountoptions")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public async Task<ActionResult<UserAccountOptions>> GetUserAccountOptions([FromQuery] string languageCode = null)
+        {
+            var result = AbstractTypeFactory<UserAccountOptions>.TryCreateInstance();
+            result.AccountTypes = await GetSettingValuesAsync(PlatformConstants.Settings.Security.SecurityAccountTypes, languageCode);
+            result.DefaultAccountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            result.AccountStatuses = await GetSettingValuesAsync(PlatformConstants.Settings.Security.AccountStatuses, languageCode);
+            result.DefaultAccountStatus = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountStatus);
+
+            // Creating a user of this type, without roles, is allowed: Create checks the same before it checks the roles
+            result.CreatableAccountTypes = result.AccountTypes
+                .Select(x => x.Key)
+                .Where(accountType => _userSecurityChangeAuthorizer.GetDenialReasons(User, new UserSecurityChange
+                {
+                    IsUserCreation = true,
+                    NewAccountType = accountType,
+                    DefaultAccountType = result.DefaultAccountType,
+                }).Count == 0)
+                .ToList();
+
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Whether the current user may manage the account of a user, and the roles it may assign to that user or remove
+        /// from it, as the user's save checks them. Without <paramref name="userId"/>: a new user.
+        /// </summary>
+        /// <param name="userId">The user; none for a new user.</param>
+        /// <param name="accountType">The account type the user is given in the editor; none to keep the stored one (the default
+        /// account type for a new user).</param>
+        /// <param name="includeRoles">False when only whether the account may be managed is needed, e.g. for a list.</param>
+        [HttpGet]
+        [Route("usermanagementoptions")]
+        [Authorize(PlatformPermissions.SecurityQuery)]
+        public async Task<ActionResult<UserManagementOptions>> GetUserManagementOptions([FromQuery] string userId = null, [FromQuery] string accountType = null, [FromQuery] bool includeRoles = true)
+        {
+            ApplicationUser user = null;
+            if (!string.IsNullOrEmpty(userId))
+            {
+                user = await UserManager.FindByIdAsync(userId);
+                if (user == null)
+                {
+                    return NotFound();
+                }
+            }
+
+            var result = AbstractTypeFactory<UserManagementOptions>.TryCreateInstance();
+            result.ManagementDenialReasons = await GetUserManagementDenialReasonsAsync(user);
+            result.CanManage = result.ManagementDenialReasons.Count == 0;
+            if (!includeRoles)
+            {
+                return Ok(result);
+            }
+
+            if (user == null && string.IsNullOrEmpty(accountType))
+            {
+                // Create gives a user without an account type the default one
+                accountType = await _settingsManager.GetValueAsync<string>(PlatformConstants.Settings.Security.DefaultAccountType);
+            }
+
+            var newAccountType = string.IsNullOrEmpty(accountType) ? user?.UserType : accountType;
+            var storedAccountType = user == null ? newAccountType : user.UserType;
+            // Role search returns roles without their permissions: the scopes are checked on those first, and only the roles
+            // they allow are loaded with their permissions for the full check
+            var roleNamesInScope = (await _roleSearchService.SearchRolesAsync(new RoleSearchCriteria { Take = int.MaxValue })).Results
+                .Where(role => _userSecurityChangeAuthorizer.GetRoleDenialReasons(User, new Role { Name = role.Name, Permissions = [] }, storedAccountType, newAccountType).Count == 0)
+                .Select(x => x.Name);
+            result.AssignableRoleNames = (await LoadRolesAsync(roleNamesInScope))
+                .Where(role => _userSecurityChangeAuthorizer.GetRoleDenialReasons(User, role, storedAccountType, newAccountType).Count == 0)
+                .Select(x => x.Name)
+                .ToList();
+
+            return Ok(result);
         }
 
         /// <summary>
@@ -1303,6 +1791,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
+            }
+
             var token = await _signInManager.UserManager.GenerateChangeEmailTokenAsync(user, newEmail);
 
             return Ok(token);
@@ -1317,6 +1810,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (user == null)
             {
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(user);
@@ -1335,6 +1833,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
             }
 
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
+            }
+
             var token = await _signInManager.UserManager.GeneratePasswordResetTokenAsync(user);
 
             return Ok(token);
@@ -1349,6 +1852,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (user == null)
             {
                 return BadRequest(IdentityResult.Failed(CommonErrorDescriber.UserNotFound()).ToSecurityResult());
+            }
+
+            if (await RefuseUserManagementAsync(user) is { } refusal)
+            {
+                return refusal;
             }
 
             var token = await _signInManager.UserManager.GenerateUserTokenAsync(user, tokenProvider, purpose);
@@ -1388,6 +1896,25 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// (VirtoCommerce:PlatformUI:RootApp). Without the AngularJS admin, the admin UI at the site root, or else the first
         /// installed one: Admin Shell takes the same link.
         /// </summary>
+        /// <summary>
+        /// The link of the password reset e-mail: from <see cref="PasswordOptionsExtended.ResetPasswordBaseUrl"/> when it is configured,
+        /// otherwise from the address of the request.
+        /// </summary>
+        protected virtual string GetPasswordResetCallbackUrl(ApplicationUser user, string token)
+        {
+            var baseUrl = _passwordOptions.ResetPasswordBaseUrl;
+            if (string.IsNullOrEmpty(baseUrl))
+            {
+                // The request address is protected by the AllowedHosts configuration option
+                // (https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) or by the load balancer.
+                _logger.LogWarning("Password reset links are built from the address of the request. Set IdentityOptions:Password:ResetPasswordBaseUrl to the public address of the platform, or AllowedHosts to its host names.");
+
+                baseUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+            }
+
+            return $"{baseUrl.TrimEnd('/')}{GetPasswordResetPagePath()}#!/resetpassword/{user.Id}/{token}";
+        }
+
         private string GetPasswordResetPagePath()
         {
             var adminUIs = _adminUIAppService.GetAdminUIs();
@@ -1397,6 +1924,151 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 ?? adminUIs.FirstOrDefault();
 
             return adminUI?.Url ?? "/";
+        }
+
+        /// <summary>
+        /// What a client sees of a key: its value only right after this request created it, otherwise the hint in its
+        /// place, so clients that display <c>apiKey</c> show the hint. The hash stays on the server. A copy, because
+        /// the service's instances are cached.
+        /// </summary>
+        private static UserApiKey ToApiKeyResponse(UserApiKey apiKey)
+        {
+            var result = AbstractTypeFactory<UserApiKey>.TryCreateInstance();
+            result.Id = apiKey.Id;
+            result.UserId = apiKey.UserId;
+            result.UserName = apiKey.UserName;
+            result.IsActive = apiKey.IsActive;
+            result.CreatedDate = apiKey.CreatedDate;
+            result.CreatedBy = apiKey.CreatedBy;
+            result.ModifiedDate = apiKey.ModifiedDate;
+            result.ModifiedBy = apiKey.ModifiedBy;
+            result.ApiKeyHint = apiKey.ApiKeyHint;
+            // A hashed key carries its value only from the save that set it. A row from before key hashing that is
+            // not hashed yet carries its plaintext from storage, and that is never returned.
+            result.ApiKey = apiKey.ApiKeyHash != null && apiKey.ApiKey != null ? apiKey.ApiKey : apiKey.ApiKeyHint;
+            return result;
+        }
+
+        /// <summary>
+        /// The signed-in user who sets a password for another user; administrators may do it only when
+        /// PasswordChangeByAdminEnabled is set.
+        /// </summary>
+        private async Task<ApplicationUser> GetCurrentUserAllowedToSetPasswordsAsync()
+        {
+            var currentUser = await GetCurrentUserAsync() ?? throw new PlatformException("Can't find current user.");
+
+            if (currentUser.IsAdministrator && !_passwordOptions.PasswordChangeByAdminEnabled)
+            {
+                throw new PlatformException("Administrators are not allowed to set passwords for users in the system.");
+            }
+
+            return currentUser;
+        }
+
+        private async Task<IList<KeyValue>> GetSettingValuesAsync(SettingDescriptor descriptor, string languageCode)
+        {
+            if (!string.IsNullOrEmpty(languageCode))
+            {
+                return await _localizableSettingService.GetValuesAsync(descriptor.Name, languageCode);
+            }
+
+            var setting = await _settingsManager.GetObjectSettingAsync(descriptor.Name);
+            return (setting?.AllowedValues ?? [])
+                .Select(x => x?.ToString())
+                .Where(x => !string.IsNullOrEmpty(x))
+                .Select(x => new KeyValue { Key = x, Value = x })
+                .ToList();
+        }
+
+        private async Task<bool> HasPermissionAsync(string permission)
+        {
+            return (await _authorizationService.AuthorizeAsync(User, permission)).Succeeded;
+        }
+
+        /// <summary>
+        /// A 403 with the reasons the current user may not manage the account of <paramref name="user"/>; null when it may.
+        /// </summary>
+        private async Task<ObjectResult> RefuseUserManagementAsync(ApplicationUser user)
+        {
+            var denials = await GetUserManagementDenialReasonsAsync(user);
+            return denials.Count > 0 ? Forbidden(denials) : null;
+        }
+
+        /// <summary>
+        /// Reasons the current user may not manage the account of <paramref name="user"/>; none for the current user's own
+        /// account or a user that is not found.
+        /// </summary>
+        private async Task<IList<string>> GetUserManagementDenialReasonsAsync(ApplicationUser user)
+        {
+            if (user == null || user.Id == UserManager.GetUserId(User))
+            {
+                return [];
+            }
+
+            var roles = await LoadRolesAsync(await UserManager.GetRolesAsync(user));
+            return _userAccountManagementAuthorizer.GetDenialReasons(User, user, roles);
+        }
+
+        private async Task<IList<string>> GetUserUpdateDenialReasonsAsync(ApplicationUser storedUser, ApplicationUser user)
+        {
+            var change = new UserSecurityChange
+            {
+                StoredIsAdministrator = storedUser.IsAdministrator,
+                NewIsAdministrator = user.IsAdministrator,
+                StoredAccountType = storedUser.UserType,
+                NewAccountType = user.UserType,
+            };
+
+            // Roles = null keeps the stored roles. Role names are compared case-insensitively, the way
+            // CustomUserManager.UpdateUserRolesAsync applies them: a change of case only is no change.
+            var storedRoleNames = await UserManager.GetRolesAsync(storedUser) ?? [];
+            var newRoleNames = user.Roles?.Where(x => x?.Name != null).Select(x => x.Name).ToList() ?? storedRoleNames;
+
+            change.AddedRoles = await LoadRolesAsync(newRoleNames.Except(storedRoleNames, StringComparer.OrdinalIgnoreCase));
+            change.RemovedRoles = await LoadRolesAsync(storedRoleNames.Except(newRoleNames, StringComparer.OrdinalIgnoreCase));
+            change.KeptRoles = await LoadRolesAsync(storedRoleNames.Intersect(newRoleNames, StringComparer.OrdinalIgnoreCase));
+
+            return _userSecurityChangeAuthorizer.GetDenialReasons(User, change);
+        }
+
+        /// <summary>
+        /// The roles with these names and their stored permissions; a role that does not exist has no permissions. The
+        /// permissions sent in a request are never used: the checks need what the role really gives.
+        /// </summary>
+        private async Task<IList<Role>> LoadRolesAsync(IEnumerable<string> roleNames)
+        {
+            var result = new List<Role>();
+            foreach (var roleName in (roleNames ?? []).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                result.Add(await _roleManager.FindByNameAsync(roleName) ?? new Role { Name = roleName, Permissions = [] });
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Drops what the server sets on a new account: a request body must not choose the password hash,
+        /// the stamps or role memberships.
+        /// </summary>
+        private static void ClearServerOwnedFields(ApplicationUser newUser)
+        {
+            newUser.UserRoles = null;
+            newUser.PasswordHash = null;
+            newUser.SecurityStamp = null;
+            newUser.ConcurrencyStamp = Guid.NewGuid().ToString();
+        }
+
+        private ObjectResult Forbidden(string error)
+        {
+            return Forbidden([error]);
+        }
+
+        private ObjectResult Forbidden(IList<string> errors)
+        {
+            // The reasons hold names from the request: no line breaks in the log
+            var reasons = string.Join(" ", errors).Replace("\r", " ").Replace("\n", " ");
+            _logger.LogWarning("Request of {user} refused: {reasons}", UserManager.SanitizeUserName(User.Identity?.Name), reasons);
+            return StatusCode(StatusCodes.Status403Forbidden, new SecurityResult { Succeeded = false, Errors = errors });
         }
 
         private bool IsUserEditable(string userName)
@@ -1416,23 +2088,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             _logger.LogWarning("User {user} is forbidden to edit.", sanitizedUserName);
         }
 
-        private ApplicationUser ReduceUserDetails(ApplicationUser user)
+        // The API never returns the password hash or the security stamp
+        private static ApplicationUser ReduceUserDetails(ApplicationUser user)
         {
-            if (!_securityOptions.ReturnPasswordHash)
+            var result = user?.CloneTyped();
+            if (result == null)
             {
-                user = user?.Clone() as ApplicationUser;
-
-                if (user != null)
-                {
-                    user.PasswordHash = null;
-                    user.SecurityStamp = null;
-                }
+                return null;
             }
 
-            return user;
+            result.PasswordHash = null;
+            result.SecurityStamp = null;
+
+            return result;
         }
 
-        private IList<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
+        private static List<ApplicationUser> ReduceUsersDetails(IList<ApplicationUser> users)
         {
             return users?.Select(ReduceUserDetails).ToList();
         }

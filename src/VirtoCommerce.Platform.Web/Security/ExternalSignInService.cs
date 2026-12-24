@@ -144,6 +144,11 @@ namespace VirtoCommerce.Platform.Web.Security
             {
                 var newExternalLogin = new UserLoginInfo(externalLoginInfo.LoginProvider, externalLoginInfo.ProviderKey, externalLoginInfo.ProviderDisplayName);
                 await _userManager.AddLoginAsync(user, newExternalLogin);
+
+                // The instance in hand predates the new login, and the user is saved again later in the sign-in
+                // (last login date). Saving it as is would remove the login just added, which also changes the
+                // security stamp and so invalidates the cookie this sign-in issues. Reload it to pick the login up.
+                user = await _userManager.FindByIdAsync(user.Id);
             }
 
             return user;
@@ -227,7 +232,8 @@ namespace VirtoCommerce.Platform.Web.Security
                 userRoles = providerConfig.Provider.GetUserRoles();
             }
 
-            return userRoles;
+            // Role names are case-insensitive: "Operator" and "operator" are one role, and adding it twice fails
+            return userRoles?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         private bool TryGetUserInfo(ExternalLoginInfo externalLoginInfo, out string userName, out string userEmail)

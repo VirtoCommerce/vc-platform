@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Antiforgery;
@@ -28,6 +29,7 @@ using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
+using VirtoCommerce.Platform.Security.OpenIddict.ClientRegistration;
 using VirtoCommerce.Platform.Web.ActionConstraints;
 using VirtoCommerce.Platform.Web.Extensions;
 using VirtoCommerce.Platform.Web.Model;
@@ -55,7 +57,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IExternalSignInService _externalSignInService;
         private readonly IOpenIddictAuthorizationManager _authorizationManager;
         private readonly IOpenIddictScopeManager _scopeManager;
-        private readonly Core.Security.AuthorizationOptions _authorizationOptions;
+        private readonly IOAuthLoginPathProvider _oauthLoginPathProvider;
 
         public AuthorizationController(
             OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication> applicationManager,
@@ -73,7 +75,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IExternalSignInService externalSignInService,
             IOpenIddictAuthorizationManager authorizationManager,
             IOpenIddictScopeManager scopeManager,
-            IOptions<Core.Security.AuthorizationOptions> authorizationOptions)
+            IOAuthLoginPathProvider oauthLoginPathProvider)
         {
             _applicationManager = applicationManager;
             _identityOptions = identityOptions.Value;
@@ -91,7 +93,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             _externalSignInService = externalSignInService;
             _authorizationManager = authorizationManager;
             _scopeManager = scopeManager;
-            _authorizationOptions = authorizationOptions.Value;
+            _oauthLoginPathProvider = oauthLoginPathProvider;
         }
 
         [HttpPost("~/revoke/token")]
@@ -123,7 +125,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 }
             }
 
-            if (!string.IsNullOrEmpty(_authorizationOptions.OAuthLoginPath))
+            if (await GetOAuthLoginPathAsync() != null)
             {
                 await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
             }
@@ -319,6 +321,11 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return BadRequest(SecurityErrorDescriber.InvalidTarget());
                 }
 
+                if (openIdConnectRequest.IsRefreshTokenGrantType() && !await AreResourcesStillAllowedAsync(openIdConnectRequest, info.Principal))
+                {
+                    return BadRequest(SecurityErrorDescriber.ResourceNotAllowed());
+                }
+
                 // Retrieve the user profile corresponding to the authorization code/refresh token.
                 // Note: if you want to automatically invalidate the authorization code/refresh token
                 // when the user password/roles change, use _signInManager.ValidateSecurityStampAsync(info.Principal) instead.
@@ -337,6 +344,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 if (await _userManager.IsLockedOutAsync(user))
                 {
                     return BadRequest(SecurityErrorDescriber.GetLockoutError(user));
+                }
+
+                var refreshedOperatorUserId = info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
+
+                // A refresh extends an impersonated session, so the session's operator is checked again.
+                if (refreshedOperatorUserId != null &&
+                    !await IsLoginOnBehalfAllowedAsync(await _userManager.FindByIdAsync(refreshedOperatorUserId), user))
+                {
+                    await PublishImpersonationAttempt(
+                        userName: user.UserName,
+                        attemptedUserId: user.Id,
+                        impersonatedUser: user,
+                        operatorUserId: refreshedOperatorUserId,
+                        operatorUserName: info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserName)?.EmptyToNull(),
+                        succeeded: false,
+                        failureReason: SignInFailureReason.Forbidden,
+                        signInType: SignInType.Impersonation,
+                        clientId: openIdConnectRequest.ClientId);
+
+                    return BadRequest(SecurityErrorDescriber.TokenInvalid());
                 }
 
                 context.User = user;
@@ -375,7 +402,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
                 // Ordinary token rotation is deliberately not audited: high volume, low value. A refresh that
                 // carries operator claims is different - it is how an impersonation session extends itself.
-                var refreshedOperatorUserId = info.Principal.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
                 if (refreshedOperatorUserId != null)
                 {
                     await PublishImpersonationAttempt(
@@ -470,30 +496,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return Unauthorized();
                 }
 
-                // Check if user has permission for login on behalf
-                if (string.IsNullOrEmpty(User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)))
-                {
-                    var loginOnBehalfAuthResult = await _authorizationService.AuthorizeAsync(User, null,
-                        new PermissionAuthorizationRequirement(PlatformConstants.Security.Permissions.SecurityLoginOnBehalf));
-                    if (!loginOnBehalfAuthResult.Succeeded)
-                    {
-                        await PublishImpersonationAttempt(
-                            userName: null,
-                            attemptedUserId: requestedUserId,
-                            impersonatedUser: null,
-                            operatorUserId: user.Id,
-                            operatorUserName: user.UserName,
-                            succeeded: false,
-                            failureReason: SignInFailureReason.Forbidden,
-                            signInType: SignInType.Impersonation,
-                            clientId: openIdConnectRequest.ClientId);
-
-                        return Forbid();
-                    }
-                }
+                var sessionOperatorUserId = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull();
 
                 // Resolve Impersonator from claims or from current user
-                var operatorUserId = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserId)?.EmptyToNull() ?? user.Id;
+                var operatorUserId = sessionOperatorUserId ?? user.Id;
                 var operatorUserName = User.FindFirstValue(PlatformConstants.Security.Claims.OperatorUserName)?.EmptyToNull() ?? user.UserName;
 
                 // The audit row names the real operator whichever direction the call goes. Captured
@@ -524,6 +530,30 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 // Both row types are about the customer account: the one being entered on a grant, the
                 // one being left on a revert - which is the account this request authenticated as.
                 var auditUser = isRevert ? user : impersonatedUser;
+
+                // Returning from an impersonated session to its operator needs no permission.
+                var isSessionRevert = isRevert && sessionOperatorUserId != null;
+
+                // An impersonated session carries the impersonated user's permissions, so the check runs for its operator.
+                var loginOnBehalfOperator = sessionOperatorUserId != null
+                    ? await _userManager.FindByIdAsync(sessionOperatorUserId)
+                    : user;
+
+                if (!isSessionRevert && !await IsLoginOnBehalfAllowedAsync(loginOnBehalfOperator, impersonatedUser))
+                {
+                    await PublishImpersonationAttempt(
+                        userName: null,
+                        attemptedUserId: requestedUserId,
+                        impersonatedUser: null,
+                        operatorUserId: auditOperatorUserId,
+                        operatorUserName: auditOperatorUserName,
+                        succeeded: false,
+                        failureReason: SignInFailureReason.Forbidden,
+                        signInType: auditSignInType,
+                        clientId: openIdConnectRequest.ClientId);
+
+                    return Forbid();
+                }
 
                 if (impersonatedUser == null)
                 {
@@ -617,13 +647,26 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return BadRequest(SecurityErrorDescriber.UnsupportedGrantType());
         }
 
+        private async Task<bool> IsLoginOnBehalfAllowedAsync(ApplicationUser operatorUser, ApplicationUser impersonatedUser)
+        {
+            if (operatorUser == null || await _userManager.IsLockedOutAsync(operatorUser))
+            {
+                return false;
+            }
+
+            var operatorPrincipal = await _signInManager.CreateUserPrincipalAsync(operatorUser);
+            var authorizationResult = await _authorizationService.AuthorizeAsync(operatorPrincipal, impersonatedUser, new LoginOnBehalfRequirement());
+
+            return authorizationResult.Succeeded;
+        }
+
         #endregion
 
         [HttpGet("~/connect/session")]
         [AllowAnonymous]
-        public IActionResult GetSessionToken([FromServices] IAntiforgery antiforgery)
+        public async Task<IActionResult> GetSessionToken([FromServices] IAntiforgery antiforgery)
         {
-            if (string.IsNullOrEmpty(_authorizationOptions.OAuthLoginPath))
+            if (await GetOAuthLoginPathAsync() == null)
             {
                 return NotFound();
             }
@@ -636,7 +679,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [AllowAnonymous]
         public async Task<IActionResult> CreateSession([FromQuery] string returnUrl)
         {
-            if (string.IsNullOrEmpty(_authorizationOptions.OAuthLoginPath))
+            if (await GetOAuthLoginPathAsync() == null)
             {
                 return NotFound();
             }
@@ -687,15 +730,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             var result = await HttpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme);
             var returnUrl = Request.PathBase + Request.Path + QueryString.Create(
                 Request.HasFormContentType ? Request.Form.ToList() : Request.Query.ToList());
-            var useStorefrontLogin = !string.IsNullOrEmpty(_authorizationOptions.OAuthLoginPath);
+            var loginPath = await GetOAuthLoginPathAsync();
+            var useStorefrontLogin = loginPath != null;
 
             if (!result.Succeeded || RequestHasExpired(request, result) ||
                 (useStorefrontLogin && result.Properties?.RedirectUri != returnUrl))
             {
-                return ChallengeLogin(request, returnUrl);
+                return ChallengeLogin(request, returnUrl, loginPath);
             }
 
             var (user, application, authorizations) = await GetUserApplicationAuthorizationsAsync(request, result.Principal);
+
+            var askConsentEveryTime = await AsksConsentEveryTimeAsync(application, request.RedirectUri);
 
             switch (await _applicationManager.GetConsentTypeAsync(application))
             {
@@ -708,10 +754,10 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 // return an authorization response without displaying the consent form.
                 case ConsentTypes.Implicit:
                 case ConsentTypes.External when authorizations.Count != 0:
-                case ConsentTypes.Explicit when authorizations.Count != 0 && !request.HasPromptValue(PromptValues.Consent):
+                case ConsentTypes.Explicit when authorizations.Count != 0 && !request.HasPromptValue(PromptValues.Consent) && !askConsentEveryTime:
                     return await SignInAsync(request, user, application, authorizations);
 
-                // At this point, no authorization was found in the database and an error must be returned
+                // At this point, the consent form must be displayed and an error must be returned
                 // if the client application specified prompt=none in the authorization request.
                 case ConsentTypes.Explicit when request.HasPromptValue(PromptValues.None):
                 case ConsentTypes.Systematic when request.HasPromptValue(PromptValues.None):
@@ -725,19 +771,14 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
                 // In every other case, render the consent form.
                 default:
-                    HttpContext.OverrideScpFormActionUri(request.RedirectUri);
-
-                    return View(new AuthorizeViewModel
-                    {
-                        ApplicationName = await _applicationManager.GetDisplayNameAsync(application),
-                        Scope = request.Scope
-                    });
+                    return await ConsentFormAsync(request, user, application);
             }
         }
 
         [HttpPost("~/connect/authorize")]
         [HasFormValue("submit.Deny")]
         [ValidateAntiForgeryToken]
+        [ShowConsentAgainOnExpiredForm]
         [Authorize]
         [AllowAnonymous]
         // Notify OpenIddict that the authorization grant has been denied by the resource owner
@@ -750,6 +791,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [HttpPost("~/connect/authorize")]
         [HasFormValue("submit.Accept")]
         [ValidateAntiForgeryToken]
+        [ShowConsentAgainOnExpiredForm]
         [Authorize]
         [AllowAnonymous]
         public async Task<IActionResult> Accept()
@@ -851,6 +893,59 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             target.SetClaimWithDestinations(claimType, value, destinations);
         }
 
+        /// <summary>
+        /// The login path configured for the host this request arrived on: the redirect to it is
+        /// relative, so a deployment with several front-ends needs the one that exists here. Null
+        /// means the built-in Platform login page, which does not bind the session to one request.
+        /// </summary>
+        private Task<string> GetOAuthLoginPathAsync() => _oauthLoginPathProvider.GetLoginPathAsync(Request.Host.Host);
+
+        private async Task<IActionResult> ConsentFormAsync(OpenIddictRequest request, ApplicationUser user,
+            VirtoOpenIddictEntityFrameworkCoreApplication application)
+        {
+            HttpContext.OverrideScpFormActionUri(request.RedirectUri);
+            HttpContext.DenyFraming();
+
+            var expired = ShowConsentAgainOnExpiredFormAttribute.TakeMark(HttpContext);
+
+            var scopes = request.GetScopes().ToList();
+            var resources = request.GetResources().ToList();
+            var redirect = ConsentDescriptions.GetRedirect(request.RedirectUri, Request.Host.Host);
+
+            var registrationType = await _applicationManager.GetRegistrationTypeAsync(application);
+
+            var model = new AuthorizeViewModel
+            {
+                ApplicationName = await _applicationManager.GetDisplayNameAsync(application),
+                RegistrationType = registrationType,
+                ClientHost = registrationType == SelfRegisteredClientConstants.ClientIdMetadataDocument ? new Uri(request.ClientId).IdnHost : null,
+                ClientId = request.ClientId,
+                Scope = request.Scope,
+                UserName = user.UserName,
+                Email = user.Email,
+                Resources = resources,
+                Permissions = ConsentDescriptions.GetPermissions(scopes, resources, user.Email),
+                RedirectUri = request.RedirectUri,
+                RedirectHost = redirect.Host,
+                RedirectIsLocal = redirect.IsLocal,
+                RedirectIsElsewhere = redirect.IsElsewhere,
+                Expired = expired,
+            };
+
+            foreach (var name in scopes.Except(ConsentDescriptions.StandardScopes))
+            {
+                var scope = await _scopeManager.FindByNameAsync(name);
+                model.Permissions.Add(new AuthorizePermission
+                {
+                    Icon = "key",
+                    Title = (scope != null ? await _scopeManager.GetDisplayNameAsync(scope) : null) ?? $"Use \"{name}\"",
+                    Details = scope != null ? await _scopeManager.GetDescriptionAsync(scope) : null,
+                });
+            }
+
+            return View(nameof(Authorize), model);
+        }
+
         private bool IsLocalAuthorizationReturnUrl(string returnUrl)
         {
             return Url.IsLocalUrl(returnUrl) &&
@@ -874,7 +969,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return user;
         }
 
-        private IActionResult ChallengeLogin(OpenIddictRequest request, string returnUrl)
+        private IActionResult ChallengeLogin(OpenIddictRequest request, string returnUrl, string loginPath)
         {
             if (request.HasPromptValue(PromptValues.None))
             {
@@ -887,9 +982,9 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     }));
             }
 
-            if (!string.IsNullOrEmpty(_authorizationOptions.OAuthLoginPath))
+            if (loginPath != null)
             {
-                return LocalRedirect(_authorizationOptions.OAuthLoginPath + QueryString.Create("returnUrl", returnUrl));
+                return LocalRedirect(loginPath + QueryString.Create("returnUrl", returnUrl));
             }
 
             return Challenge(new AuthenticationProperties { RedirectUri = returnUrl }, IdentityConstants.ApplicationScheme);
@@ -1064,14 +1159,22 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                               throw new InvalidOperationException("Details concerning the calling client application cannot be found.");
 
             // Retrieve the permanent authorizations associated with the user and the calling client application.
-            var authorizations = await _authorizationManager.FindAsync(
+            var authorizations = _authorizationManager.FindAsync(
                 subject: await _userManager.GetUserIdAsync(user),
                 client: await _applicationManager.GetIdAsync(application),
                 status: Statuses.Valid,
                 type: AuthorizationTypes.Permanent,
-                scopes: request.GetScopes()).ToListAsync();
+                scopes: request.GetScopes());
 
-            return (user, application, authorizations);
+            if (await _applicationManager.IsSelfRegisteredAsync(application))
+            {
+                var requestedResources = request.GetResources();
+                authorizations = authorizations.Where(async (authorization, cancellationToken) =>
+                    SelfRegisteredClientExtensions.CoversResources(
+                        await _authorizationManager.GetConsentedResourcesAsync(authorization, cancellationToken), requestedResources));
+            }
+
+            return (user, application, await authorizations.ToListAsync());
         }
 
         private ForbidResult ConsentNotGiven()
@@ -1103,15 +1206,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 ? requestedResources
                 : await _scopeManager.ListResourcesAsync(principal.GetScopes()).ToListAsync());
 
+            if (await _applicationManager.IsSelfRegisteredAsync(application))
+            {
+                application = await _applicationManager.EnsureCreatedAsync(application);
+            }
+
             // Automatically create a permanent authorization to avoid requiring explicit consent
             // for future authorization or token requests containing the same scopes.
             var authorization = authorizations.LastOrDefault() ??
-                                await _authorizationManager.CreateAsync(
-                                    principal: principal,
-                                    subject: await _userManager.GetUserIdAsync(user),
-                                    client: await _applicationManager.GetIdAsync(application),
-                                    type: AuthorizationTypes.Permanent,
-                                    scopes: principal.GetScopes());
+                await CreatePermanentAuthorizationAsync(principal, user, application);
 
             principal.SetAuthorizationId(await _authorizationManager.GetIdAsync(authorization));
 
@@ -1122,6 +1225,44 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             // Returning a SignInResult will ask OpenIddict to issue the appropriate access/identity tokens.
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        private async Task<bool> AsksConsentEveryTimeAsync(object application, string redirectUri)
+        {
+            return Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) && uri.IsLoopback &&
+                await _applicationManager.IsSelfRegisteredAsync(application);
+        }
+
+        private async Task<bool> AreResourcesStillAllowedAsync(OpenIddictRequest request, ClaimsPrincipal principal)
+        {
+            var application = string.IsNullOrEmpty(request.ClientId) ? null : await _applicationManager.FindByClientIdAsync(request.ClientId);
+            if (!await _applicationManager.IsSelfRegisteredAsync(application))
+            {
+                return true;
+            }
+
+            var resources = request.GetResources().Any() ? request.GetResources() : principal.GetResources();
+
+            return await _applicationManager.HasResourcePermissionsAsync(application, resources);
+        }
+
+        private async Task<object> CreatePermanentAuthorizationAsync(ClaimsPrincipal principal, ApplicationUser user,
+            VirtoOpenIddictEntityFrameworkCoreApplication application)
+        {
+            var descriptor = new OpenIddictAuthorizationDescriptor
+            {
+                ApplicationId = await _applicationManager.GetIdAsync(application),
+                CreationDate = DateTimeOffset.UtcNow,
+                Principal = principal,
+                Status = Statuses.Valid,
+                Subject = await _userManager.GetUserIdAsync(user),
+                Type = AuthorizationTypes.Permanent,
+            };
+
+            descriptor.Scopes.UnionWith(principal.GetScopes());
+            descriptor.Properties[SelfRegisteredClientConstants.ResourcesProperty] = JsonSerializer.SerializeToElement(principal.GetResources());
+
+            return await _authorizationManager.CreateAsync(descriptor);
         }
 
         private static IEnumerable<string> GetDestinations(Claim claim, ClaimsPrincipal principal)
@@ -1187,7 +1328,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
 
             identity.SetClaim(Claims.Name, application.DisplayName);
 
-            // all clients act as administrator
+            // all clients act as administrator, so only an administrator can save an application with this grant (OAuthAppsController)
             identity.SetClaim(Claims.Role, PlatformConstants.Security.SystemRoles.Administrator);
 
             var principal = new ClaimsPrincipal(identity);

@@ -17,7 +17,7 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
 
         public static TokenResponse GetLockoutError(ApplicationUser user)
         {
-            return user.LockoutEnd == DateTime.MaxValue.ToUniversalTime()
+            return user.LockoutEnd == DateTimeOffset.MaxValue
                 ? UserIsLockedOut()
                 : UserIsTemporaryLockedOut();
         }
@@ -93,6 +93,13 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             Error = Errors.InvalidTarget,
             Code = nameof(InvalidTarget).ToSnakeCase(),
             ErrorDescription = "The requested resource was not granted by the original authorization.",
+        };
+
+        public static TokenResponse ResourceNotAllowed() => new()
+        {
+            Error = Errors.InvalidGrant,
+            Code = nameof(ResourceNotAllowed).ToSnakeCase(),
+            ErrorDescription = "The client is no longer allowed to use the resource of this token.",
         };
 
         public static TokenResponse UnsupportedGrantType() => new()

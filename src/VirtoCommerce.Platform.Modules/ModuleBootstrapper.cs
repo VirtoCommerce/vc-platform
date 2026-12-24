@@ -92,6 +92,14 @@ public class ModuleBootstrapper : IModuleService
         "System.Composition.Hosting",
         "System.Composition.Runtime",
         "System.Composition.TypedParts",
+
+        // AppInsights 2x version
+        "Microsoft.AI.DependencyCollector",
+        "Microsoft.AI.EventCounterCollector",
+        "Microsoft.AI.PerfCounterCollector",
+        "Microsoft.AI.WindowsServer",
+        "Microsoft.AI.ServerTelemetryChannel",
+        "Microsoft.Extensions.Logging.ApplicationInsights"
     ];
 
     private const string _rebuildMarkerFileName = ".rebuild";
@@ -1145,15 +1153,13 @@ public class ModuleBootstrapper : IModuleService
             {
                 foreach (var dependency in module.Dependencies)
                 {
-                    if (dependency.Optional)
-                    {
-                        continue;
-                    }
-
                     var installedDependency = modules.FirstOrDefault(x => x.Id.EqualsIgnoreCase(dependency.Id));
                     if (installedDependency == null)
                     {
-                        module.Errors.Add($"Module dependency {dependency.Id} {dependency.Version} is not installed");
+                        if (!dependency.Optional)
+                        {
+                            module.Errors.Add($"Module dependency {dependency.Id} {dependency.Version} is not installed");
+                        }
                     }
                     else if (!dependency.Version.IsCompatibleWithBySemVer(installedDependency.Version))
                     {

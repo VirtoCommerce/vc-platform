@@ -298,13 +298,13 @@ namespace VirtoCommerce.Platform.Security
             var sourceRoles = user.Roles.Select(x => x.Name).ToList();
 
             //Add
-            foreach (var newRole in sourceRoles.Except(targetRoles))
+            foreach (var newRole in sourceRoles.Except(targetRoles, StringComparer.OrdinalIgnoreCase))
             {
                 await AddToRoleAsync(user, newRole);
             }
 
             //Remove
-            foreach (var removeRole in targetRoles.Except(sourceRoles))
+            foreach (var removeRole in targetRoles.Except(sourceRoles, StringComparer.OrdinalIgnoreCase))
             {
                 await RemoveFromRoleAsync(user, removeRole);
             }
@@ -333,6 +333,12 @@ namespace VirtoCommerce.Platform.Security
 
         public override async Task<IdentityResult> CreateAsync(ApplicationUser user)
         {
+            ArgumentNullException.ThrowIfNull(user);
+
+            // Role memberships are added from Roles only (below). UserRoles is the EF navigation behind them:
+            // it is not taken from the incoming object.
+            user.UserRoles = null;
+
             var changedEntries = new List<GenericChangedEntry<ApplicationUser>>
             {
                 new(user, EntryState.Added),

@@ -4,6 +4,14 @@ namespace VirtoCommerce.Platform.Core
 {
     public class PlatformOptions
     {
+        /// <summary>
+        /// Request paths of static folders that hold uploaded content (for example content and asset files of the
+        /// file system providers). Their files are served with "X-Content-Type-Options: nosniff" and
+        /// "Content-Security-Policy: sandbox", so an uploaded HTML or SVG document cannot run script in the platform's origin.
+        /// Null uses the defaults "/cms-content" and "/assets"; an empty list turns this off.
+        /// </summary>
+        public string[] StaticFilesSandboxPaths { get; set; }
+
         public string DemoCredentials { get; set; }
 
         public string DemoResetTime { get; set; }
@@ -30,6 +38,10 @@ namespace VirtoCommerce.Platform.Core
         //Local path for countries list
         public string CountriesFilePath { get; set; } = "localization/common/countries.json";
         public string CountryRegionsFilePath { get; set; } = "localization/common/countriesRegions.json";
+
+        // Local paths for the regional formats and time zones users pick in their profile
+        public string RegionalFormatsFilePath { get; set; } = "localization/common/regionalFormats.json";
+        public string TimeZonesFilePath { get; set; } = "localization/common/timeZones.json";
 
         // URL for discovery sample data for initial installation
         // e.g. http://virtocommerce.blob.core.windows.net/sample-data

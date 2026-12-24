@@ -27,6 +27,10 @@ namespace VirtoCommerce.Platform.Data.Extensions
         {
             services.AddOptions<CrudOptions>().Bind(configuration.GetSection("Crud"));
 
+            // One registration serves every T: consumers without a request scope inject IScopedFactory<T>
+            // and dispose the IScopedService<T> it creates, which releases the scope and everything in it.
+            services.AddSingleton(typeof(IScopedFactory<>), typeof(ScopedFactory<>));
+
             services.AddTransient<IPlatformRepository, PlatformRepository>();
             services.AddTransient<Func<IPlatformRepository>>(provider => () => provider.CreateScope().ServiceProvider.GetService<IPlatformRepository>());
 
@@ -53,6 +57,7 @@ namespace VirtoCommerce.Platform.Data.Extensions
             services.AddSingleton<ITranslationDataProvider, PlatformTranslationDataProvider>();
             services.AddSingleton<ITranslationDataProvider, ModulesTranslationDataProvider>();
             services.AddSingleton<ITranslationService, TranslationService>();
+            services.AddSingleton<IRegionalSettingsService, FileSystemRegionalSettingsService>();
 
             services.AddSingleton<ICountriesService, FileSystemCountriesService>();
             services.AddSingleton<IFileSystem, FileSystem>();

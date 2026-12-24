@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -39,6 +40,17 @@ namespace VirtoCommerce.Platform.Core.Security
                 }
             }
             return result;
+        }
+
+        public static bool IsScoped(string claimValue, out ReadOnlySpan<char> permissionName)
+        {
+            var separatorIndex = claimValue.IndexOf(_scopeCharSeparator);
+
+            permissionName = separatorIndex > 0
+                ? claimValue.AsSpan(0, separatorIndex)
+                : claimValue.AsSpan();
+
+            return separatorIndex > 0;
         }
 
         public virtual Claim ToClaim(JsonSerializerSettings jsonSettings)
