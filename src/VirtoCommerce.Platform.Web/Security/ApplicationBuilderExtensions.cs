@@ -29,6 +29,12 @@ namespace VirtoCommerce.Platform.Web.Security
             AbstractTypeFactory<PermissionScope>.RegisterType<RoleScope>();
             AbstractTypeFactory<PermissionScope>.RegisterType<AccountTypeScope>();
             permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateRole, new RoleScope(), new AccountTypeScope());
+
+            // Sign-in methods and keys can be managed for users of some account types only
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateSignInMethods, new AccountTypeScope());
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateSignInKeys, new AccountTypeScope());
+            // So can setting the password and changing the email of other users
+            permissionsProvider.WithAvailabeScopesForPermission(PlatformConstants.Security.Permissions.SecurityUpdateCredentials, new AccountTypeScope());
             return appBuilder;
         }
 
@@ -43,6 +49,8 @@ namespace VirtoCommerce.Platform.Web.Security
             appBuilder.RegisterEventHandler<UserLoginEvent, LogChangesUserChangedEventHandler>();
             appBuilder.RegisterEventHandler<UserLogoutEvent, LogChangesUserChangedEventHandler>();
             appBuilder.RegisterEventHandler<UserRoleAddedEvent, LogChangesUserChangedEventHandler>();
+            appBuilder.RegisterEventHandler<UserAuthenticationSchemesChangedEvent, LogChangesUserChangedEventHandler>();
+            appBuilder.RegisterEventHandler<UserSignInKeyRemovedEvent, LogChangesUserChangedEventHandler>();
             appBuilder.RegisterEventHandler<UserRoleRemovedEvent, LogChangesUserChangedEventHandler>();
 
             appBuilder.RegisterEventHandler<UserSignInAttemptEvent, LogUserSignInEventHandler>();

@@ -92,7 +92,8 @@
           "environment-name": "Mode d'environnement",
           "is-64-bit-os": "Système d'exploitation 64 bits",
           "is-64-bit-process": "Processus 64 bits",
-          "database-provider": "Fournisseur de base de données"
+          "database-provider": "Fournisseur de base de données",
+          "runtime-identifier": "Identifiant d'exécution"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "Tags",
           "install-version": "Installer la version",
           "errors": "Erreurs",
+          "update-version": "Mettre à jour {{id}} vers",
           "use-custom-version": "Utiliser une version personnalisée",
           "use-latest-version": "Utiliser la dernière version",
           "custom-version-checking": "Vérification...",
@@ -297,6 +299,7 @@
         "title": "Modules",
         "labels": {
           "updates": "Mises à jour",
+          "browse": "Parcourir",
           "available": "Disponibles",
           "installed": "Installés",
           "notInstalled": "Non installés",
@@ -310,6 +313,7 @@
           "grouping": "Afficher les paquets de modules",
           "ungrouped": "Autres",
           "no-updates": "Aucune mise à jour trouvée",
+          "no-modules": "Aucun nouveau module à installer",
           "no-modules-part1": "Aucun nouveau module à installer",
           "no-installed-modules": "Aucun module installé trouvé",
           "icon": "Icône",
@@ -667,7 +671,10 @@
           "email": "Email",
           "password": "Mot de passe",
           "repeat-password": "Répéter le mot de passe",
-          "assign-roles": "Attribuer des rôles"
+          "assign-roles": "Attribuer des rôles",
+          "set-password": "Définir un mot de passe",
+          "no-password": "Le compte est créé sans mot de passe : il se connecte par SSO ou clé API, et la connexion par mot de passe est désactivée pour lui.",
+          "no-password-customer": "Le compte est créé sans mot de passe : l'utilisateur peut en définir un via un lien depuis la boutique."
         },
         "placeholders": {
           "email": "Entrez l'email",
@@ -885,6 +892,45 @@
           "succeeded": "Connexions réussies",
           "by-store": "Connexions pour la boutique"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Méthodes de connexion",
+        "subtitle": "Comment le compte peut se connecter",
+        "labels": {
+          "password": "Mot de passe",
+          "description": "Désactivez les méthodes que ce compte ne doit pas utiliser. Désactiver Mot de passe supprime le mot de passe et déconnecte l'utilisateur partout.",
+          "active": "Active",
+          "method": "Méthode",
+          "keys": "État",
+          "password-set": "Mot de passe défini",
+          "no-password": "Aucun mot de passe",
+          "linked": "Lié",
+          "not-linked": "Non lié",
+          "no-data": "Aucune méthode de connexion n'est configurée.",
+          "read-only": "Vous pouvez voir les méthodes de connexion de ce compte, mais pas les modifier.",
+          "link-sent": "Un lien pour définir le mot de passe a été envoyé à l'e-mail de l'utilisateur.",
+          "password-will-be-removed": "Le mot de passe sera supprimé à l'enregistrement.",
+          "temporary-password-title": "Mot de passe temporaire pour {{user}}",
+          "temporary-password-subtitle": "L'utilisateur doit le changer à la prochaine connexion",
+          "keys-only": "Vous ne pouvez pas activer ou désactiver les méthodes. Les actions ci-dessous sont celles que vos autorisations permettent pour ce compte.",
+          "one-time-code": "Code à usage unique par e-mail",
+          "no-keys": "Aucune clé",
+          "keys-added": "Clés ajoutées",
+          "default": "Par défaut",
+          "custom": "Personnalisé",
+          "default-hint": "Suit les méthodes de connexion définies pour le type de compte {{type}}",
+          "custom-hint": "Défini pour ce compte ; modifier les valeurs par défaut du type de compte ne l'affecte pas",
+          "default-is": "Type de compte {{type}} : {{state}}",
+          "on": "activée",
+          "off": "désactivée"
+        },
+        "commands": {
+          "send-link": "Envoyer un lien pour définir le mot de passe",
+          "temporary-password": "Définir un mot de passe temporaire",
+          "unlink": "Dissocier",
+          "revoke": "Révoquer",
+          "reset-to-defaults": "Rétablir les valeurs par défaut"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "Journal de connexion"
+      },
+      "account-sign-in-methods": {
+        "title": "Méthodes de connexion"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "AVERTISSEMENT : Cette modification est permanente et ne peut pas être annulée. L'application de cette modification peut entraîner une perte de données.",
         "message": "Les données suivantes seront supprimées :",
         "instruction": "Tapez « yes » pour supprimer :"
+      },
+      "disable-sign-in-methods": {
+        "title": "Désactiver des méthodes de connexion ?",
+        "message": "Désactiver {{methods}} pour {{user}} ? {{user}} ne pourra plus se connecter avec ces méthodes et sera déconnecté partout. {{note}}",
+        "message-password": "Désactiver {{methods}} pour {{user}} ? Le mot de passe de {{user}} sera supprimé et {{user}} sera déconnecté partout. Pour réactiver la connexion par mot de passe, il faudra définir un nouveau mot de passe. {{note}}",
+        "all-off": "Avec toutes les méthodes désactivées, {{user}} ne peut utiliser que des clés API."
+      },
+      "unlink-sign-in-key": {
+        "title": "Dissocier la connexion SSO ?",
+        "message": "La connexion {{method}} {{key}} sera dissociée de {{user}}, et {{user}} sera déconnecté partout."
+      },
+      "revoke-sign-in-key": {
+        "title": "Révoquer la clé ?",
+        "message": "La clé {{method}} {{key}} de {{user}} sera révoquée, et {{user}} sera déconnecté partout."
+      },
+      "send-set-password-link": {
+        "title": "Envoyer un lien pour définir le mot de passe ?",
+        "message": "Un e-mail avec un lien pour définir le mot de passe sera envoyé à {{user}}."
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "Accorder ou retirer les droits d’administrateur et modifier les comptes administrateurs",
     "platform:security:verifyEmail": "Modifier l'état vérifié et envoyer un email de vérification",
     "background_jobs:manage": "Accès à la console Hangfire",
-    "platform:security:loginOnBehalf": "Se connecter au nom d'un client"
+    "platform:security:loginOnBehalf": "Se connecter au nom d'un client",
+    "platform:security:update:signInMethods": "Activer et désactiver les méthodes de connexion des utilisateurs (peut être limité à des types de compte)",
+    "platform:security:update:signInKeys": "Envoyer des liens pour définir le mot de passe à l'e-mail des utilisateurs, dissocier les connexions SSO et révoquer les passkeys (peut être limité à des types de compte)",
+    "platform:security:update:credentials": "Donner aux utilisateurs un nouveau moyen de se connecter : définir des mots de passe temporaires, créer des utilisateurs avec mot de passe, changer le nom d'utilisateur ou l'e-mail, ajouter des connexions SSO et des clés API ; un mot de passe ainsi défini doit être changé à la prochaine connexion (peut être limité à des types de compte)"
   },
   "settings": {
     "VirtoCommerce": {

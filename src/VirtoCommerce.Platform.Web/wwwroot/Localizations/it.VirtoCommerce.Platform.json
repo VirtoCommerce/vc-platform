@@ -92,7 +92,8 @@
           "environment-name": "Modalità ambiente",
           "is-64-bit-os": "Sistema operativo a 64 bit",
           "is-64-bit-process": "Processo a 64 bit",
-          "database-provider": "Provider del database"
+          "database-provider": "Provider del database",
+          "runtime-identifier": "Identificatore di runtime"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "Tag",
           "install-version": "Installa versione",
           "errors": "Errori",
+          "update-version": "Aggiorna {{id}} a",
           "use-custom-version": "Usa versione personalizzata",
           "use-latest-version": "Usa ultima versione",
           "custom-version-checking": "Verifica in corso...",
@@ -297,6 +299,7 @@
         "title": "Moduli",
         "labels": {
           "updates": "Aggiornamenti",
+          "browse": "Sfoglia",
           "available": "Disponibili",
           "installed": "Installati",
           "notInstalled": "Non installati",
@@ -310,6 +313,7 @@
           "grouping": "Mostra pacchetti di moduli",
           "ungrouped": "Altri",
           "no-updates": "Nessun aggiornamento trovato",
+          "no-modules": "Nessun nuovo modulo da installare",
           "no-modules-part1": "Nessun nuovo modulo da installare",
           "no-installed-modules": "Nessun modulo installato trovato",
           "icon": "Icona",
@@ -667,7 +671,10 @@
           "email": "Email",
           "password": "Password",
           "repeat-password": "Ripeti password",
-          "assign-roles": "Assegna ruoli"
+          "assign-roles": "Assegna ruoli",
+          "set-password": "Imposta una password",
+          "no-password": "L'account viene creato senza password: accede tramite SSO o chiave API e l'accesso con password è disattivato.",
+          "no-password-customer": "L'account viene creato senza password: l'utente può impostarne una con un link dallo store."
         },
         "placeholders": {
           "email": "Inserisci email",
@@ -885,6 +892,45 @@
           "succeeded": "Accessi riusciti",
           "by-store": "Accessi per il negozio"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Metodi di accesso",
+        "subtitle": "Come può accedere l'account",
+        "labels": {
+          "password": "Password",
+          "description": "Disattiva i metodi che questo account non deve usare. Disattivare Password rimuove la password e disconnette l'utente ovunque.",
+          "active": "Attivo",
+          "method": "Metodo",
+          "keys": "Stato",
+          "password-set": "Password impostata",
+          "no-password": "Nessuna password",
+          "linked": "Collegato",
+          "not-linked": "Non collegato",
+          "no-data": "Nessun metodo di accesso configurato.",
+          "read-only": "Puoi vedere i metodi di accesso di questo account, ma non modificarli.",
+          "link-sent": "Un link per impostare la password è stato inviato all'email dell'utente.",
+          "password-will-be-removed": "La password verrà rimossa al salvataggio.",
+          "temporary-password-title": "Password temporanea per {{user}}",
+          "temporary-password-subtitle": "L'utente deve cambiarla al prossimo accesso",
+          "keys-only": "Non puoi attivare o disattivare i metodi. Qui sotto trovi le azioni che i tuoi permessi consentono per questo account.",
+          "one-time-code": "Codice monouso via email",
+          "no-keys": "Nessuna chiave",
+          "keys-added": "Chiavi aggiunte",
+          "default": "Predefinito",
+          "custom": "Personalizzato",
+          "default-hint": "Segue i metodi di accesso impostati per il tipo di account {{type}}",
+          "custom-hint": "Impostato per questo account; le modifiche ai valori predefiniti del tipo di account non lo influenzano",
+          "default-is": "Tipo di account {{type}}: {{state}}",
+          "on": "attivo",
+          "off": "disattivo"
+        },
+        "commands": {
+          "send-link": "Invia link per impostare la password",
+          "temporary-password": "Imposta password temporanea",
+          "unlink": "Scollega",
+          "revoke": "Revoca",
+          "reset-to-defaults": "Ripristina i valori predefiniti"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "Registro accessi"
+      },
+      "account-sign-in-methods": {
+        "title": "Metodi di accesso"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "AVVISO: Questa modifica è permanente e non può essere annullata. L'applicazione di questa modifica può comportare la perdita di dati.",
         "message": "I seguenti dati verranno eliminati:",
         "instruction": "Digita \"yes\" per eliminare:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Disattivare i metodi di accesso?",
+        "message": "Disattivare {{methods}} per {{user}}? {{user}} non potrà più accedere con questi metodi e verrà disconnesso ovunque. {{note}}",
+        "message-password": "Disattivare {{methods}} per {{user}}? La password di {{user}} verrà rimossa e {{user}} verrà disconnesso ovunque. Per riattivare l'accesso con password sarà necessario impostarne una nuova. {{note}}",
+        "all-off": "Con tutti i metodi disattivati, {{user}} può usare solo chiavi API."
+      },
+      "unlink-sign-in-key": {
+        "title": "Scollegare l'accesso SSO?",
+        "message": "L'accesso {{method}} {{key}} verrà scollegato da {{user}} e {{user}} verrà disconnesso ovunque."
+      },
+      "revoke-sign-in-key": {
+        "title": "Revocare la chiave?",
+        "message": "La chiave {{method}} {{key}} di {{user}} verrà revocata e {{user}} verrà disconnesso ovunque."
+      },
+      "send-set-password-link": {
+        "title": "Inviare il link per impostare la password?",
+        "message": "A {{user}} verrà inviata un'email con un link per impostare la password."
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "Concedi o revoca i diritti di amministratore e modifica gli account amministratore",
     "platform:security:verifyEmail": "Modifica lo stato di verifica e invia email di verifica",
     "background_jobs:manage": "Accesso alla console Hangfire",
-    "platform:security:loginOnBehalf": "Accedi per conto di un cliente"
+    "platform:security:loginOnBehalf": "Accedi per conto di un cliente",
+    "platform:security:update:signInMethods": "Attivare e disattivare i metodi di accesso degli utenti (può essere limitato a tipi di account)",
+    "platform:security:update:signInKeys": "Inviare link per impostare la password all'email degli utenti, scollegare accessi SSO e revocare passkey (può essere limitato a tipi di account)",
+    "platform:security:update:credentials": "Dare agli utenti un nuovo modo di accedere: impostare password temporanee, creare utenti con password, cambiare nome utente o email, aggiungere accessi SSO e chiavi API; una password impostata così deve essere cambiata al prossimo accesso (può essere limitato a tipi di account)"
   },
   "settings": {
     "VirtoCommerce": {

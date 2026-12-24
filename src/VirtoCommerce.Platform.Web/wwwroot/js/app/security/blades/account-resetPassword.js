@@ -19,12 +19,17 @@ angular.module('platformWebApp')
             blade.isLoading = true;
             blade.error = undefined;
 
-            var postData = {
-                newPassword: blade.currentEntity.newPassword,
-                forcePasswordChangeOnNextSignIn: blade.currentEntity.forcePasswordChange
-            };
+            // From the sign-in methods blade a support user sets a temporary password by user ID: the user always changes it at the next sign-in
+            var request = blade.temporaryPasswordUserId
+                ? accounts.setTemporaryPassword({ id: blade.temporaryPasswordUserId }, { newPassword: blade.currentEntity.newPassword }).$promise
+                : accounts.resetPassword({ userName: blade.currentEntityId }, {
+                    newPassword: blade.currentEntity.newPassword,
+                    forcePasswordChangeOnNextSignIn: blade.currentEntity.forcePasswordChange
+                }).$promise;
 
-            accounts.resetPassword({ userName: blade.currentEntityId }, postData, function (data) {
+            request.catch(function (error) {
+                return error && error.data && error.data.errors ? error.data : { succeeded: false, errors: [error && error.data && error.data.message || error.statusText] };
+            }).then(function (data) {
                 blade.isLoading = false;
 
                 if (!data.succeeded) {

@@ -12,6 +12,7 @@ using NetEscapades.AspNetCore.SecurityHeaders.Headers.ContentSecurityPolicy;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Search;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Handlers;
@@ -20,6 +21,7 @@ using VirtoCommerce.Platform.Security.Repositories;
 using VirtoCommerce.Platform.Security.Services;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Security.SignInLog;
+using VirtoCommerce.Platform.Security.SignInMethods;
 
 namespace VirtoCommerce.Platform.Web.Security
 {
@@ -40,6 +42,7 @@ namespace VirtoCommerce.Platform.Web.Security
             services.AddSingleton<IUserApiKeyService, UserApiKeyService>();
             services.TryAddSingleton<IUserSecurityChangeAuthorizer, UserSecurityChangeAuthorizer>();
             services.TryAddSingleton<IUserAccountManagementAuthorizer, UserAccountManagementAuthorizer>();
+            services.TryAddSingleton<IUserSignInMethodsAuthorizer, UserSignInMethodsAuthorizer>();
             services.AddSingleton<IUserSignInLogService, UserSignInLogService>();
             services.AddSingleton<IUserSignInLogSearchService, UserSignInLogSearchService>();
 
@@ -78,6 +81,12 @@ namespace VirtoCommerce.Platform.Web.Security
             services.TryAddScoped<IUserClaimsPrincipalFactory<ApplicationUser>, CustomUserClaimsPrincipalFactory>();
             services.AddTransient<ITokenRequestValidator, BaseUserSignInValidator>();
             services.AddScoped<ITwoFactorSignInService, TwoFactorSignInService>();
+
+            services.AddScoped<ISignInMethodService, SignInMethodService>();
+            services.AddScoped<ISignInMethodProvider, PasswordSignInMethodProvider>();
+            services.AddScoped<ISignInMethodProvider, ExternalSignInMethodProvider>();
+            services.AddSingleton<IUserAuthenticationService, UserAuthenticationService>();
+            services.AddSingleton<IUserSignInMethodValidator, UserSignInMethodValidator>();
 
             if (setupAction != null)
             {

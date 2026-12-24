@@ -28,6 +28,7 @@ using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
+using VirtoCommerce.Platform.Security.SignInMethods;
 using VirtoCommerce.Platform.Web.ActionConstraints;
 using VirtoCommerce.Platform.Web.Extensions;
 using VirtoCommerce.Platform.Web.Model;
@@ -232,6 +233,18 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                         SignInFailureReason.PasswordLoginDisabled, openIdConnectRequest.ClientId);
                     await delayedResponse.FailAsync();
                     return BadRequest(SecurityErrorDescriber.PasswordLoginDisabled());
+                }
+
+                // Password sign-in can be disabled for the user. The password is not checked then: the response is that of a
+                // wrong password, with detailed errors on too, so it confirms no password and nothing counts toward the lockout.
+                // The sign-in log has the real reason.
+                var passwordDenialReason = await (HttpContext?.RequestServices).GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
+                if (passwordDenialReason != null)
+                {
+                    await PublishSignInAttempt(openIdConnectRequest.Username, user, succeeded: false,
+                        passwordDenialReason, openIdConnectRequest.ClientId);
+                    await delayedResponse.FailAsync();
+                    return BadRequest(SecurityErrorDescriber.LoginFailed());
                 }
 
                 // Validate the username/password parameters and ensure the account is not locked out.

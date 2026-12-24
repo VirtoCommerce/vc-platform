@@ -92,7 +92,8 @@
           "environment-name": "Miljöläge",
           "is-64-bit-os": "64-bitars operativsystem",
           "is-64-bit-process": "64-bitars process",
-          "database-provider": "Databasleverantör"
+          "database-provider": "Databasleverantör",
+          "runtime-identifier": "Körningsidentifierare"
         }
       },
       "asset-list": {
@@ -668,7 +669,10 @@
           "email": "E-post",
           "password": "Lösenord",
           "repeat-password": "Upprepa lösenord",
-          "assign-roles": "Tilldela roller"
+          "assign-roles": "Tilldela roller",
+          "set-password": "Ange ett lösenord",
+          "no-password": "Kontot skapas utan lösenord: det loggar in med SSO eller en API-nyckel, och inloggning med lösenord är avstängd för det.",
+          "no-password-customer": "Kontot skapas utan lösenord: användaren kan ange ett via en länk från butiken."
         },
         "placeholders": {
           "email": "Ange e-post",
@@ -886,6 +890,45 @@
           "succeeded": "Lyckade inloggningar",
           "by-store": "Inloggningar för butik"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Inloggningsmetoder",
+        "subtitle": "Hur kontot kan logga in",
+        "labels": {
+          "password": "Lösenord",
+          "description": "Stäng av de metoder som det här kontot inte får använda. När Lösenord stängs av tas lösenordet bort och användaren loggas ut överallt.",
+          "active": "Aktiv",
+          "method": "Metod",
+          "keys": "Status",
+          "password-set": "Lösenord är angivet",
+          "no-password": "Inget lösenord",
+          "linked": "Länkad",
+          "not-linked": "Inte länkad",
+          "no-data": "Inga inloggningsmetoder är konfigurerade.",
+          "read-only": "Du kan se inloggningsmetoderna för det här kontot men inte ändra dem.",
+          "link-sent": "En länk för att ange lösenord har skickats till användarens e-post.",
+          "password-will-be-removed": "Lösenordet tas bort när du sparar.",
+          "temporary-password-title": "Tillfälligt lösenord för {{user}}",
+          "temporary-password-subtitle": "Användaren måste byta det vid nästa inloggning",
+          "keys-only": "Du kan inte slå på eller stänga av metoder. Nedan visas de åtgärder som dina behörigheter tillåter för det här kontot.",
+          "one-time-code": "Engångskod via e-post",
+          "no-keys": "Inga nycklar",
+          "keys-added": "Nycklar tillagda",
+          "default": "Standard",
+          "custom": "Anpassad",
+          "default-hint": "Följer inloggningsmetoderna som angetts för kontotypen {{type}}",
+          "custom-hint": "Angiven för det här kontot; ändringar av kontotypens standardvärden påverkar den inte",
+          "default-is": "Kontotyp {{type}}: {{state}}",
+          "on": "på",
+          "off": "av"
+        },
+        "commands": {
+          "send-link": "Skicka länk för att ange lösenord",
+          "temporary-password": "Ange tillfälligt lösenord",
+          "unlink": "Ta bort länk",
+          "revoke": "Återkalla",
+          "reset-to-defaults": "Återställ till standard"
+        }
       }
     },
     "templates": {
@@ -955,6 +998,9 @@
       },
       "sign-in-log": {
         "title": "Inloggningslogg"
+      },
+      "account-sign-in-methods": {
+        "title": "Inloggningsmetoder"
       }
     },
     "dialogs": {
@@ -1098,6 +1144,24 @@
         "warning": "VARNING: Denna ändring är permanent och kan inte ångras. Att tillämpa denna ändring kan leda till dataförlust.",
         "message": "Följande data kommer att tas bort:",
         "instruction": "Skriv \"yes\" för att ta bort:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Stänga av inloggningsmetoder?",
+        "message": "Stänga av {{methods}} för {{user}}? {{user}} kan inte längre logga in med dem och loggas ut överallt. {{note}}",
+        "message-password": "Stänga av {{methods}} för {{user}}? Lösenordet för {{user}} tas bort och {{user}} loggas ut överallt. För att slå på inloggning med lösenord igen måste ett nytt lösenord anges. {{note}}",
+        "all-off": "Med alla metoder avstängda kan {{user}} bara använda API-nycklar."
+      },
+      "unlink-sign-in-key": {
+        "title": "Ta bort SSO-inloggning?",
+        "message": "{{method}}-inloggningen {{key}} tas bort från {{user}}, och {{user}} loggas ut överallt."
+      },
+      "revoke-sign-in-key": {
+        "title": "Återkalla nyckel?",
+        "message": "{{method}}-nyckeln {{key}} för {{user}} återkallas, och {{user}} loggas ut överallt."
+      },
+      "send-set-password-link": {
+        "title": "Skicka länk för att ange lösenord?",
+        "message": "Ett e-postmeddelande med en länk för att ange lösenord skickas till {{user}}."
       }
     },
     "directives": {
@@ -1146,7 +1210,10 @@
     "platform:security:update:administrator": "Ge eller återkalla administratörsrättigheter och ändra administratörskonton",
     "platform:security:verifyEmail": "Ändra verifierat tillstånd och skicka verifieringsmail",
     "background_jobs:manage": "Tillgång till Hangfire-konsolen",
-    "platform:security:loginOnBehalf": "Logga in å kundens vägnar"
+    "platform:security:loginOnBehalf": "Logga in å kundens vägnar",
+    "platform:security:update:signInMethods": "Slå på och stänga av användares inloggningsmetoder (kan begränsas till kontotyper)",
+    "platform:security:update:signInKeys": "Skicka länkar för att ange lösenord till användares e-post, ta bort SSO-inloggningar och återkalla passkeys (kan begränsas till kontotyper)",
+    "platform:security:update:credentials": "Ge användare ett nytt sätt att logga in: ange tillfälliga lösenord, skapa användare med lösenord, ändra användarnamn eller e-post, lägga till SSO-inloggningar och API-nycklar; ett lösenord som anges så måste bytas vid nästa inloggning (kan begränsas till kontotyper)"
   },
   "settings": {
     "VirtoCommerce": {

@@ -1,8 +1,17 @@
 angular.module('platformWebApp').controller('platformWebApp.newAccountWizardController',
-    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles', 'platformWebApp.passwordValidationService', 'platformWebApp.accountOptions', 'platformWebApp.userManagementOptions',
-        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, accountOptions, userManagementOptions) {
+    ['$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.accounts', 'platformWebApp.roles', 'platformWebApp.passwordValidationService', 'platformWebApp.accountOptions', 'platformWebApp.userManagementOptions', 'platformWebApp.authService',
+        function ($scope, bladeNavigationService, accounts, roles, passwordValidationService, accountOptions, userManagementOptions, authService) {
             var blade = $scope.blade;
             blade.headIcon = 'fas fa-key';
+
+            // A new account gets a password only from a user who may set passwords (update:credentials); without one, an employee or
+            // integration account signs in with SSO or an API key and its Password method is disabled
+            blade.canSetPassword = authService.checkPermission('platform:security:update:credentials');
+            blade.setPassword = false;
+
+            $scope.isCustomerAccountType = function () {
+                return !blade.currentEntity.userType || blade.currentEntity.userType === 'Customer';
+            };
 
             var promise = roles.search({ takeCount: 10000 }).$promise;
 
@@ -64,7 +73,7 @@ angular.module('platformWebApp').controller('platformWebApp.newAccountWizardCont
             }
 
             $scope.saveChanges = function () {
-                if (blade.currentEntity.password !== blade.currentEntity.newPassword2) {
+                if (blade.setPassword && blade.currentEntity.password !== blade.currentEntity.newPassword2) {
                     blade.error = 'Error: passwords don\'t match!';
                     return;
                 }
@@ -73,6 +82,9 @@ angular.module('platformWebApp').controller('platformWebApp.newAccountWizardCont
                 blade.error = undefined;
                 var postData = angular.copy(blade.currentEntity);
                 postData.newPassword2 = undefined;
+                if (!blade.setPassword) {
+                    postData.password = undefined;
+                }
                 postData.roles = _.where(blade.currentEntities, { $selected: true });
 
                 accounts.save(postData, function (result) {

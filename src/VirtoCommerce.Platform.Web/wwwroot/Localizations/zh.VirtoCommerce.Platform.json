@@ -92,7 +92,8 @@
           "environment-name": "环境模式",
           "is-64-bit-os": "64位操作系统",
           "is-64-bit-process": "64位进程",
-          "database-provider": "数据库提供商"
+          "database-provider": "数据库提供商",
+          "runtime-identifier": "运行时标识符"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "标签",
           "install-version": "安装版本",
           "errors": "错误",
+          "update-version": "将 {{id}} 更新到",
           "use-custom-version": "使用自定义版本",
           "use-latest-version": "使用最新版本",
           "custom-version-checking": "检查中...",
@@ -297,6 +299,7 @@
         "title": "模块",
         "labels": {
           "updates": "更新",
+          "browse": "浏览",
           "available": "可用",
           "installed": "已安装",
           "notInstalled": "未安装",
@@ -310,6 +313,7 @@
           "grouping": "显示模块包",
           "ungrouped": "其他",
           "no-updates": "未找到更新",
+          "no-modules": "没有可安装的新模块",
           "no-modules-part1": "没有新模块可安装",
           "no-installed-modules": "未找到已安装的模块",
           "icon": "图标",
@@ -667,7 +671,10 @@
           "email": "邮箱",
           "password": "密码",
           "repeat-password": "重复密码",
-          "assign-roles": "分配角色"
+          "assign-roles": "分配角色",
+          "set-password": "设置密码",
+          "no-password": "账户创建时不设密码：它通过 SSO 或 API 密钥登录，且已关闭密码登录。",
+          "no-password-customer": "账户创建时不设密码：用户可以通过店面中的链接设置密码。"
         },
         "placeholders": {
           "email": "输入邮箱",
@@ -885,6 +892,45 @@
           "succeeded": "成功登录",
           "by-store": "该商店的登录"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "登录方式",
+        "subtitle": "账户可以使用的登录方式",
+        "labels": {
+          "password": "密码",
+          "description": "关闭此账户不得使用的方式。关闭密码会删除密码，并让用户在所有地方退出登录。",
+          "active": "启用",
+          "method": "方式",
+          "keys": "状态",
+          "password-set": "已设置密码",
+          "no-password": "无密码",
+          "linked": "已关联",
+          "not-linked": "未关联",
+          "no-data": "未配置任何登录方式。",
+          "read-only": "您可以查看此账户的登录方式，但不能更改。",
+          "link-sent": "设置密码的链接已发送到用户的电子邮件。",
+          "password-will-be-removed": "保存时将删除密码。",
+          "temporary-password-title": "{{user}} 的临时密码",
+          "temporary-password-subtitle": "用户必须在下次登录时更改",
+          "keys-only": "您不能开启或关闭登录方式。下面是您的权限对此账户允许的操作。",
+          "one-time-code": "通过电子邮件发送一次性验证码",
+          "no-keys": "无密钥",
+          "keys-added": "已添加密钥",
+          "default": "默认",
+          "custom": "自定义",
+          "default-hint": "遵循为 {{type}} 账户类型设置的登录方式",
+          "custom-hint": "为此账户单独设置；更改账户类型的默认值不会影响它",
+          "default-is": "账户类型 {{type}}：{{state}}",
+          "on": "开",
+          "off": "关"
+        },
+        "commands": {
+          "send-link": "发送设置密码的链接",
+          "temporary-password": "设置临时密码",
+          "unlink": "取消关联",
+          "revoke": "撤销",
+          "reset-to-defaults": "恢复默认"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "登录日志"
+      },
+      "account-sign-in-methods": {
+        "title": "登录方式"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "警告：此更改是永久性的，无法撤销。应用此更改可能会导致数据丢失。",
         "message": "以下数据将被删除：",
         "instruction": "请输入\"yes\"以删除："
+      },
+      "disable-sign-in-methods": {
+        "title": "关闭登录方式？",
+        "message": "为 {{user}} 关闭 {{methods}}？{{user}} 将无法再使用这些方式登录，并将在所有地方退出登录。{{note}}",
+        "message-password": "为 {{user}} 关闭 {{methods}}？{{user}} 的密码将被删除，{{user}} 将在所有地方退出登录。要重新开启密码登录，必须设置新密码。{{note}}",
+        "all-off": "所有方式都关闭后，{{user}} 只能使用 API 密钥。"
+      },
+      "unlink-sign-in-key": {
+        "title": "取消 SSO 登录关联？",
+        "message": "{{method}} 登录 {{key}} 将与 {{user}} 取消关联，{{user}} 将在所有地方退出登录。"
+      },
+      "revoke-sign-in-key": {
+        "title": "撤销密钥？",
+        "message": "{{user}} 的 {{method}} 密钥 {{key}} 将被撤销，{{user}} 将在所有地方退出登录。"
+      },
+      "send-set-password-link": {
+        "title": "发送设置密码的链接？",
+        "message": "将向 {{user}} 发送一封包含设置密码链接的电子邮件。"
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "授予或撤销管理员权限并更改管理员账户",
     "platform:security:verifyEmail": "更改验证状态并发送验证邮件",
     "background_jobs:manage": "访问 Hangfire 控制台",
-    "platform:security:loginOnBehalf": "代表客户登录"
+    "platform:security:loginOnBehalf": "代表客户登录",
+    "platform:security:update:signInMethods": "开启和关闭用户的登录方式（可限定账户类型）",
+    "platform:security:update:signInKeys": "向用户的电子邮件发送设置密码的链接、取消 SSO 登录关联并撤销通行密钥（可限定账户类型）",
+    "platform:security:update:credentials": "为用户提供新的登录方式：设置临时密码、创建带密码的用户、更改用户名或电子邮件、添加 SSO 登录和 API 密钥；以此方式设置的密码必须在下次登录时更改（可限定账户类型）"
   },
   "settings": {
     "VirtoCommerce": {

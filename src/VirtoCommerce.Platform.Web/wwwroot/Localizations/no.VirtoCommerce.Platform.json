@@ -92,7 +92,8 @@
           "environment-name": "Miljømodus",
           "is-64-bit-os": "64-biters operativsystem",
           "is-64-bit-process": "64-biters prosess",
-          "database-provider": "Databaseleverandør"
+          "database-provider": "Databaseleverandør",
+          "runtime-identifier": "Kjøretidsidentifikator"
         }
       },
       "asset-list": {
@@ -668,7 +669,10 @@
           "email": "E-post",
           "password": "Passord",
           "repeat-password": "Gjenta passord",
-          "assign-roles": "Tildel roller"
+          "assign-roles": "Tildel roller",
+          "set-password": "Angi et passord",
+          "no-password": "Kontoen opprettes uten passord: den logger på med SSO eller en API-nøkkel, og pålogging med passord er slått av for den.",
+          "no-password-customer": "Kontoen opprettes uten passord: brukeren kan angi et via en lenke fra nettbutikken."
         },
         "placeholders": {
           "email": "Angi e-post",
@@ -886,6 +890,45 @@
           "succeeded": "Vellykkede innlogginger",
           "by-store": "Innlogginger for butikk"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Påloggingsmetoder",
+        "subtitle": "Hvordan kontoen kan logge på",
+        "labels": {
+          "password": "Passord",
+          "description": "Slå av metodene denne kontoen ikke skal bruke. Når Passord slås av, fjernes passordet og brukeren logges ut overalt.",
+          "active": "Aktiv",
+          "method": "Metode",
+          "keys": "Status",
+          "password-set": "Passord er satt",
+          "no-password": "Ingen passord",
+          "linked": "Koblet",
+          "not-linked": "Ikke koblet",
+          "no-data": "Ingen påloggingsmetoder er konfigurert.",
+          "read-only": "Du kan se påloggingsmetodene for denne kontoen, men ikke endre dem.",
+          "link-sent": "En lenke for å angi passord er sendt til brukerens e-post.",
+          "password-will-be-removed": "Passordet fjernes når du lagrer.",
+          "temporary-password-title": "Midlertidig passord for {{user}}",
+          "temporary-password-subtitle": "Brukeren må endre det ved neste pålogging",
+          "keys-only": "Du kan ikke slå metoder på eller av. Nedenfor er handlingene tillatelsene dine gir for denne kontoen.",
+          "one-time-code": "Engangskode på e-post",
+          "no-keys": "Ingen nøkler",
+          "keys-added": "Nøkler lagt til",
+          "default": "Standard",
+          "custom": "Tilpasset",
+          "default-hint": "Følger påloggingsmetodene som er satt for kontotypen {{type}}",
+          "custom-hint": "Satt for denne kontoen; endringer i standardverdiene for kontotypen påvirker den ikke",
+          "default-is": "Kontotype {{type}}: {{state}}",
+          "on": "på",
+          "off": "av"
+        },
+        "commands": {
+          "send-link": "Send lenke for å angi passord",
+          "temporary-password": "Sett midlertidig passord",
+          "unlink": "Fjern kobling",
+          "revoke": "Tilbakekall",
+          "reset-to-defaults": "Tilbakestill til standard"
+        }
       }
     },
     "templates": {
@@ -955,6 +998,9 @@
       },
       "sign-in-log": {
         "title": "Innloggingslogg"
+      },
+      "account-sign-in-methods": {
+        "title": "Påloggingsmetoder"
       }
     },
     "dialogs": {
@@ -1098,6 +1144,24 @@
         "warning": "ADVARSEL: Denne endringen er permanent og kan ikke angres. Å bruke denne endringen kan føre til tap av data.",
         "message": "Følgende data vil bli slettet:",
         "instruction": "Skriv \"yes\" for å slette:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Slå av påloggingsmetoder?",
+        "message": "Slå av {{methods}} for {{user}}? {{user}} kan ikke lenger logge på med dem og logges ut overalt. {{note}}",
+        "message-password": "Slå av {{methods}} for {{user}}? Passordet til {{user}} fjernes, og {{user}} logges ut overalt. For å slå på pålogging med passord igjen må et nytt passord settes. {{note}}",
+        "all-off": "Med alle metoder slått av kan {{user}} bare bruke API-nøkler."
+      },
+      "unlink-sign-in-key": {
+        "title": "Fjerne SSO-pålogging?",
+        "message": "{{method}}-påloggingen {{key}} fjernes fra {{user}}, og {{user}} logges ut overalt."
+      },
+      "revoke-sign-in-key": {
+        "title": "Tilbakekalle nøkkel?",
+        "message": "{{method}}-nøkkelen {{key}} for {{user}} tilbakekalles, og {{user}} logges ut overalt."
+      },
+      "send-set-password-link": {
+        "title": "Sende lenke for å angi passord?",
+        "message": "En e-post med en lenke for å angi passord sendes til {{user}}."
       }
     },
     "directives": {
@@ -1146,7 +1210,10 @@
     "platform:security:update:administrator": "Gi eller fjern administratorrettigheter og endre administratorkontoer",
     "platform:security:verifyEmail": "Endre verifisert tilstand og send verifiserings-e-post",
     "background_jobs:manage": "Tilgang til Hangfire-konsollen",
-    "platform:security:loginOnBehalf": "Logg inn på vegne av kunden"
+    "platform:security:loginOnBehalf": "Logg inn på vegne av kunden",
+    "platform:security:update:signInMethods": "Slå brukeres påloggingsmetoder på og av (kan begrenses til kontotyper)",
+    "platform:security:update:signInKeys": "Sende lenker for å angi passord til brukeres e-post, fjerne SSO-pålogginger og tilbakekalle passkeys (kan begrenses til kontotyper)",
+    "platform:security:update:credentials": "Gi brukere en ny måte å logge på: sette midlertidige passord, opprette brukere med passord, endre brukernavn eller e-post, legge til SSO-pålogginger og API-nøkler; et passord satt slik må endres ved neste pålogging (kan begrenses til kontotyper)"
   },
   "settings": {
     "VirtoCommerce": {

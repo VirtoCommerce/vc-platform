@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -16,6 +17,7 @@ using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Exceptions;
 using VirtoCommerce.Platform.Security.OpenIddict;
@@ -32,6 +34,38 @@ public class GrantTypeHandlerBaseTests
     private const string _backOfficeScheme = "Identity.Application";
     private const string _tokenScheme = OpenIddictServerAspNetCoreDefaults.AuthenticationScheme;
     private const string _noRole = null;
+
+    // VCST-7360: a grant of a module (passkey, OTP) signs in with the method named like its SignInType, which can be
+    // disabled for the user
+    [Theory]
+    [InlineData(false, "login_failed")]
+    [InlineData(true, "sign_in_method_disabled")]
+    public async Task HandleAsync_Should_ReturnBadRequest_When_SignInMethodIsDisabledForUser(bool detailedErrors, string expectedErrorCode)
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-1", Email = "buyer@acme.com" };
+        var context = CreateContext(validationResult: GrantValidationResult.Succeed(user));
+        context.RequestContext.DetailedErrors = detailedErrors;
+
+        context.SignInManager
+            .Setup(x => x.CanSignInAsync(It.Is<ApplicationUser>(u => u.Id == user.Id)))
+            .ReturnsAsync(true);
+
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator.Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), _signInType)).ReturnsAsync(false);
+        var services = new ServiceCollection().AddSingleton(validator.Object).BuildServiceProvider();
+        context.SignInManager.Object.Context = new DefaultHttpContext { RequestServices = services };
+
+        // Act
+        var actionResult = await context.Handler.HandleAsync(context.RequestContext);
+
+        // Assert
+        var badRequest = actionResult.Should().BeOfType<BadRequestObjectResult>().Subject;
+        ((TokenResponse)badRequest.Value).Code.Should().Be(expectedErrorCode);
+        validator.Verify(x => x.IsAllowedAsync(It.Is<ApplicationUser>(u => u.Id == user.Id), _signInType), Times.Once);
+        context.UserManager.Verify(x => x.IsLockedOutAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        VerifySignInAttempt(context, succeeded: false, SignInFailureReason.SignInMethodDisabled);
+    }
 
     [Theory]
     [InlineData(_tokenScheme, Customer, typeof(SignInResult), null)]
