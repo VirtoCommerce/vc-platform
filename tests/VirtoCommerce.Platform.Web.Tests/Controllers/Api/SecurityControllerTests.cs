@@ -2698,6 +2698,61 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
             stored.LockoutEnabled.Should().BeTrue();
         }
 
+        // The own account skips the account management check: without a rule of its own, a support user with
+        // platform:security:update could take the brute-force protection off its own account.
+        [Fact]
+        public async Task SetUserLockoutEnabled_OwnAccount_TurningOff_IsForbiddenAndNotChanged()
+        {
+            // Arrange
+            SetupStoredRole("Role editor", PlatformConstants.Security.Permissions.SecurityRolesUpdate);
+            var current = SetupStoredUser("Manager", false, "Role editor");
+            current.LockoutEnabled = true;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(current.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, "own account");
+            _userManagerMock.Verify(x => x.SetLockoutEnabledAsync(It.IsAny<ApplicationUser>(), It.IsAny<bool>()), Times.Never());
+            current.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_OwnAdministratorAccount_TurningOff_IsForbidden()
+        {
+            // Arrange
+            var current = SetupStoredUser("Manager", true);
+            current.LockoutEnabled = true;
+            SetCurrentUser(current);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(current.Id, new UserLockoutRequest { Enabled = false });
+
+            // Assert
+            ShouldBeForbidden(result.Result, "own account");
+            current.LockoutEnabled.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task SetUserLockoutEnabled_OwnAccount_TurningOn_IsAllowed()
+        {
+            // Arrange
+            var current = SetupStoredUser("Manager", false);
+            current.LockoutEnabled = false;
+            SetCurrentPermissions(PlatformConstants.Security.Permissions.SecurityUpdate);
+            _userManagerMock.Setup(x => x.GetUserId(It.IsAny<ClaimsPrincipal>())).Returns(current.Id);
+
+            // Act
+            var result = await _controller.SetUserLockoutEnabled(current.Id, new UserLockoutRequest { Enabled = true });
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<SecurityResult>().Which.Succeeded.Should().BeTrue();
+            current.LockoutEnabled.Should().BeTrue();
+        }
+
         [Fact]
         public async Task SetUserLockoutEnabled_UserNotFound_ReturnsFailure()
         {

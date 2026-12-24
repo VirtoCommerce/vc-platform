@@ -1222,7 +1222,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// An account with lockout on is locked out after too many failed sign-in attempts, for the time set in
         /// IdentityOptions:Lockout, and can be locked by an administrator. An account with lockout off is never locked out,
         /// and a lock it has is not applied while lockout stays off. Managing an administrator's account requires the
-        /// platform:security:update:administrator permission.
+        /// platform:security:update:administrator permission. Nobody can turn lockout off for their own account.
         /// </remarks>
         /// <param name="id">User id</param>
         /// <param name="request">Whether lockout is on</param>
@@ -1253,6 +1253,13 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             if (await RefuseUserManagementAsync(user) is { } refusal)
             {
                 return refusal;
+            }
+
+            // The account management check passes the own account, so without this anyone with platform:security:update
+            // could take the brute-force protection off their own account. Another user has to do it.
+            if (!request.Enabled && user.Id == UserManager.GetUserId(User))
+            {
+                return Forbidden("Lockout cannot be turned off for your own account; ask another user who can manage it.");
             }
 
             if (await UserManager.GetLockoutEnabledAsync(user) == request.Enabled)
