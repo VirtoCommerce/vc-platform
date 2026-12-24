@@ -92,7 +92,8 @@
           "environment-name": "Modo de entorno",
           "is-64-bit-os": "Sistema operativo de 64 bits",
           "is-64-bit-process": "Proceso de 64 bits",
-          "database-provider": "Proveedor de base de datos"
+          "database-provider": "Proveedor de base de datos",
+          "runtime-identifier": "Identificador de runtime"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "Etiquetas",
           "install-version": "Instalar versión",
           "errors": "Errores",
+          "update-version": "Actualizar {{id}} a",
           "use-custom-version": "Usar versión personalizada",
           "use-latest-version": "Usar última versión",
           "custom-version-checking": "Verificando...",
@@ -297,6 +299,7 @@
         "title": "Módulos",
         "labels": {
           "updates": "Actualizaciones",
+          "browse": "Explorar",
           "available": "Disponibles",
           "installed": "Instalados",
           "notInstalled": "No instalados",
@@ -310,6 +313,7 @@
           "grouping": "Mostrar paquetes de módulos",
           "ungrouped": "Otros",
           "no-updates": "No se encontraron actualizaciones",
+          "no-modules": "No hay módulos nuevos para instalar",
           "no-modules-part1": "No hay nuevos módulos para instalar",
           "no-installed-modules": "No se encontraron módulos instalados",
           "icon": "Icono",
@@ -667,7 +671,10 @@
           "email": "Correo electrónico",
           "password": "Contraseña",
           "repeat-password": "Repetir contraseña",
-          "assign-roles": "Asignar roles"
+          "assign-roles": "Asignar roles",
+          "set-password": "Establecer contraseña",
+          "no-password": "La cuenta se crea sin contraseña: inicia sesión con SSO o una clave de API, y el inicio con contraseña queda desactivado.",
+          "no-password-customer": "La cuenta se crea sin contraseña: el usuario puede establecer una con un enlace desde la tienda."
         },
         "placeholders": {
           "email": "Introduce el correo electrónico",
@@ -885,6 +892,45 @@
           "succeeded": "Inicios de sesión correctos",
           "by-store": "Inicios de sesión de la tienda"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Métodos de inicio de sesión",
+        "subtitle": "Cómo puede iniciar sesión la cuenta",
+        "labels": {
+          "password": "Contraseña",
+          "description": "Desactive los métodos que esta cuenta no debe usar. Al desactivar Contraseña se elimina la contraseña y se cierran todas las sesiones del usuario.",
+          "active": "Activo",
+          "method": "Método",
+          "keys": "Estado",
+          "password-set": "Contraseña establecida",
+          "no-password": "Sin contraseña",
+          "linked": "Vinculado",
+          "not-linked": "No vinculado",
+          "no-data": "No hay métodos de inicio de sesión configurados.",
+          "read-only": "Puede ver los métodos de inicio de sesión de esta cuenta, pero no cambiarlos.",
+          "link-sent": "Se ha enviado al correo del usuario un enlace para establecer la contraseña.",
+          "password-will-be-removed": "La contraseña se eliminará al guardar.",
+          "temporary-password-title": "Contraseña temporal para {{user}}",
+          "temporary-password-subtitle": "El usuario debe cambiarla en el próximo inicio de sesión",
+          "keys-only": "No puede activar ni desactivar métodos. Debajo están las acciones que sus permisos permiten para esta cuenta.",
+          "one-time-code": "Código de un solo uso por correo",
+          "no-keys": "Sin claves",
+          "keys-added": "Claves añadidas",
+          "default": "Predeterminado",
+          "custom": "Personalizado",
+          "default-hint": "Sigue los métodos de inicio de sesión del tipo de cuenta {{type}}",
+          "custom-hint": "Establecido para esta cuenta; los cambios en los valores predeterminados del tipo de cuenta no le afectan",
+          "default-is": "Tipo de cuenta {{type}}: {{state}}",
+          "on": "activado",
+          "off": "desactivado"
+        },
+        "commands": {
+          "send-link": "Enviar enlace para establecer la contraseña",
+          "temporary-password": "Establecer contraseña temporal",
+          "unlink": "Desvincular",
+          "revoke": "Revocar",
+          "reset-to-defaults": "Restablecer valores predeterminados"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "Registro de inicios de sesión"
+      },
+      "account-sign-in-methods": {
+        "title": "Métodos de inicio de sesión"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "ADVERTENCIA: Este cambio es permanente y no se puede deshacer. Aplicar este cambio puede provocar la pérdida de datos.",
         "message": "Se eliminarán los siguientes datos:",
         "instruction": "Escriba 'yes' para eliminar:"
+      },
+      "disable-sign-in-methods": {
+        "title": "¿Desactivar métodos de inicio de sesión?",
+        "message": "¿Desactivar {{methods}} para {{user}}? {{user}} ya no podrá iniciar sesión con ellos y se cerrarán todas sus sesiones. {{note}}",
+        "message-password": "¿Desactivar {{methods}} para {{user}}? La contraseña de {{user}} se eliminará y se cerrarán todas sus sesiones. Para volver a activar el inicio con contraseña, habrá que establecer una nueva. {{note}}",
+        "all-off": "Con todos los métodos desactivados, {{user}} solo puede usar claves de API."
+      },
+      "unlink-sign-in-key": {
+        "title": "¿Desvincular el inicio de sesión SSO?",
+        "message": "El inicio de sesión de {{method}} {{key}} se desvinculará de {{user}} y se cerrarán todas las sesiones de {{user}}."
+      },
+      "revoke-sign-in-key": {
+        "title": "¿Revocar la clave?",
+        "message": "La clave de {{method}} {{key}} de {{user}} se revocará y se cerrarán todas las sesiones de {{user}}."
+      },
+      "send-set-password-link": {
+        "title": "¿Enviar enlace para establecer la contraseña?",
+        "message": "Se enviará a {{user}} un correo con un enlace para establecer la contraseña."
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "Conceder o retirar derechos de administrador y cambiar cuentas de administrador",
     "platform:security:verifyEmail": "Cambiar estado verificado y enviar correo electrónico de verificación",
     "background_jobs:manage": "Acceso a la consola de Hangfire",
-    "platform:security:loginOnBehalf": "Iniciar sesión en nombre de un cliente"
+    "platform:security:loginOnBehalf": "Iniciar sesión en nombre de un cliente",
+    "platform:security:update:signInMethods": "Activar y desactivar los métodos de inicio de sesión de los usuarios (se puede limitar por tipos de cuenta)",
+    "platform:security:update:signInKeys": "Enviar enlaces para establecer la contraseña al correo de los usuarios, desvincular inicios SSO y revocar passkeys (se puede limitar por tipos de cuenta)",
+    "platform:security:update:credentials": "Dar a los usuarios una nueva forma de iniciar sesión: establecer contraseñas temporales, crear usuarios con contraseña, cambiar el nombre de usuario o el correo, añadir inicios SSO y claves de API; una contraseña establecida así debe cambiarse en el próximo inicio de sesión (se puede limitar por tipos de cuenta)"
   },
   "settings": {
     "VirtoCommerce": {

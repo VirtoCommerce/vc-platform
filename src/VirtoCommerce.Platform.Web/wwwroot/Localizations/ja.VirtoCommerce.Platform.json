@@ -92,7 +92,8 @@
           "environment-name": "環境モード",
           "is-64-bit-os": "64ビットオペレーティングシステム",
           "is-64-bit-process": "64ビットプロセス",
-          "database-provider": "データベースプロバイダー"
+          "database-provider": "データベースプロバイダー",
+          "runtime-identifier": "ランタイム識別子"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "タグ",
           "install-version": "インストールバージョン",
           "errors": "エラー",
+          "update-version": "{{id}} を次のバージョンに更新",
           "use-custom-version": "カスタムバージョンを使用",
           "use-latest-version": "最新バージョンを使用",
           "custom-version-checking": "確認中...",
@@ -297,6 +299,7 @@
         "title": "モジュール",
         "labels": {
           "updates": "アップデート",
+          "browse": "参照",
           "available": "利用可能",
           "installed": "インストール済み",
           "notInstalled": "未インストール",
@@ -310,6 +313,7 @@
           "grouping": "モジュールバンドルを表示",
           "ungrouped": "その他",
           "no-updates": "アップデートが見つかりません",
+          "no-modules": "インストールできる新しいモジュールはありません",
           "no-modules-part1": "インストールする新しいモジュールはありません",
           "no-installed-modules": "インストール済みのモジュールが見つかりません",
           "icon": "アイコン",
@@ -667,7 +671,10 @@
           "email": "メールアドレス",
           "password": "パスワード",
           "repeat-password": "パスワードの再入力",
-          "assign-roles": "ロールの割り当て"
+          "assign-roles": "ロールの割り当て",
+          "set-password": "パスワードを設定",
+          "no-password": "アカウントはパスワードなしで作成されます。SSO または API キーでサインインし、パスワードでのサインインは無効になります。",
+          "no-password-customer": "アカウントはパスワードなしで作成されます。ユーザーはストアフロントのリンクからパスワードを設定できます。"
         },
         "placeholders": {
           "email": "メールアドレスを入力",
@@ -885,6 +892,45 @@
           "succeeded": "成功したサインイン",
           "by-store": "このストアのサインイン"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "サインイン方法",
+        "subtitle": "アカウントのサインイン方法",
+        "labels": {
+          "password": "パスワード",
+          "description": "このアカウントで使用させない方法を無効にします。パスワードを無効にするとパスワードが削除され、ユーザーはすべての場所からサインアウトされます。",
+          "active": "有効",
+          "method": "方法",
+          "keys": "状態",
+          "password-set": "パスワード設定済み",
+          "no-password": "パスワードなし",
+          "linked": "リンク済み",
+          "not-linked": "未リンク",
+          "no-data": "サインイン方法が構成されていません。",
+          "read-only": "このアカウントのサインイン方法は表示できますが、変更はできません。",
+          "link-sent": "パスワード設定用リンクをユーザーのメールに送信しました。",
+          "password-will-be-removed": "保存するとパスワードが削除されます。",
+          "temporary-password-title": "{{user}} の一時パスワード",
+          "temporary-password-subtitle": "ユーザーは次回のサインイン時に変更する必要があります",
+          "keys-only": "方法の有効・無効は切り替えられません。以下は、あなたの権限でこのアカウントに対して実行できる操作です。",
+          "one-time-code": "メールによるワンタイムコード",
+          "no-keys": "キーなし",
+          "keys-added": "キー登録済み",
+          "default": "既定",
+          "custom": "カスタム",
+          "default-hint": "アカウント種別 {{type}} に設定されたサインイン方法に従います",
+          "custom-hint": "このアカウントに設定されています。アカウント種別の既定値を変更しても影響しません",
+          "default-is": "アカウント種別 {{type}}: {{state}}",
+          "on": "オン",
+          "off": "オフ"
+        },
+        "commands": {
+          "send-link": "パスワード設定用リンクを送信",
+          "temporary-password": "一時パスワードを設定",
+          "unlink": "リンク解除",
+          "revoke": "取り消し",
+          "reset-to-defaults": "既定値に戻す"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "サインインログ"
+      },
+      "account-sign-in-methods": {
+        "title": "サインイン方法"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "警告: この変更は永久的で、元に戻すことはできません。この変更を適用すると、データが失われる可能性があります。",
         "message": "次のデータが削除されます:",
         "instruction": "削除するには「yes」と入力してください:"
+      },
+      "disable-sign-in-methods": {
+        "title": "サインイン方法を無効にしますか?",
+        "message": "{{user}} の {{methods}} を無効にしますか? {{user}} はこれらの方法でサインインできなくなり、すべての場所からサインアウトされます。{{note}}",
+        "message-password": "{{user}} の {{methods}} を無効にしますか? {{user}} のパスワードは削除され、{{user}} はすべての場所からサインアウトされます。パスワードでのサインインを再度有効にするには、新しいパスワードを設定する必要があります。{{note}}",
+        "all-off": "すべての方法を無効にすると、{{user}} は API キーしか使用できません。"
+      },
+      "unlink-sign-in-key": {
+        "title": "SSO ログインのリンクを解除しますか?",
+        "message": "{{method}} ログイン {{key}} のリンクを {{user}} から解除し、{{user}} はすべての場所からサインアウトされます。"
+      },
+      "revoke-sign-in-key": {
+        "title": "キーを取り消しますか?",
+        "message": "{{user}} の {{method}} キー {{key}} を取り消し、{{user}} はすべての場所からサインアウトされます。"
+      },
+      "send-set-password-link": {
+        "title": "パスワード設定用リンクを送信しますか?",
+        "message": "パスワード設定用リンクを記載したメールを {{user}} に送信します。"
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "管理者権限の付与・取り消しと管理者アカウントの変更",
     "platform:security:verifyEmail": "確認済み状態の変更と確認メールの送信",
     "background_jobs:manage": "Hangfireコンソールへのアクセス",
-    "platform:security:loginOnBehalf": "顧客の代理としてログイン"
+    "platform:security:loginOnBehalf": "顧客の代理としてログイン",
+    "platform:security:update:signInMethods": "ユーザーのサインイン方法の有効化と無効化 (アカウント種別に限定可能)",
+    "platform:security:update:signInKeys": "ユーザーのメールへのパスワード設定用リンクの送信、SSO ログインのリンク解除、パスキーの取り消し (アカウント種別に限定可能)",
+    "platform:security:update:credentials": "ユーザーに新しいサインイン手段を与える: 一時パスワードの設定、パスワード付きユーザーの作成、ユーザー名またはメールの変更、SSO ログインと API キーの追加。この方法で設定したパスワードは次回のサインイン時に変更が必要です (アカウント種別に限定可能)"
   },
   "settings": {
     "VirtoCommerce": {

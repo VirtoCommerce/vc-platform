@@ -669,7 +669,10 @@
           "email": "Email",
           "password": "Password",
           "repeat-password": "Repeat password",
-          "assign-roles": "Assign roles"
+          "assign-roles": "Assign roles",
+          "set-password": "Set a password",
+          "no-password": "The account is created without a password: it signs in with SSO or an API key, and password sign-in is turned off for it.",
+          "no-password-customer": "The account is created without a password: the user can set one with a link from the storefront."
         },
         "placeholders": {
           "email": "Enter email",
@@ -887,6 +890,45 @@
           "succeeded": "Successful sign-ins",
           "by-store": "Sign-ins for store"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Sign-in methods",
+        "subtitle": "Which ways the account can sign in",
+        "labels": {
+          "password": "Password",
+          "description": "Turn off the methods this account must not use. Turning off Password removes the password and signs the user out everywhere.",
+          "active": "Active",
+          "method": "Method",
+          "keys": "State",
+          "password-set": "Password is set",
+          "no-password": "No password",
+          "linked": "Linked",
+          "not-linked": "Not linked",
+          "no-data": "No sign-in methods are configured.",
+          "read-only": "You can view the sign-in methods of this account but not change them.",
+          "link-sent": "A link to set a password has been sent to the user's email.",
+          "password-will-be-removed": "The password will be removed on save.",
+          "temporary-password-title": "Temporary password for {{user}}",
+          "temporary-password-subtitle": "The user must change it at the next sign-in",
+          "keys-only": "You can't turn methods on or off. The actions below are the ones your permissions allow for this account.",
+          "one-time-code": "One-time code by email",
+          "no-keys": "No keys",
+          "keys-added": "Keys added",
+          "default": "Default",
+          "custom": "Custom",
+          "default-hint": "Follows the sign-in methods set for the {{type}} account type",
+          "custom-hint": "Set for this account; changing the account type defaults does not affect it",
+          "default-is": "account type {{type}}: {{state}}",
+          "on": "on",
+          "off": "off"
+        },
+        "commands": {
+          "send-link": "Send set-password link",
+          "temporary-password": "Set temporary password",
+          "unlink": "Unlink",
+          "revoke": "Revoke",
+          "reset-to-defaults": "Reset to defaults"
+        }
       }
     },
     "templates": {
@@ -956,6 +998,9 @@
       },
       "sign-in-log": {
         "title": "Sign-in log"
+      },
+      "account-sign-in-methods": {
+        "title": "Sign-in methods"
       }
     },
     "dialogs": {
@@ -1099,6 +1144,24 @@
         "warning": "WARNING: This change is permanent and cannot be undone. Applying this change may result in data loss.",
         "message": "The following data will be deleted:",
         "instruction": "Type 'yes' to delete:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Turn off sign-in methods?",
+        "message": "Turn off {{methods}} for {{user}}? {{user}} will no longer be able to sign in with them and will be signed out everywhere. {{note}}",
+        "message-password": "Turn off {{methods}} for {{user}}? The password of {{user}} will be removed and {{user}} will be signed out everywhere. To turn password sign-in on again, a new password must be set. {{note}}",
+        "all-off": "With every method off, {{user}} can only use API keys."
+      },
+      "unlink-sign-in-key": {
+        "title": "Unlink SSO login?",
+        "message": "{{method}} login {{key}} will be unlinked from {{user}}, and {{user}} will be signed out everywhere."
+      },
+      "revoke-sign-in-key": {
+        "title": "Revoke key?",
+        "message": "{{method}} key {{key}} of {{user}} will be revoked, and {{user}} will be signed out everywhere."
+      },
+      "send-set-password-link": {
+        "title": "Send set-password link?",
+        "message": "An email with a link to set a password will be sent to {{user}}."
       }
     },
     "directives": {
@@ -1147,7 +1210,10 @@
     "platform:security:update:administrator": "Grant or revoke administrator rights and change administrator accounts",
     "platform:security:verifyEmail": "Change verified state and send verification email",
     "background_jobs:manage": "Access to the Hangfire console",
-    "platform:security:loginOnBehalf": "Login on behalf of a customer"
+    "platform:security:loginOnBehalf": "Login on behalf of a customer",
+    "platform:security:update:signInMethods": "Turn sign-in methods of users on and off (can be limited to account types)",
+    "platform:security:update:signInKeys": "Send set-password links to the email of users, unlink SSO logins and revoke passkeys (can be limited to account types)",
+    "platform:security:update:credentials": "Give users a new way to sign in: set temporary passwords, create users with a password, change the user name or email, add SSO logins and API keys; a password set this way must be changed at the next sign-in (can be limited to account types)"
   },
   "settings": {
     "VirtoCommerce": {

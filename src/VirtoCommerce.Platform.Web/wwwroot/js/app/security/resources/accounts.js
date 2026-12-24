@@ -22,6 +22,12 @@ angular.module('platformWebApp').factory('platformWebApp.accounts', ['$resource'
         terminateSession: { url: 'api/platform/security/users/:userId/sessions/:id', method: 'DELETE' },
         terminateAllSessions: { url: 'api/platform/security/users/:userId/sessions', method: 'DELETE' },
         searchSignInLog: { url: 'api/platform/security/sign-in-log/search', method: 'POST' },
-        getSignInLogStats: { url: 'api/platform/security/sign-in-log/stats', method: 'POST' }
+        getSignInLogStats: { url: 'api/platform/security/sign-in-log/stats', method: 'POST' },
+        // Sign-in methods of a user: which are enabled for the user, and its keys (password, SSO logins, passkeys)
+        getSignInMethods: { url: 'api/platform/security/users/:id/sign-in-methods', method: 'GET' },
+        updateSignInMethods: { url: 'api/platform/security/users/:id/sign-in-methods', method: 'PUT' },
+        removeSignInKey: { url: 'api/platform/security/users/:id/sign-in-methods/:name/keys/:keyId', method: 'DELETE' },
+        sendSetPasswordLink: { url: 'api/platform/security/users/:id/password/send-link', method: 'POST' },
+        setTemporaryPassword: { url: 'api/platform/security/users/:id/password/temporary', method: 'POST' }
     });
 }]);

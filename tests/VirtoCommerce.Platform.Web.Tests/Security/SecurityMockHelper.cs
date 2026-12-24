@@ -35,7 +35,8 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                 PlatformMemoryCache platformMemoryCache = null,
                 IEventPublisher eventPublisher = null,
                 Func<ISecurityRepository> repositoryFactory = null,
-                Mock<IPasswordHasher<ApplicationUser>> passwordHasher = null)
+                Mock<IPasswordHasher<ApplicationUser>> passwordHasher = null,
+                IServiceProvider services = null)
             {
                 storeMock ??= new Mock<IUserStore<ApplicationUser>>();
                 storeMock.As<IUserRoleStore<ApplicationUser>>()
@@ -102,7 +103,7 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                     pwdValidators,
                     Mock.Of<ILookupNormalizer>(),
                     Mock.Of<IdentityErrorDescriber>(),
-                    Mock.Of<IServiceProvider>(),
+                    services ?? Mock.Of<IServiceProvider>(),
                     Mock.Of<ILogger<UserManager<ApplicationUser>>>(),
                     roleManagerMock.Object,
                     platformMemoryCache ?? Mock.Of<IPlatformMemoryCache>(),

@@ -92,7 +92,8 @@
           "environment-name": "Ympäristötila",
           "is-64-bit-os": "64-bittinen käyttöjärjestelmä",
           "is-64-bit-process": "64-bittinen prosessi",
-          "database-provider": "Tietokantapalveluntarjoaja"
+          "database-provider": "Tietokantapalveluntarjoaja",
+          "runtime-identifier": "Ajonaikaisen ympäristön tunniste"
         }
       },
       "asset-list": {
@@ -668,7 +669,10 @@
           "email": "Sähköposti",
           "password": "Salasana",
           "repeat-password": "Toista salasana",
-          "assign-roles": "Määritä roolit"
+          "assign-roles": "Määritä roolit",
+          "set-password": "Aseta salasana",
+          "no-password": "Tili luodaan ilman salasanaa: se kirjautuu SSO:lla tai API-avaimella, ja salasanalla kirjautuminen on poistettu siltä käytöstä.",
+          "no-password-customer": "Tili luodaan ilman salasanaa: käyttäjä voi asettaa salasanan verkkokaupan linkillä."
         },
         "placeholders": {
           "email": "Syötä sähköposti",
@@ -886,6 +890,45 @@
           "succeeded": "Onnistuneet kirjautumiset",
           "by-store": "Kaupan kirjautumiset"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Kirjautumistavat",
+        "subtitle": "Miten tili voi kirjautua",
+        "labels": {
+          "password": "Salasana",
+          "description": "Poista käytöstä tavat, joita tämä tili ei saa käyttää. Salasanan poistaminen käytöstä poistaa salasanan ja kirjaa käyttäjän ulos kaikkialta.",
+          "active": "Käytössä",
+          "method": "Tapa",
+          "keys": "Tila",
+          "password-set": "Salasana on asetettu",
+          "no-password": "Ei salasanaa",
+          "linked": "Linkitetty",
+          "not-linked": "Ei linkitetty",
+          "no-data": "Kirjautumistapoja ei ole määritetty.",
+          "read-only": "Voit nähdä tämän tilin kirjautumistavat, mutta et voi muuttaa niitä.",
+          "link-sent": "Salasanan asetuslinkki lähetettiin käyttäjän sähköpostiin.",
+          "password-will-be-removed": "Salasana poistetaan tallennettaessa.",
+          "temporary-password-title": "Väliaikainen salasana käyttäjälle {{user}}",
+          "temporary-password-subtitle": "Käyttäjän on vaihdettava se seuraavalla kirjautumisella",
+          "keys-only": "Et voi ottaa tapoja käyttöön tai poistaa niitä käytöstä. Alla ovat toiminnot, jotka oikeutesi sallivat tälle tilille.",
+          "one-time-code": "Kertakäyttökoodi sähköpostilla",
+          "no-keys": "Ei avaimia",
+          "keys-added": "Avaimet lisätty",
+          "default": "Oletus",
+          "custom": "Mukautettu",
+          "default-hint": "Noudattaa tilityypille {{type}} asetettuja kirjautumistapoja",
+          "custom-hint": "Asetettu tälle tilille; tilityypin oletusten muutokset eivät vaikuta siihen",
+          "default-is": "Tilityyppi {{type}}: {{state}}",
+          "on": "päällä",
+          "off": "pois"
+        },
+        "commands": {
+          "send-link": "Lähetä salasanan asetuslinkki",
+          "temporary-password": "Aseta väliaikainen salasana",
+          "unlink": "Poista linkitys",
+          "revoke": "Peruuta",
+          "reset-to-defaults": "Palauta oletukset"
+        }
       }
     },
     "templates": {
@@ -955,6 +998,9 @@
       },
       "sign-in-log": {
         "title": "Kirjautumisloki"
+      },
+      "account-sign-in-methods": {
+        "title": "Kirjautumistavat"
       }
     },
     "dialogs": {
@@ -1098,6 +1144,24 @@
         "warning": "VAROITUS: Tämä muutos on pysyvä eikä sitä voi perua. Muutoksen toteuttaminen voi johtaa tietojen menetykseen.",
         "message": "Seuraavat tiedot poistetaan:",
         "instruction": "Kirjoita 'yes' poistaaksesi:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Poistetaanko kirjautumistavat käytöstä?",
+        "message": "Poistetaanko {{methods}} käytöstä käyttäjältä {{user}}? {{user}} ei voi enää kirjautua niillä, ja hänet kirjataan ulos kaikkialta. {{note}}",
+        "message-password": "Poistetaanko {{methods}} käytöstä käyttäjältä {{user}}? Käyttäjän {{user}} salasana poistetaan ja {{user}} kirjataan ulos kaikkialta. Salasanalla kirjautumisen ottaminen uudelleen käyttöön vaatii uuden salasanan. {{note}}",
+        "all-off": "Kun kaikki tavat ovat pois käytöstä, {{user}} voi käyttää vain API-avaimia."
+      },
+      "unlink-sign-in-key": {
+        "title": "Poistetaanko SSO-kirjautumisen linkitys?",
+        "message": "{{method}}-kirjautumisen {{key}} linkitys käyttäjään {{user}} poistetaan, ja {{user}} kirjataan ulos kaikkialta."
+      },
+      "revoke-sign-in-key": {
+        "title": "Peruutetaanko avain?",
+        "message": "Käyttäjän {{user}} {{method}}-avain {{key}} peruutetaan, ja {{user}} kirjataan ulos kaikkialta."
+      },
+      "send-set-password-link": {
+        "title": "Lähetetäänkö salasanan asetuslinkki?",
+        "message": "Käyttäjälle {{user}} lähetetään sähköposti, jossa on salasanan asetuslinkki."
       }
     },
     "directives": {
@@ -1146,7 +1210,10 @@
     "platform:security:update:administrator": "Myönnä tai peru ylläpitäjän oikeudet ja muokkaa ylläpitäjätilejä",
     "platform:security:verifyEmail": "Muuta vahvistettu tila ja lähetä vahvistussähköposti",
     "background_jobs:manage": "Pääsy Hangfire-konsoliin",
-    "platform:security:loginOnBehalf": "Kirjaudu sisään asiakkaan puolesta"
+    "platform:security:loginOnBehalf": "Kirjaudu sisään asiakkaan puolesta",
+    "platform:security:update:signInMethods": "Käyttäjien kirjautumistapojen ottaminen käyttöön ja poistaminen käytöstä (voidaan rajata tilityyppeihin)",
+    "platform:security:update:signInKeys": "Salasanan asetuslinkkien lähettäminen käyttäjien sähköpostiin, SSO-kirjautumisten linkitysten poistaminen ja passkey-avainten peruuttaminen (voidaan rajata tilityyppeihin)",
+    "platform:security:update:credentials": "Uuden kirjautumistavan antaminen käyttäjille: väliaikaiset salasanat, käyttäjien luominen salasanalla, käyttäjänimen tai sähköpostin muuttaminen, SSO-kirjautumisten ja API-avainten lisääminen; näin asetettu salasana on vaihdettava seuraavalla kirjautumisella (voidaan rajata tilityyppeihin)"
   },
   "settings": {
     "VirtoCommerce": {

@@ -92,7 +92,8 @@
           "environment-name": "Modo de ambiente",
           "is-64-bit-os": "Sistema operacional de 64 bits",
           "is-64-bit-process": "Processo de 64 bits",
-          "database-provider": "Provedor de banco de dados"
+          "database-provider": "Provedor de banco de dados",
+          "runtime-identifier": "Identificador de runtime"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "Tags",
           "install-version": "Instalar versão",
           "errors": "Erros",
+          "update-version": "Atualizar {{id}} para",
           "use-custom-version": "Usar versão personalizada",
           "use-latest-version": "Usar versão mais recente",
           "custom-version-checking": "Verificando...",
@@ -297,6 +299,7 @@
         "title": "Módulos",
         "labels": {
           "updates": "Atualizações",
+          "browse": "Procurar",
           "available": "Disponíveis",
           "installed": "Instalados",
           "notInstalled": "Não instalados",
@@ -310,6 +313,7 @@
           "grouping": "Mostrar pacotes de módulos",
           "ungrouped": "Outros",
           "no-updates": "Nenhuma atualização encontrada",
+          "no-modules": "Nenhum módulo novo para instalar",
           "no-modules-part1": "Nenhum novo módulo para instalar",
           "no-installed-modules": "Nenhum módulo instalado encontrado",
           "icon": "Ícone",
@@ -667,7 +671,10 @@
           "email": "E-mail",
           "password": "Senha",
           "repeat-password": "Repita a senha",
-          "assign-roles": "Atribuir funções"
+          "assign-roles": "Atribuir funções",
+          "set-password": "Definir uma senha",
+          "no-password": "A conta é criada sem senha: faz login por SSO ou chave de API, e o login com senha fica desativado para ela.",
+          "no-password-customer": "A conta é criada sem senha: o usuário pode definir uma com um link da loja."
         },
         "placeholders": {
           "email": "Digite o e-mail",
@@ -885,6 +892,45 @@
           "succeeded": "Inícios de sessão com êxito",
           "by-store": "Inícios de sessão da loja"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Métodos de login",
+        "subtitle": "Como a conta pode fazer login",
+        "labels": {
+          "password": "Senha",
+          "description": "Desative os métodos que esta conta não deve usar. Desativar Senha remove a senha e encerra todas as sessões do usuário.",
+          "active": "Ativo",
+          "method": "Método",
+          "keys": "Estado",
+          "password-set": "Senha definida",
+          "no-password": "Sem senha",
+          "linked": "Vinculado",
+          "not-linked": "Não vinculado",
+          "no-data": "Nenhum método de login configurado.",
+          "read-only": "Você pode ver os métodos de login desta conta, mas não alterá-los.",
+          "link-sent": "Um link para definir a senha foi enviado ao e-mail do usuário.",
+          "password-will-be-removed": "A senha será removida ao salvar.",
+          "temporary-password-title": "Senha temporária para {{user}}",
+          "temporary-password-subtitle": "O usuário deve alterá-la no próximo login",
+          "keys-only": "Você não pode ativar ou desativar métodos. As ações abaixo são as que suas permissões permitem para esta conta.",
+          "one-time-code": "Código de uso único por e-mail",
+          "no-keys": "Sem chaves",
+          "keys-added": "Chaves adicionadas",
+          "default": "Padrão",
+          "custom": "Personalizado",
+          "default-hint": "Segue os métodos de login definidos para o tipo de conta {{type}}",
+          "custom-hint": "Definido para esta conta; alterar os padrões do tipo de conta não a afeta",
+          "default-is": "Tipo de conta {{type}}: {{state}}",
+          "on": "ativado",
+          "off": "desativado"
+        },
+        "commands": {
+          "send-link": "Enviar link para definir a senha",
+          "temporary-password": "Definir senha temporária",
+          "unlink": "Desvincular",
+          "revoke": "Revogar",
+          "reset-to-defaults": "Restaurar padrões"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "Registo de início de sessão"
+      },
+      "account-sign-in-methods": {
+        "title": "Métodos de login"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "AVISO: Esta alteração é permanente e não pode ser desfeita. A aplicação desta alteração pode resultar na perda de dados.",
         "message": "Os seguintes dados serão eliminados:",
         "instruction": "Escreva \"yes\" para eliminar:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Desativar métodos de login?",
+        "message": "Desativar {{methods}} para {{user}}? {{user}} não poderá mais fazer login com eles e todas as sessões serão encerradas. {{note}}",
+        "message-password": "Desativar {{methods}} para {{user}}? A senha de {{user}} será removida e todas as sessões serão encerradas. Para reativar o login com senha, será preciso definir uma nova senha. {{note}}",
+        "all-off": "Com todos os métodos desativados, {{user}} só pode usar chaves de API."
+      },
+      "unlink-sign-in-key": {
+        "title": "Desvincular login SSO?",
+        "message": "O login {{method}} {{key}} será desvinculado de {{user}} e todas as sessões de {{user}} serão encerradas."
+      },
+      "revoke-sign-in-key": {
+        "title": "Revogar chave?",
+        "message": "A chave {{method}} {{key}} de {{user}} será revogada e todas as sessões de {{user}} serão encerradas."
+      },
+      "send-set-password-link": {
+        "title": "Enviar link para definir a senha?",
+        "message": "Um e-mail com um link para definir a senha será enviado a {{user}}."
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "Conceder ou revogar direitos de administrador e alterar contas de administrador",
     "platform:security:verifyEmail": "Alterar estado verificado e enviar e-mail de verificação",
     "background_jobs:manage": "Acesso ao console Hangfire",
-    "platform:security:loginOnBehalf": "Login em nome de um cliente"
+    "platform:security:loginOnBehalf": "Login em nome de um cliente",
+    "platform:security:update:signInMethods": "Ativar e desativar os métodos de login dos usuários (pode ser limitado a tipos de conta)",
+    "platform:security:update:signInKeys": "Enviar links para definir a senha ao e-mail dos usuários, desvincular logins SSO e revogar passkeys (pode ser limitado a tipos de conta)",
+    "platform:security:update:credentials": "Dar aos usuários uma nova forma de login: definir senhas temporárias, criar usuários com senha, alterar o nome de usuário ou o e-mail, adicionar logins SSO e chaves de API; uma senha definida assim deve ser alterada no próximo login (pode ser limitado a tipos de conta)"
   },
   "settings": {
     "VirtoCommerce": {

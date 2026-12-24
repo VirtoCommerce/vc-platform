@@ -92,7 +92,8 @@
           "environment-name": "Umgebungsmodus",
           "is-64-bit-os": "64-Bit-Betriebssystem",
           "is-64-bit-process": "64-Bit-Prozess",
-          "database-provider": "Datenbankanbieter"
+          "database-provider": "Datenbankanbieter",
+          "runtime-identifier": "Laufzeitbezeichner"
         }
       },
       "asset-list": {
@@ -669,7 +670,10 @@
           "email": "E-Mail",
           "password": "Passwort",
           "repeat-password": "Passwort wiederholen",
-          "assign-roles": "Rollen zuweisen"
+          "assign-roles": "Rollen zuweisen",
+          "set-password": "Passwort festlegen",
+          "no-password": "Das Konto wird ohne Passwort erstellt: Es meldet sich per SSO oder API-Schlüssel an, und die Anmeldung mit Passwort ist dafür ausgeschaltet.",
+          "no-password-customer": "Das Konto wird ohne Passwort erstellt: Der Benutzer kann über einen Link aus dem Shop ein Passwort festlegen."
         },
         "placeholders": {
           "email": "E-Mail eingeben",
@@ -887,6 +891,45 @@
           "succeeded": "Erfolgreiche Anmeldungen",
           "by-store": "Anmeldungen für Shop"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Anmeldemethoden",
+        "subtitle": "Wie sich das Konto anmelden kann",
+        "labels": {
+          "password": "Passwort",
+          "description": "Schalten Sie die Methoden aus, die dieses Konto nicht verwenden darf. Wenn Sie Passwort ausschalten, wird das Passwort entfernt und der Benutzer überall abgemeldet.",
+          "active": "Aktiv",
+          "method": "Methode",
+          "keys": "Status",
+          "password-set": "Passwort ist gesetzt",
+          "no-password": "Kein Passwort",
+          "linked": "Verknüpft",
+          "not-linked": "Nicht verknüpft",
+          "no-data": "Es sind keine Anmeldemethoden konfiguriert.",
+          "read-only": "Sie können die Anmeldemethoden dieses Kontos sehen, aber nicht ändern.",
+          "link-sent": "Ein Link zum Festlegen des Passworts wurde an die E-Mail des Benutzers gesendet.",
+          "password-will-be-removed": "Das Passwort wird beim Speichern entfernt.",
+          "temporary-password-title": "Temporäres Passwort für {{user}}",
+          "temporary-password-subtitle": "Der Benutzer muss es bei der nächsten Anmeldung ändern",
+          "keys-only": "Sie können Methoden nicht ein- oder ausschalten. Unten sehen Sie die Aktionen, die Ihre Berechtigungen für dieses Konto erlauben.",
+          "one-time-code": "Einmalcode per E-Mail",
+          "no-keys": "Keine Schlüssel",
+          "keys-added": "Schlüssel hinzugefügt",
+          "default": "Standard",
+          "custom": "Angepasst",
+          "default-hint": "Folgt den Anmeldemethoden des Kontotyps {{type}}",
+          "custom-hint": "Für dieses Konto festgelegt; Änderungen an den Standards des Kontotyps wirken sich nicht darauf aus",
+          "default-is": "Kontotyp {{type}}: {{state}}",
+          "on": "an",
+          "off": "aus"
+        },
+        "commands": {
+          "send-link": "Link zum Festlegen des Passworts senden",
+          "temporary-password": "Temporäres Passwort festlegen",
+          "unlink": "Verknüpfung aufheben",
+          "revoke": "Widerrufen",
+          "reset-to-defaults": "Auf Standard zurücksetzen"
+        }
       }
     },
     "templates": {
@@ -956,6 +999,9 @@
       },
       "sign-in-log": {
         "title": "Anmeldeprotokoll"
+      },
+      "account-sign-in-methods": {
+        "title": "Anmeldemethoden"
       }
     },
     "dialogs": {
@@ -1099,6 +1145,24 @@
         "warning": "WARNUNG: Diese Änderung ist dauerhaft und kann nicht rückgängig gemacht werden. Das Anwenden dieser Änderung kann zu Datenverlust führen.",
         "message": "Die folgenden Daten werden gelöscht:",
         "instruction": "Geben Sie 'yes' ein, um zu löschen:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Anmeldemethoden ausschalten?",
+        "message": "{{methods}} für {{user}} ausschalten? {{user}} kann sich damit nicht mehr anmelden und wird überall abgemeldet. {{note}}",
+        "message-password": "{{methods}} für {{user}} ausschalten? Das Passwort von {{user}} wird entfernt und {{user}} überall abgemeldet. Um die Anmeldung mit Passwort wieder einzuschalten, muss ein neues Passwort festgelegt werden. {{note}}",
+        "all-off": "Wenn alle Methoden aus sind, kann {{user}} nur API-Schlüssel verwenden."
+      },
+      "unlink-sign-in-key": {
+        "title": "SSO-Anmeldung trennen?",
+        "message": "Die {{method}}-Anmeldung {{key}} wird von {{user}} getrennt, und {{user}} wird überall abgemeldet."
+      },
+      "revoke-sign-in-key": {
+        "title": "Schlüssel widerrufen?",
+        "message": "Der {{method}}-Schlüssel {{key}} von {{user}} wird widerrufen, und {{user}} wird überall abgemeldet."
+      },
+      "send-set-password-link": {
+        "title": "Link zum Festlegen des Passworts senden?",
+        "message": "An {{user}} wird eine E-Mail mit einem Link zum Festlegen des Passworts gesendet."
       }
     },
     "directives": {
@@ -1147,7 +1211,10 @@
     "platform:security:update:administrator": "Administratorrechte erteilen oder entziehen und Administratorkonten ändern",
     "platform:security:verifyEmail": "Verifizierten Status ändern und Verifizierungs-E-Mail senden",
     "background_jobs:manage": "Zugriff auf die Hangfire-Konsole",
-    "platform:security:loginOnBehalf": "Im Namen eines Kunden anmelden"
+    "platform:security:loginOnBehalf": "Im Namen eines Kunden anmelden",
+    "platform:security:update:signInMethods": "Anmeldemethoden von Benutzern ein- und ausschalten (kann auf Kontotypen beschränkt werden)",
+    "platform:security:update:signInKeys": "Links zum Festlegen des Passworts an die E-Mail von Benutzern senden, SSO-Anmeldungen trennen und Passkeys widerrufen (kann auf Kontotypen beschränkt werden)",
+    "platform:security:update:credentials": "Benutzern einen neuen Anmeldeweg geben: temporäre Passwörter festlegen, Benutzer mit Passwort erstellen, Benutzernamen oder E-Mail ändern, SSO-Anmeldungen und API-Schlüssel hinzufügen; ein so festgelegtes Passwort muss bei der nächsten Anmeldung geändert werden (kann auf Kontotypen beschränkt werden)"
   },
   "settings": {
     "VirtoCommerce": {

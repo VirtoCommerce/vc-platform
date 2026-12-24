@@ -92,7 +92,8 @@
           "environment-name": "Tryb środowiska",
           "is-64-bit-os": "System operacyjny 64-bitowy",
           "is-64-bit-process": "Proces 64-bitowy",
-          "database-provider": "Dostawca bazy danych"
+          "database-provider": "Dostawca bazy danych",
+          "runtime-identifier": "Identyfikator środowiska uruchomieniowego"
         }
       },
       "asset-list": {
@@ -286,6 +287,7 @@
           "tags": "Tagi",
           "install-version": "Zainstaluj wersję",
           "errors": "Błędy",
+          "update-version": "Zaktualizuj {{id}} do",
           "use-custom-version": "Użyj niestandardowej wersji",
           "use-latest-version": "Użyj najnowszej wersji",
           "custom-version-checking": "Sprawdzanie...",
@@ -297,6 +299,7 @@
         "title": "Moduły",
         "labels": {
           "updates": "Aktualizacje",
+          "browse": "Przeglądaj",
           "available": "Dostępne",
           "installed": "Zainstalowane",
           "notInstalled": "Niezainstalowane",
@@ -310,6 +313,7 @@
           "grouping": "Pokaż pakiety modułów",
           "ungrouped": "Inne",
           "no-updates": "Nie znaleziono aktualizacji",
+          "no-modules": "Brak nowych modułów do zainstalowania",
           "no-modules-part1": "Brak nowych modułów do zainstalowania",
           "no-installed-modules": "Nie znaleziono zainstalowanych modułów",
           "icon": "Ikona",
@@ -667,7 +671,10 @@
           "email": "Email",
           "password": "Hasło",
           "repeat-password": "Powtórz hasło",
-          "assign-roles": "Przypisz role"
+          "assign-roles": "Przypisz role",
+          "set-password": "Ustaw hasło",
+          "no-password": "Konto jest tworzone bez hasła: loguje się przez SSO lub klucz API, a logowanie hasłem jest dla niego wyłączone.",
+          "no-password-customer": "Konto jest tworzone bez hasła: użytkownik może je ustawić za pomocą linku ze sklepu."
         },
         "placeholders": {
           "email": "Wprowadź email",
@@ -885,6 +892,45 @@
           "succeeded": "Udane logowania",
           "by-store": "Logowania dla sklepu"
         }
+      },
+      "account-sign-in-methods": {
+        "title": "Metody logowania",
+        "subtitle": "Jak konto może się logować",
+        "labels": {
+          "password": "Hasło",
+          "description": "Wyłącz metody, których to konto nie może używać. Wyłączenie Hasła usuwa hasło i wylogowuje użytkownika wszędzie.",
+          "active": "Aktywna",
+          "method": "Metoda",
+          "keys": "Stan",
+          "password-set": "Hasło jest ustawione",
+          "no-password": "Brak hasła",
+          "linked": "Powiązane",
+          "not-linked": "Niepowiązane",
+          "no-data": "Nie skonfigurowano metod logowania.",
+          "read-only": "Możesz zobaczyć metody logowania tego konta, ale nie możesz ich zmienić.",
+          "link-sent": "Link do ustawienia hasła został wysłany na e-mail użytkownika.",
+          "password-will-be-removed": "Hasło zostanie usunięte przy zapisie.",
+          "temporary-password-title": "Hasło tymczasowe dla {{user}}",
+          "temporary-password-subtitle": "Użytkownik musi je zmienić przy następnym logowaniu",
+          "keys-only": "Nie możesz włączać ani wyłączać metod. Poniżej są działania, na które pozwalają Twoje uprawnienia dla tego konta.",
+          "one-time-code": "Kod jednorazowy e-mailem",
+          "no-keys": "Brak kluczy",
+          "keys-added": "Dodano klucze",
+          "default": "Domyślne",
+          "custom": "Niestandardowe",
+          "default-hint": "Zgodne z metodami logowania ustawionymi dla typu konta {{type}}",
+          "custom-hint": "Ustawione dla tego konta; zmiana domyślnych ustawień typu konta na nie nie wpływa",
+          "default-is": "Typ konta {{type}}: {{state}}",
+          "on": "włączona",
+          "off": "wyłączona"
+        },
+        "commands": {
+          "send-link": "Wyślij link do ustawienia hasła",
+          "temporary-password": "Ustaw hasło tymczasowe",
+          "unlink": "Odłącz",
+          "revoke": "Unieważnij",
+          "reset-to-defaults": "Przywróć domyślne"
+        }
       }
     },
     "templates": {
@@ -954,6 +1000,9 @@
       },
       "sign-in-log": {
         "title": "Dziennik logowań"
+      },
+      "account-sign-in-methods": {
+        "title": "Metody logowania"
       }
     },
     "dialogs": {
@@ -1097,6 +1146,24 @@
         "warning": "OSTRZEŻENIE: Ta zmiana jest trwała i nie można jej cofnąć. Zastosowanie tej zmiany może spowodować utratę danych.",
         "message": "Następujące dane zostaną usunięte:",
         "instruction": "Wpisz 'yes', aby usunąć:"
+      },
+      "disable-sign-in-methods": {
+        "title": "Wyłączyć metody logowania?",
+        "message": "Wyłączyć {{methods}} dla {{user}}? {{user}} nie będzie mógł się nimi logować i zostanie wylogowany wszędzie. {{note}}",
+        "message-password": "Wyłączyć {{methods}} dla {{user}}? Hasło {{user}} zostanie usunięte, a {{user}} zostanie wylogowany wszędzie. Aby ponownie włączyć logowanie hasłem, trzeba będzie ustawić nowe hasło. {{note}}",
+        "all-off": "Gdy wszystkie metody są wyłączone, {{user}} może używać tylko kluczy API."
+      },
+      "unlink-sign-in-key": {
+        "title": "Odłączyć logowanie SSO?",
+        "message": "Logowanie {{method}} {{key}} zostanie odłączone od {{user}}, a {{user}} zostanie wylogowany wszędzie."
+      },
+      "revoke-sign-in-key": {
+        "title": "Unieważnić klucz?",
+        "message": "Klucz {{method}} {{key}} użytkownika {{user}} zostanie unieważniony, a {{user}} zostanie wylogowany wszędzie."
+      },
+      "send-set-password-link": {
+        "title": "Wysłać link do ustawienia hasła?",
+        "message": "Do {{user}} zostanie wysłany e-mail z linkiem do ustawienia hasła."
       }
     },
     "directives": {
@@ -1145,7 +1212,10 @@
     "platform:security:update:administrator": "Nadawanie i odbieranie uprawnień administratora oraz zmiana kont administratorów",
     "platform:security:verifyEmail": "Zmień stan weryfikacji i wyślij email weryfikacyjny",
     "background_jobs:manage": "Dostęp do konsoli Hangfire",
-    "platform:security:loginOnBehalf": "Zaloguj się w imieniu klienta"
+    "platform:security:loginOnBehalf": "Zaloguj się w imieniu klienta",
+    "platform:security:update:signInMethods": "Włączanie i wyłączanie metod logowania użytkowników (można ograniczyć do typów kont)",
+    "platform:security:update:signInKeys": "Wysyłanie linków do ustawienia hasła na e-mail użytkowników, odłączanie logowań SSO i unieważnianie passkeys (można ograniczyć do typów kont)",
+    "platform:security:update:credentials": "Dawanie użytkownikom nowego sposobu logowania: ustawianie haseł tymczasowych, tworzenie użytkowników z hasłem, zmiana nazwy użytkownika lub e-maila, dodawanie logowań SSO i kluczy API; tak ustawione hasło trzeba zmienić przy następnym logowaniu (można ograniczyć do typów kont)"
   },
   "settings": {
     "VirtoCommerce": {

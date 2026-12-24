@@ -1,10 +1,10 @@
 angular.module('platformWebApp').controller('platformWebApp.accountDetailController', [
-    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService', 'platformWebApp.login', 'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
-    function ($scope, bladeNavigationService, metaFormsService, accounts, authService, loginResources, userManagementOptions, accountOptions) {
+    '$scope', 'platformWebApp.bladeNavigationService', 'platformWebApp.metaFormsService', 'platformWebApp.accounts', 'platformWebApp.authService',
+    'platformWebApp.userManagementOptions', 'platformWebApp.accountOptions',
+    function ($scope, bladeNavigationService, metaFormsService, accounts, authService, userManagementOptions, accountOptions) {
         var blade = $scope.blade;
         blade.updatePermission = 'platform:security:update';
         blade.isLinkSent = false;
-        blade.isPasswordLoginEnabled = false;
 
         blade.refresh = function (parentRefresh) {
             var entity = parentRefresh ? blade.currentEntity : blade.data;
@@ -28,29 +28,11 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
                 return;
             }
 
-            let filteredCommands = commands.filter((item) => item.meta !== blade.accountLockedState);
-
-            if (!blade.isPasswordLoginEnabled || !blade.isPasswordChangeEnabled) {
-                filteredCommands = filteredCommands.filter((item) => item.meta !== "ChangePassword");
-            }
-
-            blade.toolbarCommands = filteredCommands;
+            // Passwords of other users are set in the Sign-in methods blade (a temporary password, platform:security:update:credentials)
+            blade.toolbarCommands = commands.filter((item) => item.meta !== blade.accountLockedState);
         }
 
         function initializeBlade(data) {
-            // Load login types
-            loginResources.getLoginTypes().$promise.then(function (loginTypes) {
-                loginTypes = _.filter(loginTypes, function (loginTypeFilter) {
-                    return loginTypeFilter.authenticationType === "Password";
-                });
-
-                let loginType = _.first(_.sortBy(loginTypes, function (loginTypeSort) {
-                    return loginTypeSort.priority;
-                }));
-
-                blade.isPasswordLoginEnabled = loginType.enabled;
-            });
-
             blade.currentEntity = angular.copy(data);
             blade.origEntity = data;
             // changing the account type of an existing user needs its own permission; the account type Administrator is
@@ -75,11 +57,6 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
                     blade.accountIsLocked = isAccountlockedResult.locked;
                     blade.accountLockedState = blade.accountIsLocked ? "Locked" : "Unlocked";
 
-                    return isPasswordChangeEnabled();
-                })
-                .then(function (isPasswordChangeEnabledResult) {
-                    blade.isPasswordChangeEnabled = isPasswordChangeEnabledResult.enabled;
-
                     setToolbarCommands();
                 });
 
@@ -88,10 +65,6 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
 
         function isAccountlocked(id) {
             return accounts.locked({ id: id }).$promise;
-        }
-
-        function isPasswordChangeEnabled() {
-            return accounts.passwordChangeEnabled().$promise;
         }
 
         blade.metaFields = metaFormsService.getMetaFields("accountDetails");
@@ -137,6 +110,12 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
             });
         };
 
+        // An SSO sign-in links by email and a set-password link goes to it: another user's email is changed only with platform:security:update:credentials
+        blade.canChangeEmail = () => {
+            return !!blade.currentEntity && (blade.currentEntity.id === authService.id ||
+                authService.checkPermission('platform:security:update:credentials', blade.securityScopes));
+        };
+
         blade.hasVerifyEmailPermission = () => {
             return authService.checkPermission('platform:security:verifyEmail', blade.securityScopes);
         };
@@ -167,29 +146,6 @@ angular.module('platformWebApp').controller('platformWebApp.accountDetailControl
                 canExecuteMethod: isDirty,
                 permission: blade.updatePermission,
                 meta: "Reset"
-            },
-            {
-                name: "platform.commands.change-password",
-                icon: 'fa fa-refresh',
-                executeMethod: function () {
-                    var newBlade = {
-                        id: 'accountDetailChild',
-                        currentEntityId: blade.currentEntity.userName,
-                        title: blade.title,
-                        subtitle: "platform.blades.account-resetPassword.subtitle",
-                        controller: 'platformWebApp.accountResetPasswordController',
-                        template: '$(Platform)/Scripts/app/security/blades/account-resetPassword.tpl.html',
-                        onSuccessPasswordResetCallback: function () {
-                            $scope.$broadcast('accountPasswordChanged');
-                        }
-                    };
-                    bladeNavigationService.showBlade(newBlade, blade);
-                },
-                canExecuteMethod: function () {
-                    return true;
-                },
-                permission: blade.updatePermission,
-                meta: "ChangePassword"
             },
             {
                 name: "platform.commands.lock-account",

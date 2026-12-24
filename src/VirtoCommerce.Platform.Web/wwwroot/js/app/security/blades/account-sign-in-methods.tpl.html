@@ -1,0 +1,59 @@
+<div class="blade-content __medium-wide">
+  <div class="blade-inner">
+    <div class="inner-block">
+      <p class="text">{{ 'platform.blades.account-sign-in-methods.labels.description' | translate }}</p>
+      <div class="note" ng-if="blade.data && !blade.data.canUpdateMethods">
+        <i class="fas fa-lock"></i> {{ ((blade.data.canUpdateKeys || blade.data.canSetPassword) ? 'platform.blades.account-sign-in-methods.labels.keys-only' : 'platform.blades.account-sign-in-methods.labels.read-only') | translate }}
+      </div>
+      <div class="note" ng-if="blade.linkSent">
+        <i class="fas fa-check"></i> {{ 'platform.blades.account-sign-in-methods.labels.link-sent' | translate }}
+      </div>
+      <div class="note warning" ng-if="isNoneActive()">
+        <i class="fas fa-exclamation-triangle"></i> {{ 'platform.dialogs.disable-sign-in-methods.all-off' | translate:{ user: blade.data.userName } }}
+      </div>
+      <div class="table-wrapper">
+        <table class="table">
+          <tbody>
+            <tr>
+              <th class="table-col" style="width:70px">{{ 'platform.blades.account-sign-in-methods.labels.active' | translate }}</th>
+              <th class="table-col">{{ 'platform.blades.account-sign-in-methods.labels.method' | translate }}</th>
+              <th class="table-col">{{ 'platform.blades.account-sign-in-methods.labels.keys' | translate }}</th>
+            </tr>
+            <tr class="table-item" ng-repeat="method in blade.currentEntities track by method.name">
+              <td class="table-col">
+                <label class="form-label __switch">
+                  <input type="checkbox" ng-model="method.isActive" ng-change="setCustom(method)" ng-disabled="!blade.data.canUpdateMethods">
+                  <span class="switch"></span>
+                </label>
+              </td>
+              <td class="table-col">
+                <img ng-if="method.logoUrl" ng-src="{{method.logoUrl}}" alt="" style="height:16px;vertical-align:middle;margin-right:6px">
+                <span class="table-t">{{ getTitle(method) | translate }}</span>
+                <div class="list-descr" style="font-size:12px;line-height:1.4;color:#999">
+                  <span ng-if="!method.isCustom" title="{{ 'platform.blades.account-sign-in-methods.labels.default-hint' | translate:{ type: blade.data.accountType } }}">{{ 'platform.blades.account-sign-in-methods.labels.default' | translate }}</span>
+                  <span ng-if="method.isCustom" title="{{ 'platform.blades.account-sign-in-methods.labels.custom-hint' | translate }}">
+                    {{ 'platform.blades.account-sign-in-methods.labels.custom' | translate }} &middot;
+                    {{ 'platform.blades.account-sign-in-methods.labels.default-is' | translate:{ type: blade.data.accountType, state: ((method.isActiveByDefault ? 'platform.blades.account-sign-in-methods.labels.on' : 'platform.blades.account-sign-in-methods.labels.off') | translate) } }}
+                  </span>
+                </div>
+                <div class="list-descr" ng-if="isDisabledNow(method) && method.kind === 'Password' && method.keys.length">
+                  {{ 'platform.blades.account-sign-in-methods.labels.password-will-be-removed' | translate }}
+                </div>
+              </td>
+              <td class="table-col">
+                <span class="table-t">{{ getKeyState(method) | translate }}</span>
+                <div ng-repeat="key in method.keys" ng-if="method.kind !== 'Password'" class="list-descr">
+                  {{key.name || key.id}}
+                  <a href="" class="__link" ng-if="method.canDeleteKey" ng-click="removeKey(method, key)" style="margin-left:6px">
+                    {{ (method.kind === 'External' ? 'platform.blades.account-sign-in-methods.commands.unlink' : 'platform.blades.account-sign-in-methods.commands.revoke') | translate }}
+                  </a>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text no-data" ng-if="blade.currentEntities && !blade.currentEntities.length">{{ 'platform.blades.account-sign-in-methods.labels.no-data' | translate }}</p>
+    </div>
+  </div>
+</div>
