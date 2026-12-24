@@ -14,6 +14,11 @@ public class SignInMethod
 
     public int Priority { get; set; }
 
+    /// <summary>
+    /// Whether the method is enabled for the user the method was read for; always true when it was read without a user.
+    /// </summary>
+    public bool IsActive { get; set; } = true;
+
     public bool CanCreateKey { get; set; }
 
     public bool CanRenameKey { get; set; }

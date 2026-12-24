@@ -13,7 +13,7 @@ Any number of admin UIs can be installed. One of them owns the site root (`/`); 
 
 | # | Installed | `VirtoCommerce:PlatformUI:RootApp` | `/` | Also |
 |---|---|---|---|---|
-| 1 | No admin UI | — | A notice: no admin UI is installed, with links to `/docs` and `/health` | REST API, `/connect/*`, `/docs`, `/health`, SignalR, `<apps>` work as before |
+| 1 | No admin UI | — | A notice: no admin UI is installed, with links to `/docs` (when it is open to everyone) and `/health` | REST API, `/connect/*`, `/docs`, `/health`, SignalR, `<apps>` work as before |
 | 2 | AngularJS admin | empty | AngularJS admin | `/apps/platform/` |
 | 3 | Admin Shell | empty | Admin Shell | `/apps/admin-shell/`. AngularJS menu items say that the AngularJS admin isn't installed |
 | 4 | Both | empty | AngularJS admin (priority 100 beats 50) | Admin Shell at `/apps/admin-shell/`, its AngularJS screens embed `/` — as before the split |
@@ -88,7 +88,7 @@ An admin UI is an `<app>` in `module.manifest` with an `<adminUI>` element. Plat
 | A standalone app: `/apps/{appId}/...`, its folder and its plugins | Served as with the UI on |
 | Anything else under `/modules/$(ModuleId)/` | Served as with the UI on: logos, import templates, the plugins of a storefront |
 
-The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when it is on.
+The API and `/health` are not affected, except `GET api/platform/common/ui/context`, which answers `404`. Swagger has its own switch, `VirtoCommerce:Swagger:Enable`; the notice links to `/docs` only when Swagger is on and `VirtoCommerce:Swagger:RequireAuthorization` is off.
 
 ## What the platform provides to an admin UI
 

@@ -23,6 +23,8 @@ namespace VirtoCommerce.Platform.Security.Repositories
         public virtual IQueryable<ServerCertificateEntity> ServerCertificates => DbContext.Set<ServerCertificateEntity>();
 
         public virtual IQueryable<UserSignInLogEntity> UserSignInLogs => DbContext.Set<UserSignInLogEntity>();
+
+        public virtual IQueryable<UserAuthenticationSchemeEntity> UserAuthenticationSchemes => DbContext.Set<UserAuthenticationSchemeEntity>();
         public async Task<IEnumerable<UserPasswordHistoryEntity>> GetUserPasswordsHistoryAsync(string userId, int passwordsCountToCheck)
         {
             return await UserPasswordsHistory

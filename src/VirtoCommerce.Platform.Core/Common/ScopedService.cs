@@ -1,0 +1,92 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace VirtoCommerce.Platform.Core.Common;
+
+// A service resolved from a DI scope of its own. Disposing the wrapper disposes the scope,
+// and with it the service and everything else the scope created.
+public sealed class ScopedService<T> : IScopedService<T>
+    where T : class
+{
+    // Null when no scope owns the service; the wrapper then owns the instance itself.
+    private readonly IServiceScope _scope;
+    private bool _disposed;
+
+    public ScopedService(T service, IServiceScope scope)
+    {
+        Value = service ?? throw new ArgumentNullException(nameof(service));
+        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
+    }
+
+    // Wraps a service that no DI scope owns (test doubles):
+    // disposing the wrapper disposes the service itself when it is disposable.
+    public ScopedService(T service)
+    {
+        Value = service ?? throw new ArgumentNullException(nameof(service));
+    }
+
+    public T Value { get; }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // The scope disposes the service together with everything else it created; a singleton resolved through it is left alone.
+        if (_scope != null)
+        {
+            _disposed = true;
+            _scope.Dispose();
+            return;
+        }
+
+        if (Value is IDisposable disposable)
+        {
+            _disposed = true;
+            disposable.Dispose();
+        }
+        else if (Value is not IAsyncDisposable)
+        {
+            _disposed = true;
+        }
+
+        // An instance that is only IAsyncDisposable cannot be released synchronously; ownership is kept so DisposeAsync still can.
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        if (_scope != null)
+        {
+            if (_scope is IAsyncDisposable asyncScope)
+            {
+                await asyncScope.DisposeAsync();
+            }
+            else
+            {
+                _scope.Dispose();
+            }
+
+            return;
+        }
+
+        switch (Value)
+        {
+            case IAsyncDisposable asyncDisposable:
+                await asyncDisposable.DisposeAsync();
+                break;
+            case IDisposable disposable:
+                disposable.Dispose();
+                break;
+        }
+    }
+}

@@ -144,6 +144,17 @@ namespace VirtoCommerce.Platform.Web.Tests.Security
                             x => x.GetType().Should().Be<UserPasswordChangedEvent>(),
                         }
                     };
+                // A lock that replaces an expired lockout end date publishes UserChangedEvent, which revokes the user's sessions
+                yield return new object[]
+                    {
+                        new ApplicationUser { Id = "id1", UserName = "Name", LockoutEnabled = true, LockoutEnd = DateTimeOffset.MaxValue },
+                        new ApplicationUser { Id = "id1", UserName = "Name", LockoutEnabled = true, LockoutEnd = DateTimeOffset.UtcNow.AddDays(-1) },
+                        new Action<IEvent>[]
+                        {
+                            x => x.GetType().Should().Be<UserChangingEvent>(),
+                            x => x.GetType().Should().Be<UserChangedEvent>(),
+                        }
+                    };
             }
 
             IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

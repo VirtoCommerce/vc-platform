@@ -132,6 +132,8 @@ field-for-field.
 | `<isLocalizable>` | bool | no | `IsLocalizable` | The setting **value** itself is localizable (per-locale storage) |
 | `<restartRequired>` | bool | no | `RestartRequired` | Surfaces a "restart required" banner in the settings UI |
 
+> `GET api/platform/settings/values/{name}` answers for a `SecureString` setting only to callers with the `platform:setting:read` permission, and then with the mask described below; other callers get `403`. Values of other types stay available there to any back-office user, for drop-downs and similar UI.
+
 ### 2.2 Type coercion
 
 XML carries everything as strings. At registration time, the platform
@@ -145,6 +147,8 @@ on the declared `<valueType>`:
 | `Decimal` | `decimal.Parse(invariant)` |
 | `Boolean` | `bool.Parse` (`"true"` / `"false"`, case-insensitive) |
 | `DateTime` | `DateTime.Parse(invariant, RoundtripKind)` |
+
+`SecureString` values are never returned by the API: responses carry `"********"` and a fingerprint, and saving the mask keeps the stored value. See [Secret settings](secure-settings.md).
 
 A coercion failure does **not** fail the module. The offending setting is
 skipped and an entry is added to `ManifestModuleInfo.Errors`, which

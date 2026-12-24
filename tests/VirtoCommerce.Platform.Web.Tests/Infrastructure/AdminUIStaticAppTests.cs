@@ -61,7 +61,7 @@ public sealed class AdminUIStaticAppTests : IDisposable
         using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        response.Content.Headers.ContentType?.MediaType.Should().Be("text/html");
+        (response.Content.Headers.ContentType?.MediaType).Should().Be("text/html");
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Be(IndexHtml);
     }
 

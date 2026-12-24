@@ -17,7 +17,7 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
 
         public static TokenResponse GetLockoutError(ApplicationUser user)
         {
-            return user.LockoutEnd == DateTime.MaxValue.ToUniversalTime()
+            return user.LockoutEnd == DateTimeOffset.MaxValue
                 ? UserIsLockedOut()
                 : UserIsTemporaryLockedOut();
         }
@@ -58,6 +58,13 @@ namespace VirtoCommerce.Platform.Security.OpenIddict
             Error = Errors.InvalidGrant,
             Code = nameof(PasswordLoginDisabled).ToSnakeCase(),
             ErrorDescription = "The username/password login is disabled."
+        };
+
+        public static TokenResponse SignInMethodDisabled() => new()
+        {
+            Error = Errors.InvalidGrant,
+            Code = nameof(SignInMethodDisabled).ToSnakeCase(),
+            ErrorDescription = "The sign-in method is disabled for the user."
         };
 
         public static TokenResponse TokenInvalid() => new()

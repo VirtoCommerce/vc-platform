@@ -25,6 +25,7 @@ using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
+using VirtoCommerce.Platform.Core.Security.SignInMethods;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
@@ -310,7 +311,7 @@ public class AuthorizationControllerSignInLogTests
             Id = "user-1",
             UserName = "b2badmin@test.com",
             LockoutEnabled = true,
-            LockoutEnd = DateTime.MaxValue.ToUniversalTime(),
+            LockoutEnd = DateTimeOffset.MaxValue,
         };
 
         var controller = CreateController(operatorUser, permitted: true, targetUserId: "user-1", target: target);
@@ -551,6 +552,117 @@ public class AuthorizationControllerSignInLogTests
         actionResult.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be("last");
         firstHandler.Verify(x => x.ChallengeAsync(It.IsAny<TokenRequestContext>()), Times.Never);
     }
+
+    #region Account sign-in methods (VCST-7360)
+
+    [Theory]
+    [InlineData(SignInFailureReason.SignInMethodDisabled)]
+    [InlineData(SignInFailureReason.SignInMethodDisabledByDefault)]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledForUser_RefusesWithoutCheckingThePassword(string denialReason)
+    {
+        // Arrange
+        var controller = BuildController(PasswordRequest(_buyer));
+        SetPasswordSignInMethod(controller, denialReason);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        // Without detailed errors the answer is the same as for a wrong password.
+        actionResult.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _userManager.Verify(x => x.UpdateAsync(It.IsAny<ApplicationUser>()), Times.Never);
+
+        var attempt = _published.Should().ContainSingle().Subject;
+        attempt.Succeeded.Should().BeFalse();
+        attempt.UserId.Should().Be(_buyer.Id);
+        attempt.FailureReason.Should().Be(denialReason);
+        attempt.SignInType.Should().Be(SignInType.Password);
+    }
+
+    // VCST-7360 QA: with detailed errors on, an answer that depends on the password confirms a right one, and counting the
+    // wrong ones lets anyone who knows the user name lock the account out, its SSO, OTP and passkey sign-ins included
+    [Theory]
+    [InlineData(Password, SignInFailureReason.SignInMethodDisabled)]
+    [InlineData(Password, SignInFailureReason.SignInMethodDisabledByDefault)]
+    [InlineData("wrong", SignInFailureReason.SignInMethodDisabled)]
+    [InlineData("wrong", SignInFailureReason.SignInMethodDisabledByDefault)]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledWithDetailedErrors_AnswersTheSameForAnyPassword(string password, string denialReason)
+    {
+        // Arrange
+        var controller = BuildController(PasswordRequest(_buyer, password: password),
+            passwordLoginOptions: new PasswordLoginOptions { Enabled = true, DetailedErrors = true });
+        SetPasswordSignInMethod(controller, denialReason);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<BadRequestObjectResult>()
+            .Which.Value.Should().BeOfType<TokenResponse>().Which.Code.Should().Be("login_failed");
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+        _userManager.Verify(x => x.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        _userManager.Verify(x => x.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+
+        // The administrator still sees the real reason in the sign-in log
+        _published.Should().ContainSingle().Which.FailureReason.Should().Be(denialReason);
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_PasswordMethodEnabledForUser_IssuesTokens()
+    {
+        // Arrange
+        var controller = BuildController(PasswordRequest(_buyer));
+        var validator = SetPasswordSignInMethod(controller, denialReason: null);
+
+        // Act
+        var actionResult = await controller.Exchange();
+
+        // Assert
+        actionResult.Should().BeOfType<Microsoft.AspNetCore.Mvc.SignInResult>();
+        validator.Verify(x => x.GetDenialReasonAsync(_buyer, "Password"), Times.Once);
+        _published.Should().ContainSingle().Which.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Exchange_PasswordGrant_PasswordMethodDisabledButWrongPassword_StillReportsTheDisabledMethod()
+    {
+        // Arrange
+        // The method check comes first: a wrong password of a user who may not use passwords is not counted as a failure.
+        var controller = BuildController(PasswordRequest(_buyer, password: "wrong"));
+        SetPasswordSignInMethod(controller, SignInFailureReason.SignInMethodDisabled);
+
+        // Act
+        await controller.Exchange();
+
+        // Assert
+        _published.Should().ContainSingle().Which.FailureReason.Should().Be(SignInFailureReason.SignInMethodDisabled);
+        _signInManager.Verify(x => x.CheckPasswordSignInAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Registers in the request services a sign-in method validator that refuses the Password method with the reason
+    /// (allows it when the reason is null).
+    /// </summary>
+    private static Mock<IUserSignInMethodValidator> SetPasswordSignInMethod(AuthorizationController controller, string denialReason)
+    {
+        var validator = new Mock<IUserSignInMethodValidator> { CallBase = true };
+        validator
+            .Setup(x => x.IsAllowedAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()))
+            .ReturnsAsync(denialReason == null);
+        validator
+            .Setup(x => x.GetDenialReasonAsync(It.IsAny<ApplicationUser>(), "Password"))
+            .ReturnsAsync(denialReason);
+
+        controller.ControllerContext.HttpContext.RequestServices = new ServiceCollection()
+            .AddSingleton(validator.Object)
+            .BuildServiceProvider();
+
+        return validator;
+    }
+
+    #endregion Account sign-in methods (VCST-7360)
 
     [Theory]
     [InlineData(false, true, true, null)]
@@ -815,13 +927,14 @@ public class AuthorizationControllerSignInLogTests
         OpenIddictRequest request,
         IEnumerable<Claim> principalClaims = null,
         IEnumerable<ITokenRequestValidator> validators = null,
-        IEnumerable<ITwoFactorSignInHandler> twoFactorSignInHandlers = null)
+        IEnumerable<ITwoFactorSignInHandler> twoFactorSignInHandlers = null,
+        PasswordLoginOptions passwordLoginOptions = null)
     {
         var controller = new AuthorizationController(
             applicationManager: _applicationManager.Object,
             identityOptions: Options.Create(new IdentityOptions()),
             signInManager: _signInManager.Object,
-            passwordLoginOptions: Options.Create(new PasswordLoginOptions { Enabled = true }),
+            passwordLoginOptions: Options.Create(passwordLoginOptions ?? new PasswordLoginOptions { Enabled = true }),
             eventPublisher: _eventPublisher.Object,
             requestValidators: validators ?? [],
             claimProviders: [],

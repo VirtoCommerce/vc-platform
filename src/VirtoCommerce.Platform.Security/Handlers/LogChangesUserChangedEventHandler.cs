@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using VirtoCommerce.Platform.Core.ChangeLog;
@@ -16,7 +17,9 @@ namespace VirtoCommerce.Platform.Security.Handlers
         IEventHandler<UserResetPasswordEvent>,
         IEventHandler<UserChangedPasswordEvent>,
         IEventHandler<UserRoleAddedEvent>,
-        IEventHandler<UserRoleRemovedEvent>
+        IEventHandler<UserRoleRemovedEvent>,
+        IEventHandler<UserAuthenticationSchemesChangedEvent>,
+        IEventHandler<UserSignInKeyRemovedEvent>
     {
         private readonly IChangeLogService _changeLogService;
 
@@ -32,7 +35,7 @@ namespace VirtoCommerce.Platform.Security.Handlers
                 if (changedEntry.EntryState == EntryState.Added)
                 {
                     await SaveOperationLogAsync(changedEntry.NewEntry.Id, "Created", EntryState.Added);
-                    if (!changedEntry.NewEntry.LockoutEnd.IsEmpty())
+                    if (changedEntry.NewEntry.IsLockoutActive(DateTimeOffset.UtcNow))
                     {
                         await SaveOperationLogAsync(changedEntry.NewEntry.Id, "User locked", EntryState.Modified);
                     }
@@ -85,6 +88,21 @@ namespace VirtoCommerce.Platform.Security.Handlers
         public Task Handle(UserRoleRemovedEvent message)
         {
             return SaveOperationLogAsync(message.User.Id, $"Role removed {message.Role}", EntryState.Modified);
+        }
+
+        public virtual Task Handle(UserAuthenticationSchemesChangedEvent message)
+        {
+            // The stored schemes are the settings of the account; the other methods follow the defaults of the account type
+            var schemes = string.Join(", ", (message.Schemes ?? []).Select(x => $"{x.Name}: {(x.IsActive ? "on" : "off")}"));
+            var detail = string.IsNullOrEmpty(schemes)
+                ? "Sign-in methods reset to the account type defaults"
+                : $"Sign-in methods changed ({schemes})";
+            return SaveOperationLogAsync(message.UserId, detail, EntryState.Modified);
+        }
+
+        public virtual Task Handle(UserSignInKeyRemovedEvent message)
+        {
+            return SaveOperationLogAsync(message.UserId, $"Sign-in key removed: {message.SignInMethodName} by {message.RemovedBy}", EntryState.Modified);
         }
 
         protected virtual ListDictionary<string, string> DetectAccountChanges(ApplicationUser newUser, ApplicationUser oldUser)

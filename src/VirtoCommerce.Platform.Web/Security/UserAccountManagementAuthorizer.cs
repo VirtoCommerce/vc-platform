@@ -5,6 +5,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using VirtoCommerce.Platform.Core.Security;
+using static VirtoCommerce.Platform.Core.PlatformConstants.Security.Permissions;
 
 namespace VirtoCommerce.Platform.Web.Security;
 
@@ -31,8 +32,15 @@ public class UserAccountManagementAuthorizer(IOptions<MvcNewtonsoftJsonOptions> 
         }
 
         // The principal must be able to grant every role of the account for its account type
+        var roles = GetDistinctRoles(userRoles).ToList();
+        if (roles.Count > 0 && FindPermissions(principal, SecurityUpdateRole).Count == 0)
+        {
+            // Managing the account assigns no role: say why it is refused in those words
+            return [$"Managing an account that has roles requires the {SecurityUpdateRole} permission for each of its roles."];
+        }
+
         IList<string> accountTypes = [GetAccountType(user.UserType)];
-        return GetDistinctRoles(userRoles)
+        return roles
             .SelectMany(role => GetRoleGrantDenialReasons(principal, role, accountTypes))
             .Distinct()
             .ToList();
