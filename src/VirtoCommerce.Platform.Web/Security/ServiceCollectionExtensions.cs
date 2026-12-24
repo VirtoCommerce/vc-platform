@@ -45,6 +45,7 @@ namespace VirtoCommerce.Platform.Web.Security
             services.AddSingleton<IUserApiKeyService, UserApiKeyService>();
             services.TryAddSingleton<IUserSecurityChangeAuthorizer, UserSecurityChangeAuthorizer>();
             services.TryAddSingleton<IUserAccountManagementAuthorizer, UserAccountManagementAuthorizer>();
+            services.TryAddSingleton<IUserSignInMethodsAuthorizer, UserSignInMethodsAuthorizer>();
             services.AddSingleton<IUserSignInLogService, UserSignInLogService>();
             services.AddSingleton<IUserSignInLogSearchService, UserSignInLogSearchService>();
 
@@ -93,6 +94,8 @@ namespace VirtoCommerce.Platform.Web.Security
             services.AddScoped<ISignInMethodService, SignInMethodService>();
             services.AddScoped<ISignInMethodProvider, PasswordSignInMethodProvider>();
             services.AddScoped<ISignInMethodProvider, ExternalSignInMethodProvider>();
+            services.AddSingleton<IUserAuthenticationService, UserAuthenticationService>();
+            services.AddSingleton<IUserSignInMethodValidator, UserSignInMethodValidator>();
 
             if (setupAction != null)
             {

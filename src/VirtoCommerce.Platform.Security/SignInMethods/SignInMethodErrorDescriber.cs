@@ -22,4 +22,22 @@ public static class SignInMethodErrorDescriber
             Description = "The last sign-in key cannot be removed.",
         };
     }
+
+    public static IdentityError SignInMethodDisabled()
+    {
+        return new IdentityError
+        {
+            Code = nameof(SignInMethodDisabled).ToSnakeCase(),
+            Description = "The sign-in method is disabled for the user.",
+        };
+    }
+
+    public static IdentityError PasswordSignInDisabled()
+    {
+        return new IdentityError
+        {
+            Code = nameof(PasswordSignInDisabled),
+            Description = "Password sign-in is disabled for the user: the password cannot be set, changed or reset.",
+        };
+    }
 }
