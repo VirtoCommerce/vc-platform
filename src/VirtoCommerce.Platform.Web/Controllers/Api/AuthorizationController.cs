@@ -237,18 +237,16 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     return BadRequest(SecurityErrorDescriber.PasswordLoginDisabled());
                 }
 
-                // Password sign-in can be disabled for the user. Checked before the password: the response is the same as
-                // for a wrong password. With detailed errors on, only a caller who gives the right password learns that the
-                // method is disabled; the password is then checked as on any sign-in, so a wrong one counts toward the lockout.
+                // Password sign-in can be disabled for the user. The password is not checked then: the response is that of a
+                // wrong password, with detailed errors on too, so it confirms no password and nothing counts toward the lockout.
+                // The sign-in log has the real reason.
                 var passwordDenialReason = await (HttpContext?.RequestServices).GetSignInMethodDenialReasonAsync(user, _passwordLoginOptions.AuthenticationType);
                 if (passwordDenialReason != null)
                 {
                     await PublishSignInAttempt(openIdConnectRequest.Username, user, succeeded: false,
                         passwordDenialReason, openIdConnectRequest.ClientId);
                     await delayedResponse.FailAsync();
-                    return BadRequest(context.DetailedErrors
-                        ? await GetDisabledPasswordMethodErrorAsync(user, openIdConnectRequest.Password)
-                        : SecurityErrorDescriber.LoginFailed());
+                    return BadRequest(SecurityErrorDescriber.LoginFailed());
                 }
 
                 // Validate the username/password parameters and ensure the account is not locked out.
@@ -1120,40 +1118,6 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             principal.SetAuthorizationId(authorizationId);
 
             return authorizationId;
-        }
-
-        /// <summary>
-        /// The detailed error for a user whose password sign-in is disabled. Only the right password reveals the disabled
-        /// method; it is checked with lockout, so wrong passwords count as failed attempts and a locked-out account
-        /// confirms no password. A user without a password (turning Password off removes it) has nothing to guess: every
-        /// check would fail and count, so anyone who knows the user name could lock the account out, its other sign-in
-        /// methods included. The answer is then a wrong password, and nothing is counted.
-        /// </summary>
-        private async Task<TokenResponse> GetDisabledPasswordMethodErrorAsync(ApplicationUser user, string password)
-        {
-            if (!await _userManager.HasPasswordAsync(user))
-            {
-                return SecurityErrorDescriber.LoginFailed();
-            }
-
-            Microsoft.AspNetCore.Identity.SignInResult result;
-            try
-            {
-                result = await _signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
-            }
-            catch (DuplicateEmailException)
-            {
-                return SecurityErrorDescriber.LoginFailed();
-            }
-
-            if (result.Succeeded)
-            {
-                return SecurityErrorDescriber.SignInMethodDisabled();
-            }
-
-            return result.IsLockedOut
-                ? SecurityErrorDescriber.GetLockoutError(user)
-                : SecurityErrorDescriber.LoginFailed();
         }
 
         private static string ToFailureReason(Microsoft.AspNetCore.Identity.SignInResult result)
