@@ -17,14 +17,14 @@ public class ScopedServiceTests
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<IScopedFactory<Service>>();
         var scoped = factory.Create();
-        scoped.Service.Dependency.IsDisposed.Should().BeFalse();
+        scoped.Value.Dependency.IsDisposed.Should().BeFalse();
 
         // Act
         scoped.Dispose();
         scoped.Dispose();
 
         // Assert
-        scoped.Service.Dependency.IsDisposed.Should().BeTrue();
+        scoped.Value.Dependency.IsDisposed.Should().BeTrue();
         provider.GetRequiredService<Recorder>().Disposed.Should().Be(1);
     }
 
@@ -39,7 +39,7 @@ public class ScopedServiceTests
         await scoped.DisposeAsync();
 
         // Assert
-        scoped.Service.Dependency.IsDisposed.Should().BeTrue();
+        scoped.Value.Dependency.IsDisposed.Should().BeTrue();
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ScopedServiceTests
         using var second = factory.Create();
 
         // Assert
-        first.Service.Dependency.Should().NotBeSameAs(second.Service.Dependency);
+        first.Value.Dependency.Should().NotBeSameAs(second.Value.Dependency);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public class ScopedServiceTests
         using var scoped = factory.Create();
 
         // Assert
-        scoped.Service.Should().BeOfType<Service>();
+        scoped.Value.Should().BeOfType<Service>();
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class ScopedServiceTests
         scoped.Dispose();
 
         // Assert
-        scoped.Service.Should().BeSameAs(service);
+        scoped.Value.Should().BeSameAs(service);
         service.Dependency.IsDisposed.Should().BeFalse("the wrapper owns the service, not what the service holds");
     }
 

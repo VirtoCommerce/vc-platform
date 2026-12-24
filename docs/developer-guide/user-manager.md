@@ -30,21 +30,12 @@ public void Initialize(IServiceCollection serviceCollection)
 Add `IScopedFactory<T>` to your service constructor. Each `Create()` call resolves the manager in a DI scope of its own; disposing the returned `IScopedService<T>` releases the manager together with its security `DbContext`:
 
 ```csharp
-    public class MyCoolService
+    public class MyService(IScopedFactory<UserManager<ApplicationUser>> userManagerFactory)
     {
-        private readonly IScopedFactory<UserManager<ApplicationUser>> _userManagerFactory;
-
-        public MyCoolService(IScopedFactory<UserManager<ApplicationUser>> userManagerFactory)
+        public async Task DoMyWork()
         {
-            _userManagerFactory = userManagerFactory;
-        }
-
-        public async Task DoMyCoolWork()
-        {
-            using var scopedUserManager = _userManagerFactory.Create();
-            var userManager = scopedUserManager.Service;
-
-            var user = await userManager.FindByNameAsync("admin");
+            using var userManager = userManagerFactory.Create();
+            var user = await userManager.Value.FindByNameAsync("admin");
             ...
         }
     }

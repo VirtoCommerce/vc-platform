@@ -11,14 +11,14 @@ public class MyService(IScopedFactory<IMyRepository> repositoryFactory)
 {
     public async Task DoWork()
     {
-        await using var scopedRepository = repositoryFactory.Create();
-        var entities = scopedRepository.Service.GetMyEntities();
+        await using var repository = repositoryFactory.Create();
+        var entities = repository.Value.GetMyEntities();
         ...
     }
 }
 ```
 
-`Create()` returns an `IScopedService<T>`. Its `Service` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. When several services must share one scope, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with, create the scope yourself with `IServiceScopeFactory.CreateAsyncScope()` and resolve both from it.
+`Create()` returns an `IScopedService<T>`. Its `Value` property is the resolved instance; disposing the wrapper disposes the scope, and with it the service and everything else the scope created. When several services must share one scope, for example a `UserManager<ApplicationUser>` and the `RoleManager<Role>` it works with, create the scope yourself with `IServiceScopeFactory.CreateAsyncScope()` and resolve both from it.
 
 The same operation is available from startup code through `IServiceScopeFactory.CreateScopedService<T>()` and `IServiceProvider.CreateScopedService<T>()`.
 

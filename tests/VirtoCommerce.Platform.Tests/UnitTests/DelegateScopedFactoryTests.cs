@@ -16,7 +16,7 @@ public class DelegateScopedFactoryTests
         var dependency = new DisposableDependency(new Recorder());
         var factory = new DelegateScopedFactory<DisposableDependency>(() => dependency);
         var scoped = factory.Create();
-        scoped.Service.Should().BeSameAs(dependency);
+        scoped.Value.Should().BeSameAs(dependency);
         dependency.IsDisposed.Should().BeFalse();
 
         // Act
@@ -46,6 +46,6 @@ public class DelegateScopedFactoryTests
         scoped.Dispose();
 
         // Assert
-        scoped.Service.Dependency.IsDisposed.Should().BeTrue();
+        scoped.Value.Dependency.IsDisposed.Should().BeTrue();
     }
 }
