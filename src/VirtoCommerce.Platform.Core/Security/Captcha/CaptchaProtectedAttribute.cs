@@ -82,13 +82,20 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
             }
 
             var dot = name.IndexOf('.');
-            if (dot > 0)
-            {
-                return context.ActionArguments.TryGetValue(name[..dot], out var model) && model != null
-                    ? model.GetType().GetProperty(name[(dot + 1)..], BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)?.GetValue(model)?.ToString()
-                    : null;
-            }
+            return dot > 0
+                ? GetPropertyValue(context, name[..dot], name[(dot + 1)..])
+                : GetSimpleValue(context, name);
+        }
 
+        private static string GetPropertyValue(ActionExecutingContext context, string argumentName, string propertyName)
+        {
+            return context.ActionArguments.TryGetValue(argumentName, out var model) && model != null
+                ? model.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)?.GetValue(model)?.ToString()
+                : null;
+        }
+
+        private static string GetSimpleValue(ActionExecutingContext context, string name)
+        {
             if (context.ActionArguments.TryGetValue(name, out var argument) && argument != null)
             {
                 return argument.ToString();

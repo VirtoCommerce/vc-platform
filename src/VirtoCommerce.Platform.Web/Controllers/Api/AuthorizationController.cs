@@ -62,6 +62,15 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IOAuthLoginPathProvider _oauthLoginPathProvider;
         private readonly ICaptchaGuard _captchaGuard;
 
+        // No person signs in with these, so the captcha is not asked for
+        private static readonly HashSet<string> _nonInteractiveGrantTypes =
+        [
+            GrantTypes.RefreshToken,
+            GrantTypes.AuthorizationCode,
+            GrantTypes.ClientCredentials,
+            GrantTypes.DeviceCode,
+        ];
+
         public AuthorizationController(
             OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication> applicationManager,
             IOptions<IdentityOptions> identityOptions,
@@ -1033,11 +1042,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         /// </summary>
         private async Task<ActionResult> CheckCaptchaAsync(OpenIddictRequest request)
         {
-            if (string.IsNullOrEmpty(request.GrantType) ||
-                request.IsRefreshTokenGrantType() ||
-                request.IsAuthorizationCodeGrantType() ||
-                request.IsClientCredentialsGrantType() ||
-                request.IsDeviceCodeGrantType())
+            if (string.IsNullOrEmpty(request.GrantType) || _nonInteractiveGrantTypes.Contains(request.GrantType))
             {
                 return null;
             }
@@ -1065,14 +1070,19 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             {
                 Error = Errors.InvalidRequest,
                 Code = result.ErrorCode.ToLowerInvariant(),
-                ErrorDescription = result.Status switch
-                {
-                    CaptchaCheckStatus.Required => "Captcha is required.",
-                    CaptchaCheckStatus.Invalid => "Captcha is invalid. Please try again.",
-                    _ => "Captcha check is unavailable. Please try again later.",
-                },
+                ErrorDescription = GetCaptchaErrorDescription(result.Status),
                 Captcha = result.ToChallenge(),
             });
+        }
+
+        private static string GetCaptchaErrorDescription(CaptchaCheckStatus status)
+        {
+            return status switch
+            {
+                CaptchaCheckStatus.Required => "Captcha is required.",
+                CaptchaCheckStatus.Invalid => "Captcha is invalid. Please try again.",
+                _ => "Captcha check is unavailable. Please try again later.",
+            };
         }
 
         /// <summary>
