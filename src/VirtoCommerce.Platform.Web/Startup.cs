@@ -68,6 +68,7 @@ using VirtoCommerce.Platform.Modules;
 using VirtoCommerce.Platform.Modules.Local;
 using VirtoCommerce.Platform.Security;
 using VirtoCommerce.Platform.Security.Authorization;
+using VirtoCommerce.Platform.Security.Caching;
 using VirtoCommerce.Platform.Security.Extensions;
 using VirtoCommerce.Platform.Security.Model.OpenIddict;
 using VirtoCommerce.Platform.Security.OpenIddict;
@@ -878,6 +879,12 @@ namespace VirtoCommerce.Platform.Web
             //The converter is responsible for the materialization of objects, taking into account the information on overriding
             mvcJsonOptions.Value.SerializerSettings.Converters.Add(new PolymorphJsonConverter());
             PolymorphJsonConverter.RegisterTypeForDiscriminator(typeof(PermissionScope), nameof(PermissionScope.Type));
+
+            // JsonSerializer copies the converters when it is created, and a module may have requested it before they were added.
+            app.ApplicationServices.GetRequiredService<JsonSerializer>().AddMissingConverters(mvcJsonOptions.Value.SerializerSettings);
+
+            // Roles cached before the converter was added must be reloaded, because their permission scopes have the wrong type.
+            SecurityCacheRegion.ExpireRegion();
 
             WriteFailedModulesToLog(logger);
 
