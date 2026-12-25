@@ -196,6 +196,7 @@ namespace VirtoCommerce.Platform.Data.Settings
             ArgumentNullException.ThrowIfNull(objectSettings);
 
             var settingEntries = objectSettings as ObjectSettingEntry[] ?? objectSettings.ToArray();
+            var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
             using (var repository = _repositoryFactory())
             {
                 foreach (var objectSetting in settingEntries)
@@ -206,7 +207,13 @@ namespace VirtoCommerce.Platform.Data.Settings
                     if (dbSetting != null)
                     {
                         repository.Remove(dbSetting);
+                        changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(objectSetting, EntryState.Deleted));
                     }
+                }
+
+                if (changedEntries.Count > 0)
+                {
+                    await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
                 }
 
                 await repository.UnitOfWork.CommitAsync();
@@ -316,6 +323,8 @@ namespace VirtoCommerce.Platform.Data.Settings
                         changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(setting, EntryState.Added));
                     }
                 }
+
+                await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
 
                 await repository.UnitOfWork.CommitAsync();
             }

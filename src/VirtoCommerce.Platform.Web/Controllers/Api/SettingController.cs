@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
 
 namespace VirtoCommerce.Platform.Web.Controllers.Api
@@ -76,11 +77,20 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [Route("")]
         [Authorize(PlatformConstants.Security.Permissions.SettingUpdate)]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<ActionResult> UpdateAsync([FromBody] ObjectSettingEntry[] objectSettings)
         {
             using (await AsyncLock.GetLockByKey("settings").LockAsync())
             {
-                await _settingsManager.SaveObjectSettingsAsync(objectSettings);
+                try
+                {
+                    await _settingsManager.SaveObjectSettingsAsync(objectSettings);
+                }
+                catch (PlatformException ex)
+                {
+                    // An invalid value or a refusal of an ObjectSettingChangingEvent handler: the administrator can fix it, it is not a server error
+                    return BadRequest(new { message = ex.Message });
+                }
             }
             return NoContent();
         }

@@ -164,6 +164,12 @@ namespace VirtoCommerce.Platform.Data.Settings
                 .Select(kvp => BuildSettingEntry(kvp.Key, kvp.Value, allDescriptors, typeAssignments, tenantType, tenantId))
                 .ToList();
 
+            // Saved before the rest is reset: when the save is refused, nothing has changed yet
+            if (settingsToSave.Count > 0)
+            {
+                await _settingsManager.SaveObjectSettingsAsync(settingsToSave);
+            }
+
             if (replaceAll)
             {
                 var incomingNames = new HashSet<string>(values.Keys, StringComparer.OrdinalIgnoreCase);
@@ -173,11 +179,6 @@ namespace VirtoCommerce.Platform.Data.Settings
                 {
                     await _settingsManager.RemoveObjectSettingsAsync(settingsToReset);
                 }
-            }
-
-            if (settingsToSave.Count > 0)
-            {
-                await _settingsManager.SaveObjectSettingsAsync(settingsToSave);
             }
         }
 
