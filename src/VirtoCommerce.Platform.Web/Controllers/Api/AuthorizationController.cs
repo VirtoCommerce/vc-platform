@@ -1055,7 +1055,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 Operation = CaptchaConstants.Operations.SignInPrefix + request.GrantType,
                 ScopeType = string.IsNullOrEmpty(storeId) ? null : "Store",
                 ScopeId = storeId,
-                Subject = request.Username,
+                // Sign-ins without a user name (a one-time code by e-mail) name the account in the email parameter
+                Subject = request.Username ?? (string)request["email"],
                 Token = string.IsNullOrWhiteSpace(formToken) ? Request.GetCaptchaToken() : formToken,
             }, HttpContext.RequestAborted);
 

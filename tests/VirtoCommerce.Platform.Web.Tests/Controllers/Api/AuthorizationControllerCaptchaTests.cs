@@ -59,6 +59,19 @@ public class AuthorizationControllerCaptchaTests
     }
 
     [Fact]
+    public async Task Exchange_UsesTheEmailAsSubject_When_TheRequestHasNoUserName()
+    {
+        var handler = CreateHandler();
+        var guard = new Mock<ICaptchaGuard>();
+        guard.Setup(x => x.CheckAsync(It.IsAny<CaptchaRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(CaptchaCheckResult.NotRequired);
+        var controller = CreateController(handler.Object, guard.Object, new OpenIddictRequest { GrantType = _grantType, ["email"] = "buyer@example.com" });
+
+        await controller.Exchange();
+
+        guard.Verify(x => x.CheckAsync(It.Is<CaptchaRequest>(r => r.Subject == "buyer@example.com"), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task Exchange_DoesNotAskTheGuard_ForRefreshTokens()
     {
         var guard = new Mock<ICaptchaGuard>(MockBehavior.Strict);
