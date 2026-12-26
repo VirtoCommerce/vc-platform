@@ -249,10 +249,17 @@ namespace VirtoCommerce.Platform.Data.Settings
             await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
         }
 
-        public virtual async Task CheckObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
+        public virtual Task CheckObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
         {
             ArgumentNullException.ThrowIfNull(objectSettings);
 
+            return CheckChangesAsync(objectSettings);
+        }
+
+        #endregion ISettingsManager Members
+
+        private async Task CheckChangesAsync(IEnumerable<ObjectSettingEntry> objectSettings)
+        {
             var (settings, forcedSettings) = GetSettingsToSave(objectSettings);
 
             // The changes are applied to the entities of this repository only and never committed
@@ -261,8 +268,6 @@ namespace VirtoCommerce.Platform.Data.Settings
 
             await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
         }
-
-        #endregion ISettingsManager Members
 
         private (ObjectSettingEntry[] Settings, ObjectSettingEntry[] ForcedSettings) GetSettingsToSave(IEnumerable<ObjectSettingEntry> objectSettings)
         {
