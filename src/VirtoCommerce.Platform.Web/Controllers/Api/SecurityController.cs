@@ -19,6 +19,7 @@ using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Extensions;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.Captcha;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
@@ -246,6 +247,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [HttpPost]
         [Route("login")]
         [AllowAnonymous]
+        [CaptchaProtected(CaptchaConstants.Operations.BackOfficeSignIn, SubjectParameter = "request.UserName")]
         public async Task<ActionResult<SignInResult>> Login([FromBody] LoginRequest request)
         {
             if (request?.UserName == null || request.Password == null)
@@ -967,6 +969,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         [HttpPost]
         [Route("users/{loginOrEmail}/requestpasswordreset")]
         [AllowAnonymous]
+        [CaptchaProtected(CaptchaConstants.Operations.RequestPasswordReset, SubjectParameter = "loginOrEmail")]
         public async Task<ActionResult> RequestPasswordReset(string loginOrEmail)
         {
             // Measure the duration of a succeeded response and delay subsequent failed responses to prevent timing attacks

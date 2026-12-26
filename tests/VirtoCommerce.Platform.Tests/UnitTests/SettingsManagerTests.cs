@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,7 +10,9 @@ using Moq;
 using VirtoCommerce.Platform.Core.Caching;
 using VirtoCommerce.Platform.Core.Domain;
 using VirtoCommerce.Platform.Core.Events;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
+using VirtoCommerce.Platform.Core.Settings.Events;
 using VirtoCommerce.Platform.Data.Model;
 using VirtoCommerce.Platform.Data.Repositories;
 using VirtoCommerce.Platform.Data.Settings;
@@ -24,6 +27,8 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
         // Records the name set passed to each DB load, so a test can assert which names actually hit the DB.
         private readonly List<string[]> _loadCalls = new();
         private readonly Mock<ILogger<SettingsManager>> _loggerMock = new();
+        private readonly Mock<IEventPublisher> _eventPublisherMock = new();
+        private readonly Mock<IUnitOfWork> _unitOfWorkMock = new();
 
         [Fact]
         public async Task GetObjectSettingsAsync_PerNameCache_SecondOverlappingRequestLoadsOnlyMissingNames()
@@ -299,6 +304,94 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
             Assert.Equal(SecureSettingValues.Mask, rows[0].SettingValues.Single().GetValue());
         }
 
+        [Fact]
+        public async Task SaveObjectSettingsAsync_PublishesChangingEvent_WithOldAndNewValues_BeforeTheCommit()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
+            ObjectSettingChangingEvent published = null;
+            _eventPublisherMock
+                .Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangingEvent message, CancellationToken _) =>
+                {
+                    published = message;
+                    _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+                })
+                .Returns(Task.CompletedTask);
+
+            await sut.SaveObjectSettingsAsync([Entry("A", null, null, "new")]);
+
+            var change = Assert.Single(published.ChangedEntries);
+            Assert.Equal("old", change.OldEntry.Value);
+            Assert.Equal("new", change.NewEntry.Value);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task SaveObjectSettingsAsync_WhenAChangingHandlerThrows_NothingIsCommitted()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
+            RefuseChanges();
+
+            var exception = await Assert.ThrowsAsync<PlatformException>(() => sut.SaveObjectSettingsAsync([Entry("A", null, null, "new")]));
+
+            Assert.Equal("refused", exception.Message);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<ObjectSettingChangedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task RemoveObjectSettingsAsync_WhenAChangingHandlerThrows_NothingIsCommitted()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
+            RefuseChanges();
+
+            await Assert.ThrowsAsync<PlatformException>(() => sut.RemoveObjectSettingsAsync([Entry("A", null, null, null)]));
+
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+        }
+
+        [Fact]
+        public async Task CheckObjectSettingsAsync_PublishesTheChange_AndSavesNothing()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
+            ObjectSettingChangingEvent published = null;
+            _eventPublisherMock
+                .Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangingEvent message, CancellationToken _) => published = message)
+                .Returns(Task.CompletedTask);
+
+            await sut.CheckObjectSettingsAsync([Entry("A", null, null, "new")]);
+
+            var change = Assert.Single(published.ChangedEntries);
+            Assert.Equal("old", change.OldEntry.Value);
+            Assert.Equal("new", change.NewEntry.Value);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<ObjectSettingChangedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeepCheckSettingsAsync_WhenAChangingHandlerThrows_ThrowsTheRefusal()
+        {
+            var (sut, _, _) = CreateSavingManager([]);
+            RefuseChanges();
+            var owner = new Mock<IHasSettings>();
+            owner.Setup(x => x.TypeName).Returns("Store");
+            owner.Setup(x => x.Id).Returns("s1");
+            owner.Setup(x => x.Settings).Returns([Entry("A", null, null, "new")]);
+
+            var exception = await Assert.ThrowsAsync<PlatformException>(() => sut.DeepCheckSettingsAsync([owner.Object]));
+
+            Assert.Equal("refused", exception.Message);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+        }
+
+        private void RefuseChanges()
+        {
+            _eventPublisherMock
+                .Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new PlatformException("refused"));
+        }
+
         // a manager over a fixed set of setting rows; returns the rows it adds and the (ObjectType, ObjectId) scopes it read
         private (SettingsManager, List<SettingEntity>, List<(string, string)>) CreateSavingManager(List<SettingEntity> rows, params SettingDescriptor[] extraDescriptors)
         {
@@ -312,7 +405,8 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
                     scopes.Add((objectType, objectId));
                     return Task.FromResult(rows.Where(x => names.Contains(x.Name) && x.ObjectType == objectType && x.ObjectId == objectId).ToArray());
                 });
-            repositoryMock.Setup(x => x.UnitOfWork).Returns(new Mock<IUnitOfWork>().Object);
+            repositoryMock.Setup(x => x.UnitOfWork).Returns(_unitOfWorkMock.Object);
+            repositoryMock.Setup(x => x.Settings).Returns(rows.AsQueryable());
             repositoryMock.Setup(x => x.Add(It.IsAny<SettingEntity>())).Callback<SettingEntity>(added.Add);
 
             var sut = NewManager(repositoryMock);
@@ -368,7 +462,7 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
             return new SettingsManager(
                 () => repositoryMock.Object,
                 MemoryCacheMockHelper.GetPlatformMemoryCache(),
-                new Mock<IEventPublisher>().Object,
+                _eventPublisherMock.Object,
                 Options.Create(new FixedSettings { Settings = fixedSettings ?? [] }),
                 overrideProvider.Object,
                 _loggerMock.Object);

@@ -10,6 +10,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Web.Model;
@@ -270,7 +271,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         }
 
         /// <summary>
-        /// Saves the values; an unknown setting, or one not registered for the tenant type, is a bad request (400), not a server error.
+        /// Saves the values; an unknown setting, one not registered for the tenant type, or a refused value is a bad request (400), not a server error.
         /// </summary>
         private async Task<ActionResult> SaveValuesAsync(Dictionary<string, object> values, string tenantType, string tenantId, bool replaceAll)
         {
@@ -281,7 +282,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                     await _settingsPropertyService.SaveValuesAsync(values, tenantType, tenantId, replaceAll);
                 }
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ex is InvalidOperationException or PlatformException)
             {
                 return BadRequest(ex.Message);
             }

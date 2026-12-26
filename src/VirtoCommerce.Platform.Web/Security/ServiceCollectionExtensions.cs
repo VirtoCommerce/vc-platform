@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using NetEscapades.AspNetCore.SecurityHeaders.Headers.ContentSecurityPolicy;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.Captcha;
 using VirtoCommerce.Platform.Core.Security.Search;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
 using VirtoCommerce.Platform.Core.Security.SignInMethods;
@@ -41,6 +42,8 @@ namespace VirtoCommerce.Platform.Web.Security
 
             // TryAdd so a project can register its own key format or hash before the platform does.
             services.TryAddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
+            // No captcha until a captcha module registers its own guard
+            services.TryAddSingleton<ICaptchaGuard, NullCaptchaGuard>();
             services.TryAddSingleton<IApiKeyGenerator, DefaultApiKeyGenerator>();
             services.AddSingleton<IUserApiKeyService, UserApiKeyService>();
             services.TryAddSingleton<IUserSecurityChangeAuthorizer, UserSecurityChangeAuthorizer>();
