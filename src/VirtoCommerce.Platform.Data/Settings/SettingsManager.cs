@@ -226,8 +226,46 @@ namespace VirtoCommerce.Platform.Data.Settings
         {
             ArgumentNullException.ThrowIfNull(objectSettings);
 
-            var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
+            var (settings, forcedSettings) = GetSettingsToSave(objectSettings);
+            List<GenericChangedEntry<ObjectSettingEntry>> changedEntries;
 
+            using (var repository = _repositoryFactory())
+            {
+                changedEntries = await ApplyChangesAsync(repository, settings, forcedSettings);
+
+                if (forcedSettings.Length != 0)
+                {
+                    // Ensure cache invalidation for forced scope values as well
+                    ClearCache(forcedSettings);
+                }
+
+                await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
+
+                await repository.UnitOfWork.CommitAsync();
+            }
+
+            ClearCache(settings);
+
+            await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
+        }
+
+        public virtual async Task CheckObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
+        {
+            ArgumentNullException.ThrowIfNull(objectSettings);
+
+            var (settings, forcedSettings) = GetSettingsToSave(objectSettings);
+
+            // The changes are applied to the entities of this repository only and never committed
+            using var repository = _repositoryFactory();
+            var changedEntries = await ApplyChangesAsync(repository, settings, forcedSettings);
+
+            await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
+        }
+
+        #endregion ISettingsManager Members
+
+        private (ObjectSettingEntry[] Settings, ObjectSettingEntry[] ForcedSettings) GetSettingsToSave(IEnumerable<ObjectSettingEntry> objectSettings)
+        {
             // Ignore unregistered settings, fixed settings, settings without values,
             // and secret settings sent back with the placeholder that API responses carry instead of their value
             var settings = objectSettings
@@ -257,84 +295,77 @@ namespace VirtoCommerce.Platform.Data.Settings
                 }
             }
 
-            using (var repository = _repositoryFactory())
-            {
-                // First: restore forced settings by deleting any DB overrides for that scope
-                foreach (var forced in forcedSettings)
-                {
-                    var dbSetting = await repository.Settings
-                        .Include(x => x.SettingValues)
-                        .FirstOrDefaultAsync(x => x.Name == forced.Name && x.ObjectType == forced.ObjectType && x.ObjectId == forced.ObjectId);
-
-                    if (dbSetting != null)
-                    {
-                        var descriptor = _registeredSettingsByNameDict[forced.Name];
-                        var oldEntry = dbSetting.ToModel(new ObjectSettingEntry(descriptor));
-                        repository.Remove(dbSetting);
-                        changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(oldEntry, EntryState.Deleted));
-                    }
-                }
-
-                if (forcedSettings.Length != 0)
-                {
-                    // Ensure cache invalidation for forced scope values as well
-                    ClearCache(forcedSettings);
-                }
-
-                // Only the saved objects' rows, one object at a time: by name alone, a per-object setting (e.g. a user's) would load
-                // every object's row for that name. The match below compares Name, ObjectType and ObjectId, so those couldn't match anyway.
-                var alreadyExistDbSettings = new List<SettingEntity>();
-                foreach (var scope in settings.GroupBy(x => (x.ObjectType, x.ObjectId)))
-                {
-                    var names = scope.Select(x => x.Name).Distinct().ToArray();
-                    alreadyExistDbSettings.AddRange(await repository.GetObjectSettingsByNamesAsync(names, scope.Key.ObjectType, scope.Key.ObjectId));
-                }
-
-                var validator = new ObjectSettingEntryValidator();
-
-                foreach (var setting in settings)
-                {
-                    var settingDescriptor = _registeredSettingsByNameDict[setting.Name];
-
-                    if (!(await validator.ValidateAsync(setting)).IsValid)
-                    {
-                        throw new PlatformException($"Setting with name {setting.Name} is invalid");
-                    }
-
-                    // We need to convert resulting DB entities to model. Use ValueObject.Equals to find already saved setting entity from passed setting
-                    var originalEntity = alreadyExistDbSettings.FirstOrDefault(x =>
-                        x.Name.EqualsIgnoreCase(setting.Name) &&
-                        x.ToModel(new ObjectSettingEntry(settingDescriptor)).Equals(setting));
-
-                    var modifiedEntity = AbstractTypeFactory<SettingEntity>.TryCreateInstance().FromModel(setting);
-
-                    if (originalEntity != null)
-                    {
-                        var oldEntry = originalEntity.ToModel(new ObjectSettingEntry(settingDescriptor));
-
-                        modifiedEntity.Patch(originalEntity);
-
-                        var newEntry = originalEntity.ToModel(new ObjectSettingEntry(settingDescriptor));
-                        changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(newEntry, oldEntry, EntryState.Modified));
-                    }
-                    else
-                    {
-                        repository.Add(modifiedEntity);
-                        changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(setting, EntryState.Added));
-                    }
-                }
-
-                await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
-
-                await repository.UnitOfWork.CommitAsync();
-            }
-
-            ClearCache(settings);
-
-            await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
+            return (settings, forcedSettings);
         }
 
-        #endregion ISettingsManager Members
+        private async Task<List<GenericChangedEntry<ObjectSettingEntry>>> ApplyChangesAsync(
+            IPlatformRepository repository,
+            ObjectSettingEntry[] settings,
+            ObjectSettingEntry[] forcedSettings)
+        {
+            var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
+
+            // First: restore forced settings by deleting any DB overrides for that scope
+            foreach (var forced in forcedSettings)
+            {
+                var dbSetting = await repository.Settings
+                    .Include(x => x.SettingValues)
+                    .FirstOrDefaultAsync(x => x.Name == forced.Name && x.ObjectType == forced.ObjectType && x.ObjectId == forced.ObjectId);
+
+                if (dbSetting != null)
+                {
+                    var descriptor = _registeredSettingsByNameDict[forced.Name];
+                    var oldEntry = dbSetting.ToModel(new ObjectSettingEntry(descriptor));
+                    repository.Remove(dbSetting);
+                    changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(oldEntry, EntryState.Deleted));
+                }
+            }
+
+            // Only the saved objects' rows, one object at a time: by name alone, a per-object setting (e.g. a user's) would load
+            // every object's row for that name. The match below compares Name, ObjectType and ObjectId, so those couldn't match anyway.
+            var alreadyExistDbSettings = new List<SettingEntity>();
+            foreach (var scope in settings.GroupBy(x => (x.ObjectType, x.ObjectId)))
+            {
+                var names = scope.Select(x => x.Name).Distinct().ToArray();
+                alreadyExistDbSettings.AddRange(await repository.GetObjectSettingsByNamesAsync(names, scope.Key.ObjectType, scope.Key.ObjectId));
+            }
+
+            var validator = new ObjectSettingEntryValidator();
+
+            foreach (var setting in settings)
+            {
+                var settingDescriptor = _registeredSettingsByNameDict[setting.Name];
+
+                if (!(await validator.ValidateAsync(setting)).IsValid)
+                {
+                    throw new PlatformException($"Setting with name {setting.Name} is invalid");
+                }
+
+                // We need to convert resulting DB entities to model. Use ValueObject.Equals to find already saved setting entity from passed setting
+                var originalEntity = alreadyExistDbSettings.FirstOrDefault(x =>
+                    x.Name.EqualsIgnoreCase(setting.Name) &&
+                    x.ToModel(new ObjectSettingEntry(settingDescriptor)).Equals(setting));
+
+                var modifiedEntity = AbstractTypeFactory<SettingEntity>.TryCreateInstance().FromModel(setting);
+
+                if (originalEntity != null)
+                {
+                    var oldEntry = originalEntity.ToModel(new ObjectSettingEntry(settingDescriptor));
+
+                    modifiedEntity.Patch(originalEntity);
+
+                    var newEntry = originalEntity.ToModel(new ObjectSettingEntry(settingDescriptor));
+                    changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(newEntry, oldEntry, EntryState.Modified));
+                }
+                else
+                {
+                    repository.Add(modifiedEntity);
+                    changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(setting, EntryState.Added));
+                }
+            }
+
+            return changedEntries;
+        }
 
         /// <summary>
         /// A secret setting whose value is the API placeholder keeps the value already stored.

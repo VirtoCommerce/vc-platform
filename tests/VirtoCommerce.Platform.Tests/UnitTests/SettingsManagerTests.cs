@@ -350,6 +350,41 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
             _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
         }
 
+        [Fact]
+        public async Task CheckObjectSettingsAsync_PublishesTheChange_AndSavesNothing()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
+            ObjectSettingChangingEvent published = null;
+            _eventPublisherMock
+                .Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangingEvent message, CancellationToken _) => published = message)
+                .Returns(Task.CompletedTask);
+
+            await sut.CheckObjectSettingsAsync([Entry("A", null, null, "new")]);
+
+            var change = Assert.Single(published.ChangedEntries);
+            Assert.Equal("old", change.OldEntry.Value);
+            Assert.Equal("new", change.NewEntry.Value);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+            _eventPublisherMock.Verify(x => x.Publish(It.IsAny<ObjectSettingChangedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeepCheckSettingsAsync_WhenAChangingHandlerThrows_ThrowsTheRefusal()
+        {
+            var (sut, _, _) = CreateSavingManager([]);
+            RefuseChanges();
+            var owner = new Mock<IHasSettings>();
+            owner.Setup(x => x.TypeName).Returns("Store");
+            owner.Setup(x => x.Id).Returns("s1");
+            owner.Setup(x => x.Settings).Returns([Entry("A", null, null, "new")]);
+
+            var exception = await Assert.ThrowsAsync<PlatformException>(() => sut.DeepCheckSettingsAsync([owner.Object]));
+
+            Assert.Equal("refused", exception.Message);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+        }
+
         private void RefuseChanges()
         {
             _eventPublisherMock
