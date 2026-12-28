@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,6 +9,7 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
     {
         /// <summary>
         /// The captcha token of the request: the X-Captcha-Token header, or the captcha_token form field.
+        /// Reads the form synchronously when nothing has read it before; prefer <see cref="GetCaptchaTokenAsync"/>.
         /// </summary>
         public static string GetCaptchaToken(this HttpRequest request)
         {
@@ -15,14 +18,33 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
                 return null;
             }
 
-            var token = request.Headers[CaptchaConstants.TokenHeaderName].ToString();
-            if (string.IsNullOrWhiteSpace(token) && request.HasFormContentType && request.Form.TryGetValue(CaptchaConstants.TokenParameterName, out var formToken))
+            var token = GetHeaderToken(request);
+            return token == null && request.HasFormContentType
+                ? GetFormToken(request.Form)
+                : token;
+        }
+
+        /// <summary>
+        /// The captcha token of the request: the X-Captcha-Token header, or the captcha_token form field.
+        /// </summary>
+        public static async Task<string> GetCaptchaTokenAsync(this HttpRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request == null)
             {
-                token = formToken.ToString();
+                return null;
             }
 
-            return string.IsNullOrWhiteSpace(token) ? null : token.Trim();
+            var token = GetHeaderToken(request);
+            return token == null && request.HasFormContentType
+                ? GetFormToken(await request.ReadFormAsync(cancellationToken))
+                : token;
         }
+
+        private static string GetHeaderToken(HttpRequest request) => Normalize(request.Headers[CaptchaConstants.TokenHeaderName]);
+
+        private static string GetFormToken(IFormCollection form) => Normalize(form[CaptchaConstants.TokenParameterName]);
+
+        private static string Normalize(string token) => string.IsNullOrWhiteSpace(token) ? null : token.Trim();
 
         /// <summary>
         /// The HTTP status of a refusal: 503 when the provider is down, 403 otherwise.

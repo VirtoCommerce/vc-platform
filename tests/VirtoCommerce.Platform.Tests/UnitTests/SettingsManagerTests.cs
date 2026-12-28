@@ -6,8 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MockQueryable.Moq;
 using Moq;
 using VirtoCommerce.Platform.Core.Caching;
+using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Domain;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Exceptions;
@@ -351,6 +353,55 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
         }
 
         [Fact]
+        public async Task RemoveObjectSettingsAsync_PublishesTheStoredValue_BeforeAndAfterTheCommit()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", "Store", "s1", "stored")]);
+            var published = new List<GenericChangedEntryEvent<ObjectSettingEntry>>();
+            _eventPublisherMock.Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangingEvent message, CancellationToken _) => published.Add(message)).Returns(Task.CompletedTask);
+            _eventPublisherMock.Setup(x => x.Publish(It.IsAny<ObjectSettingChangedEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangedEvent message, CancellationToken _) => published.Add(message)).Returns(Task.CompletedTask);
+
+            await sut.RemoveObjectSettingsAsync([Entry("A", "Store", "s1", null)]);
+
+            Assert.Equal(2, published.Count);
+            Assert.All(published, message =>
+            {
+                var change = Assert.Single(message.ChangedEntries);
+                Assert.Equal(EntryState.Deleted, change.EntryState);
+                Assert.Equal("stored", change.NewEntry.Value);
+                Assert.Equal("s1", change.NewEntry.ObjectId);
+            });
+        }
+
+        [Fact]
+        public async Task ReplaceObjectSettingsAsync_PublishesOneChange_AndCommitsOnce()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old"), Row("B", null, null, "removed")], Descriptor("B"));
+            var published = new List<ObjectSettingChangingEvent>();
+            _eventPublisherMock.Setup(x => x.Publish(It.IsAny<ObjectSettingChangingEvent>(), It.IsAny<CancellationToken>()))
+                .Callback((ObjectSettingChangingEvent message, CancellationToken _) => published.Add(message)).Returns(Task.CompletedTask);
+
+            await sut.ReplaceObjectSettingsAsync([Entry("A", null, null, "new")], [Entry("B", null, null, null)]);
+
+            var states = Assert.Single(published).ChangedEntries.ToDictionary(x => x.NewEntry.Name, x => x.EntryState);
+            Assert.Equal(EntryState.Modified, states["A"]);
+            Assert.Equal(EntryState.Deleted, states["B"]);
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task ReplaceObjectSettingsAsync_WhenAChangingHandlerThrows_NothingIsCommitted()
+        {
+            var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old"), Row("B", null, null, "removed")], Descriptor("B"));
+            RefuseChanges();
+
+            await Assert.ThrowsAsync<PlatformException>(() => sut.ReplaceObjectSettingsAsync([Entry("A", null, null, "new")], [Entry("B", null, null, null)]));
+
+            _unitOfWorkMock.Verify(x => x.CommitAsync(), Times.Never);
+        }
+
+        [Fact]
         public async Task CheckObjectSettingsAsync_PublishesTheChange_AndSavesNothing()
         {
             var (sut, _, _) = CreateSavingManager([Row("A", null, null, "old")]);
@@ -406,7 +457,7 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
                     return Task.FromResult(rows.Where(x => names.Contains(x.Name) && x.ObjectType == objectType && x.ObjectId == objectId).ToArray());
                 });
             repositoryMock.Setup(x => x.UnitOfWork).Returns(_unitOfWorkMock.Object);
-            repositoryMock.Setup(x => x.Settings).Returns(rows.AsQueryable());
+            repositoryMock.Setup(x => x.Settings).Returns(rows.BuildMockDbSet().Object);
             repositoryMock.Setup(x => x.Add(It.IsAny<SettingEntity>())).Callback<SettingEntity>(added.Add);
 
             var sut = NewManager(repositoryMock);

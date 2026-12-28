@@ -284,7 +284,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             }
             catch (Exception ex) when (ex is InvalidOperationException or PlatformException)
             {
-                return BadRequest(ex.Message);
+                return BadRequest(new { message = ex.Message });
             }
 
             return NoContent();

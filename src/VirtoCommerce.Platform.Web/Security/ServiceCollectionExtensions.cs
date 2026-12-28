@@ -107,6 +107,7 @@ namespace VirtoCommerce.Platform.Web.Security
 
             services.AddSingleton<LogChangesUserChangedEventHandler>();
             services.AddSingleton<LogUserSignInEventHandler>();
+            services.AddSingleton<SignInTelemetryEventHandler>();
             services.AddSingleton<UserApiKeyActualizeEventHandler>();
             services.AddSingleton<RevokeUserTokenEventHandler>();
 

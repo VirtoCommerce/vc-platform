@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
+using VirtoCommerce.Platform.Core.Security.SignInLog;
 
 namespace VirtoCommerce.Platform.Core.Security.Captcha
 {
@@ -31,6 +32,7 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
 
         /// <summary>
         /// The type of the object whose captcha settings apply, for example "Store". Empty for the global settings.
+        /// When the type is set and the request names no object, the strictest settings apply.
         /// </summary>
         public string ScopeType { get; set; }
 
@@ -60,13 +62,14 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
                 ScopeType = ScopeType,
                 ScopeId = GetValue(context, ScopeParameter),
                 Subject = GetValue(context, SubjectParameter),
-                Token = context.HttpContext.Request.GetCaptchaToken(),
+                Token = await context.HttpContext.Request.GetCaptchaTokenAsync(context.HttpContext.RequestAborted),
             };
 
             var result = await guard.CheckAsync(request, context.HttpContext.RequestAborted);
             if (result.IsRejected)
             {
                 context.HttpContext.Response.AddCaptchaResultHeader(result);
+                context.HttpContext.SetSignInResult(Operation, result.Status);
                 context.Result = result.ToProblemResult();
                 return;
             }

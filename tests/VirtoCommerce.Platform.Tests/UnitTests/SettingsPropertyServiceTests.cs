@@ -58,6 +58,27 @@ namespace VirtoCommerce.Platform.Tests.UnitTests
         }
 
         [Fact]
+        public async Task SaveValuesAsync_ReplaceAll_SavesAndResetsInOneCall()
+        {
+            var manager = new Mock<ISettingsManager>();
+            var descriptors = new[] { NewDescriptor("Kept", ModuleA, defaultValue: "x"), NewDescriptor("Omitted", ModuleA, defaultValue: "x") };
+            manager.Setup(x => x.AllRegisteredSettings).Returns(descriptors);
+            manager.Setup(x => x.GetSettingTypeAssignments()).Returns(new Dictionary<string, string[]>());
+            manager
+                .Setup(x => x.GetObjectSettingsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(() => descriptors.Select(x => new ObjectSettingEntry(x) { Value = "stored" }).ToList());
+
+            await new SettingsPropertyService(manager.Object, Mock.Of<ISettingsOverrideProvider>())
+                .SaveValuesAsync(new Dictionary<string, object> { ["Kept"] = "new" }, replaceAll: true);
+
+            manager.Verify(x => x.ReplaceObjectSettingsAsync(
+                It.Is<IEnumerable<ObjectSettingEntry>>(s => s.Single().Name == "Kept" && (string)s.Single().Value == "new"),
+                It.Is<IEnumerable<ObjectSettingEntry>>(s => s.Single().Name == "Omitted")), Times.Once);
+            manager.Verify(x => x.SaveObjectSettingsAsync(It.IsAny<IEnumerable<ObjectSettingEntry>>()), Times.Never);
+            manager.Verify(x => x.RemoveObjectSettingsAsync(It.IsAny<IEnumerable<ObjectSettingEntry>>()), Times.Never);
+        }
+
+        [Fact]
         public async Task GetValuesAsync_NullModuleId_ReturnsAllAsBefore()
         {
             // Regression guard: existing callers (admin Settings UI,

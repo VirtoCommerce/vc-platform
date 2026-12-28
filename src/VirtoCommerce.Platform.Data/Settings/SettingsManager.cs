@@ -196,20 +196,11 @@ namespace VirtoCommerce.Platform.Data.Settings
             ArgumentNullException.ThrowIfNull(objectSettings);
 
             var settingEntries = objectSettings as ObjectSettingEntry[] ?? objectSettings.ToArray();
-            var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
+            List<GenericChangedEntry<ObjectSettingEntry>> changedEntries;
+
             using (var repository = _repositoryFactory())
             {
-                foreach (var objectSetting in settingEntries)
-                {
-                    var dbSetting = repository.Settings.FirstOrDefault(x =>
-                        x.Name == objectSetting.Name && x.ObjectType == objectSetting.ObjectType &&
-                        x.ObjectId == objectSetting.ObjectId);
-                    if (dbSetting != null)
-                    {
-                        repository.Remove(dbSetting);
-                        changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(objectSetting, EntryState.Deleted));
-                    }
-                }
+                changedEntries = await ApplyRemovalsAsync(repository, settingEntries);
 
                 if (changedEntries.Count > 0)
                 {
@@ -220,33 +211,26 @@ namespace VirtoCommerce.Platform.Data.Settings
             }
 
             ClearCache(settingEntries);
+
+            if (changedEntries.Count > 0)
+            {
+                await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
+            }
         }
 
-        public virtual async Task SaveObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
+        public virtual Task SaveObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
         {
             ArgumentNullException.ThrowIfNull(objectSettings);
 
-            var (settings, forcedSettings) = GetSettingsToSave(objectSettings);
-            List<GenericChangedEntry<ObjectSettingEntry>> changedEntries;
+            return SaveChangesAsync(objectSettings, []);
+        }
 
-            using (var repository = _repositoryFactory())
-            {
-                changedEntries = await ApplyChangesAsync(repository, settings, forcedSettings);
+        public virtual Task ReplaceObjectSettingsAsync(IEnumerable<ObjectSettingEntry> settingsToSave, IEnumerable<ObjectSettingEntry> settingsToRemove)
+        {
+            ArgumentNullException.ThrowIfNull(settingsToSave);
+            ArgumentNullException.ThrowIfNull(settingsToRemove);
 
-                if (forcedSettings.Length != 0)
-                {
-                    // Ensure cache invalidation for forced scope values as well
-                    ClearCache(forcedSettings);
-                }
-
-                await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
-
-                await repository.UnitOfWork.CommitAsync();
-            }
-
-            ClearCache(settings);
-
-            await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
+            return SaveChangesAsync(settingsToSave, settingsToRemove.ToArray());
         }
 
         public virtual Task CheckObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings)
@@ -267,6 +251,49 @@ namespace VirtoCommerce.Platform.Data.Settings
             var changedEntries = await ApplyChangesAsync(repository, settings, forcedSettings);
 
             await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
+        }
+
+        private async Task SaveChangesAsync(IEnumerable<ObjectSettingEntry> settingsToSave, ObjectSettingEntry[] settingsToRemove)
+        {
+            var (settings, forcedSettings) = GetSettingsToSave(settingsToSave);
+            List<GenericChangedEntry<ObjectSettingEntry>> changedEntries;
+
+            using (var repository = _repositoryFactory())
+            {
+                changedEntries = await ApplyChangesAsync(repository, settings, forcedSettings);
+                changedEntries.AddRange(await ApplyRemovalsAsync(repository, settingsToRemove));
+
+                await _eventPublisher.Publish(new ObjectSettingChangingEvent(changedEntries));
+
+                await repository.UnitOfWork.CommitAsync();
+            }
+
+            ClearCache([.. settings, .. forcedSettings, .. settingsToRemove]);
+
+            await _eventPublisher.Publish(new ObjectSettingChangedEvent(changedEntries));
+        }
+
+        private async Task<List<GenericChangedEntry<ObjectSettingEntry>>> ApplyRemovalsAsync(IPlatformRepository repository, ObjectSettingEntry[] objectSettings)
+        {
+            var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
+
+            foreach (var objectSetting in objectSettings)
+            {
+                var dbSetting = await repository.Settings
+                    .Include(x => x.SettingValues)
+                    .FirstOrDefaultAsync(x => x.Name == objectSetting.Name && x.ObjectType == objectSetting.ObjectType && x.ObjectId == objectSetting.ObjectId);
+
+                if (dbSetting != null)
+                {
+                    // The caller names the setting; the event carries the value that was stored
+                    var descriptor = _registeredSettingsByNameDict[objectSetting.Name];
+                    var oldEntry = descriptor == null ? objectSetting : dbSetting.ToModel(new ObjectSettingEntry(descriptor));
+                    repository.Remove(dbSetting);
+                    changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(oldEntry, EntryState.Deleted));
+                }
+            }
+
+            return changedEntries;
         }
 
         private (ObjectSettingEntry[] Settings, ObjectSettingEntry[] ForcedSettings) GetSettingsToSave(IEnumerable<ObjectSettingEntry> objectSettings)
@@ -311,20 +338,7 @@ namespace VirtoCommerce.Platform.Data.Settings
             var changedEntries = new List<GenericChangedEntry<ObjectSettingEntry>>();
 
             // First: restore forced settings by deleting any DB overrides for that scope
-            foreach (var forced in forcedSettings)
-            {
-                var dbSetting = await repository.Settings
-                    .Include(x => x.SettingValues)
-                    .FirstOrDefaultAsync(x => x.Name == forced.Name && x.ObjectType == forced.ObjectType && x.ObjectId == forced.ObjectId);
-
-                if (dbSetting != null)
-                {
-                    var descriptor = _registeredSettingsByNameDict[forced.Name];
-                    var oldEntry = dbSetting.ToModel(new ObjectSettingEntry(descriptor));
-                    repository.Remove(dbSetting);
-                    changedEntries.Add(new GenericChangedEntry<ObjectSettingEntry>(oldEntry, EntryState.Deleted));
-                }
-            }
+            changedEntries.AddRange(await ApplyRemovalsAsync(repository, forcedSettings));
 
             // Only the saved objects' rows, one object at a time: by name alone, a per-object setting (e.g. a user's) would load
             // every object's row for that name. The match below compares Name, ObjectType and ObjectId, so those couldn't match anyway.

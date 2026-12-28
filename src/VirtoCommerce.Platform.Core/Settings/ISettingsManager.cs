@@ -17,5 +17,15 @@ namespace VirtoCommerce.Platform.Core.Settings
         Task CheckObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings) => Task.CompletedTask;
 
         Task RemoveObjectSettingsAsync(IEnumerable<ObjectSettingEntry> objectSettings);
+
+        /// <summary>
+        /// Saves some settings and removes others as one change: the handlers of <see cref="Events.ObjectSettingChangingEvent"/> see the final state,
+        /// and a refusal leaves everything as it was. An implementation without its own version runs two separate steps.
+        /// </summary>
+        async Task ReplaceObjectSettingsAsync(IEnumerable<ObjectSettingEntry> settingsToSave, IEnumerable<ObjectSettingEntry> settingsToRemove)
+        {
+            await SaveObjectSettingsAsync(settingsToSave);
+            await RemoveObjectSettingsAsync(settingsToRemove);
+        }
     }
 }

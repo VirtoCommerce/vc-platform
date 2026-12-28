@@ -17,6 +17,7 @@ namespace VirtoCommerce.Platform.Core.Security.Captcha
 
         /// <summary>
         /// The id of the object whose settings apply, for example a store id. An unknown id falls back to the global settings.
+        /// Empty while <see cref="ScopeType"/> is set: the object is not known yet, so the strictest settings of any object apply.
         /// </summary>
         public string ScopeId { get; set; }
 
