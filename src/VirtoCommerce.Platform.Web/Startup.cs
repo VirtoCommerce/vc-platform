@@ -558,12 +558,10 @@ namespace VirtoCommerce.Platform.Web
             services.Configure<IdentityOptions>(Configuration.GetSection("IdentityOptions"));
             services.AddOptions<PasswordOptionsExtended>().Bind(Configuration.GetSection("IdentityOptions:Password")).ValidateOnStart();
             services.AddSingleton<IValidateOptions<PasswordOptionsExtended>, PasswordOptionsExtendedValidator>();
-            services.Configure<LockoutOptionsExtended>(Configuration.GetSection("IdentityOptions:Lockout"));
 
             // Platform recurring maintenance jobs as engine-agnostic message-based recurring jobs: the active
             // background-job engine module's scheduler fires them on cron and enqueues to the active engine
-            // (Hangfire or RabbitMQ). Token pruning is setting-driven (enabler + cron settings); auto account
-            // lockout uses the fixed cron from options and is registered only when enabled.
+            // (Hangfire or RabbitMQ). Token pruning is setting-driven (enabler + cron settings).
             services.AddRecurringJob<PruneExpiredTokensJob, PruneExpiredTokensJobPayload>(schedule => schedule
                 .WithId("PruneExpiredTokensJob")
                 .FromSettings(
@@ -576,15 +574,6 @@ namespace VirtoCommerce.Platform.Web
                 .FromSettings(
                     PlatformConstants.Settings.Security.EnableSignInLogCleanupJob,
                     PlatformConstants.Settings.Security.CronSignInLogCleanupJob));
-
-            // Always register so the scheduler reconciles state: when disabled, WithEnabled(false) removes any
-            // AutoAccountLockoutJob left in engine storage from a previous run when it was enabled (previously this
-            // was an explicit RecurringJob.RemoveIfExists on boot).
-            var lockoutOptions = Configuration.GetSection("IdentityOptions:Lockout").Get<LockoutOptionsExtended>() ?? new LockoutOptionsExtended();
-            services.AddRecurringJob<AutoAccountLockoutJob, AutoAccountLockoutJobPayload>(schedule => schedule
-                .WithId("AutoAccountLockoutJob")
-                .WithCron(lockoutOptions.CronAutoAccountsLockoutJob)
-                .WithEnabled(lockoutOptions.AutoAccountsLockoutJobEnabled));
 
             services.Configure<PasswordLoginOptions>(Configuration.GetSection("PasswordLogin"));
             services.Configure<SignInMethodDefaultsOptions>(options => Configuration.GetSection(SignInMethodDefaultsOptions.SectionName).Bind(options.AccountTypes));
