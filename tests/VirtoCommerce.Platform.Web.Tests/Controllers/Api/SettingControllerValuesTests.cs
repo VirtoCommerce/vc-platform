@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using VirtoCommerce.Platform.Core;
+using VirtoCommerce.Platform.Core.Exceptions;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Web.Controllers.Api;
 using Xunit;
@@ -16,6 +18,18 @@ namespace VirtoCommerce.Platform.Web.Tests.Controllers.Api
     public class SettingControllerValuesTests
     {
         private const string SettingName = "Test.Setting";
+
+        [Fact]
+        public async Task UpdateAsync_RefusedSave_IsABadRequestWithTheReason()
+        {
+            var settingsManager = new Mock<ISettingsManager>();
+            settingsManager.Setup(x => x.SaveObjectSettingsAsync(It.IsAny<IEnumerable<ObjectSettingEntry>>())).ThrowsAsync(new PlatformException("The reason"));
+            var controller = new SettingController(settingsManager.Object, Mock.Of<ISettingsSearchService>());
+
+            var result = await controller.UpdateAsync([new ObjectSettingEntry { Name = SettingName }]);
+
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeEquivalentTo(new { message = "The reason" });
+        }
 
         [Fact]
         public async Task GetArrayAsync_SecureStringWithoutSettingQuery_Forbidden()

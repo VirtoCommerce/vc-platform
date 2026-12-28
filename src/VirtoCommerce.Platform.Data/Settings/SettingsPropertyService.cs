@@ -164,20 +164,23 @@ namespace VirtoCommerce.Platform.Data.Settings
                 .Select(kvp => BuildSettingEntry(kvp.Key, kvp.Value, allDescriptors, typeAssignments, tenantType, tenantId))
                 .ToList();
 
-            if (replaceAll)
+            if (!replaceAll)
             {
-                var incomingNames = new HashSet<string>(values.Keys, StringComparer.OrdinalIgnoreCase);
-                var settingsToReset = await ResolveSettingsToResetAsync(tenantType, tenantId, allDescriptors, incomingNames);
-
-                if (settingsToReset.Count > 0)
+                if (settingsToSave.Count > 0)
                 {
-                    await _settingsManager.RemoveObjectSettingsAsync(settingsToReset);
+                    await _settingsManager.SaveObjectSettingsAsync(settingsToSave);
                 }
+
+                return;
             }
 
-            if (settingsToSave.Count > 0)
+            var incomingNames = new HashSet<string>(values.Keys, StringComparer.OrdinalIgnoreCase);
+            var settingsToReset = await ResolveSettingsToResetAsync(tenantType, tenantId, allDescriptors, incomingNames);
+
+            if (settingsToSave.Count > 0 || settingsToReset.Count > 0)
             {
-                await _settingsManager.SaveObjectSettingsAsync(settingsToSave);
+                // One change: it is checked in its final state, and a refusal leaves everything as it was
+                await _settingsManager.ReplaceObjectSettingsAsync(settingsToSave, settingsToReset);
             }
         }
 

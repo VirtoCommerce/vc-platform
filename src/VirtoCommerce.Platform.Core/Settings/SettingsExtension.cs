@@ -67,10 +67,29 @@ namespace VirtoCommerce.Platform.Core.Settings
         /// </summary>
         public static async Task DeepSaveSettingsAsync(this ISettingsManager manager, IEnumerable<IHasSettings> entries)
         {
-            if (entries == null)
+            var forSaveSettings = GetSettingsForSave(manager, entries);
+            if (forSaveSettings.Count > 0)
             {
-                throw new ArgumentNullException(nameof(entries));
+                await manager.SaveObjectSettingsAsync(forSaveSettings);
             }
+        }
+
+        /// <summary>
+        /// Checks the settings values of entities and all nested objects without saving them. Call it before the entities are saved:
+        /// a refused setting then leaves the entities unchanged too. Throws what <see cref="DeepSaveSettingsAsync(ISettingsManager, IEnumerable{IHasSettings})"/> would throw.
+        /// </summary>
+        public static async Task DeepCheckSettingsAsync(this ISettingsManager manager, IEnumerable<IHasSettings> entries)
+        {
+            var forSaveSettings = GetSettingsForSave(manager, entries);
+            if (forSaveSettings.Count > 0)
+            {
+                await manager.CheckObjectSettingsAsync(forSaveSettings);
+            }
+        }
+
+        private static List<ObjectSettingEntry> GetSettingsForSave(ISettingsManager manager, IEnumerable<IHasSettings> entries)
+        {
+            ArgumentNullException.ThrowIfNull(entries);
 
             var forSaveSettings = new List<ObjectSettingEntry>();
             var emptyDictionaryDefaults = manager.AllRegisteredSettings
@@ -93,10 +112,8 @@ namespace VirtoCommerce.Platform.Core.Settings
                     }
                 }
             }
-            if (forSaveSettings.Any())
-            {
-                await manager.SaveObjectSettingsAsync(forSaveSettings);
-            }
+
+            return forSaveSettings;
         }
 
         /// <summary>

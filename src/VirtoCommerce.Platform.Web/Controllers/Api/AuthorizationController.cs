@@ -20,6 +20,7 @@ using VirtoCommerce.Platform.Core;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
 using VirtoCommerce.Platform.Core.Security;
+using VirtoCommerce.Platform.Core.Security.Captcha;
 using VirtoCommerce.Platform.Core.Security.Events;
 using VirtoCommerce.Platform.Core.Security.ExternalSignIn;
 using VirtoCommerce.Platform.Core.Security.SignInLog;
@@ -59,6 +60,7 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         private readonly IOpenIddictAuthorizationManager _authorizationManager;
         private readonly IOpenIddictScopeManager _scopeManager;
         private readonly IOAuthLoginPathProvider _oauthLoginPathProvider;
+        private readonly ICaptchaGuard _captchaGuard;
 
         public AuthorizationController(
             OpenIddictApplicationManager<VirtoOpenIddictEntityFrameworkCoreApplication> applicationManager,
@@ -76,7 +78,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             IExternalSignInService externalSignInService,
             IOpenIddictAuthorizationManager authorizationManager,
             IOpenIddictScopeManager scopeManager,
-            IOAuthLoginPathProvider oauthLoginPathProvider)
+            IOAuthLoginPathProvider oauthLoginPathProvider,
+            ICaptchaGuard captchaGuard = null)
         {
             _applicationManager = applicationManager;
             _identityOptions = identityOptions.Value;
@@ -95,6 +98,8 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             _authorizationManager = authorizationManager;
             _scopeManager = scopeManager;
             _oauthLoginPathProvider = oauthLoginPathProvider;
+            // Optional so code that builds the controller itself keeps compiling; the platform always registers a guard
+            _captchaGuard = captchaGuard ?? new NullCaptchaGuard();
         }
 
         [HttpPost("~/revoke/token")]
@@ -149,6 +154,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
         {
             var request = new OpenIddictRequest(parameters ?? []);
 
+            var captchaRefusal = await CheckCaptchaAsync(request);
+            if (captchaRefusal != null)
+            {
+                return captchaRefusal;
+            }
+
             var grantTypeHandler = _grantTypeHandlers.LastOrDefault(x => x.GrantType == request.GrantType);
             if (grantTypeHandler == null)
             {
@@ -191,6 +202,12 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
                 Request = openIdConnectRequest,
                 DetailedErrors = _passwordLoginOptions.DetailedErrors,
             };
+
+            var captchaRefusal = await CheckCaptchaAsync(openIdConnectRequest);
+            if (captchaRefusal != null)
+            {
+                return captchaRefusal;
+            }
 
             var grantTypeHandler = _grantTypeHandlers.LastOrDefault(x => x.GrantType == openIdConnectRequest.GrantType);
             if (grantTypeHandler != null)
@@ -1008,6 +1025,81 @@ namespace VirtoCommerce.Platform.Web.Controllers.Api
             return request.MaxAge != null &&
                    result.Properties?.IssuedUtc != null &&
                    DateTimeOffset.UtcNow - result.Properties.IssuedUtc > TimeSpan.FromSeconds(request.MaxAge.Value);
+        }
+
+        /// <summary>
+        /// Asks the captcha guard about an interactive sign-in before any credential is checked: the password grant and the grant types
+        /// whose handler is an <see cref="IInteractiveGrantTypeHandler"/>. Returns the refusal to send, or null to go on.
+        /// </summary>
+        private async Task<ActionResult> CheckCaptchaAsync(OpenIddictRequest request)
+        {
+            if (!TryGetInteractiveSignIn(request, out var subject) || IsSignedInWithPasswordAs(request, subject))
+            {
+                return null;
+            }
+
+            var storeId = (string)request["storeId"];
+            var operation = CaptchaConstants.Operations.SignInPrefix + request.GrantType;
+
+            var result = await _captchaGuard.CheckAsync(new CaptchaRequest
+            {
+                Operation = operation,
+                ScopeType = string.IsNullOrEmpty(storeId) ? null : "Store",
+                ScopeId = storeId,
+                Subject = subject,
+                // The cookie sign-in takes the parameters as JSON, so the token can also be one of them
+                Token = await Request.GetCaptchaTokenAsync(HttpContext.RequestAborted) ?? (string)request[CaptchaConstants.TokenParameterName],
+            }, HttpContext.RequestAborted);
+
+            if (!result.IsRejected)
+            {
+                return null;
+            }
+
+            Response.AddCaptchaResultHeader(result);
+            HttpContext.SetSignInResult(operation, result.Status);
+
+            return BadRequest(new TokenResponse
+            {
+                Error = Errors.InvalidRequest,
+                Code = result.ErrorCode.ToLowerInvariant(),
+                ErrorDescription = GetCaptchaErrorDescription(result.Status),
+                Captcha = result.ToChallenge(),
+            });
+        }
+
+        /// <summary>
+        /// The back office signs in with a cookie and then asks for a token with the same login and password. The cookie sign-in has already
+        /// been checked and a captcha token works once, so the second step asks for nothing. Another account's cookie does not help.
+        /// </summary>
+        private bool IsSignedInWithPasswordAs(OpenIddictRequest request, string subject)
+        {
+            if (!request.IsPasswordGrantType() || string.IsNullOrEmpty(subject) || User?.Identity?.IsAuthenticated != true)
+            {
+                return false;
+            }
+
+            var claims = _identityOptions.ClaimsIdentity;
+            return string.Equals(User.FindFirstValue(claims.UserNameClaimType), subject, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(User.FindFirstValue(claims.EmailClaimType), subject, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool TryGetInteractiveSignIn(OpenIddictRequest request, out string subject)
+        {
+            var handler = _grantTypeHandlers.LastOrDefault(x => x.GrantType == request.GrantType);
+            subject = handler is IInteractiveGrantTypeHandler interactiveHandler ? interactiveHandler.GetSignInSubject(request) : request.Username;
+
+            return handler is IInteractiveGrantTypeHandler || request.IsPasswordGrantType();
+        }
+
+        private static string GetCaptchaErrorDescription(CaptchaCheckStatus status)
+        {
+            return status switch
+            {
+                CaptchaCheckStatus.Required => "Captcha is required.",
+                CaptchaCheckStatus.Invalid => "Captcha is invalid. Please try again.",
+                _ => "Captcha check is unavailable. Please try again later.",
+            };
         }
 
         /// <summary>

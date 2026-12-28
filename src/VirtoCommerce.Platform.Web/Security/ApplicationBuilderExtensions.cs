@@ -54,6 +54,7 @@ namespace VirtoCommerce.Platform.Web.Security
             appBuilder.RegisterEventHandler<UserRoleRemovedEvent, LogChangesUserChangedEventHandler>();
 
             appBuilder.RegisterEventHandler<UserSignInAttemptEvent, LogUserSignInEventHandler>();
+            appBuilder.RegisterEventHandler<UserSignInAttemptEvent, SignInTelemetryEventHandler>();
 
             appBuilder.RegisterEventHandler<UserChangedEvent, RevokeUserTokenEventHandler>();
 
